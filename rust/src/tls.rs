@@ -28,8 +28,9 @@ use std::{
     time::{Duration, Instant},
 };
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
+use tokio::time::timeout_at;
 use tokio_rustls::{
-    TlsAcceptor, TlsConnector, client::TlsStream as ClientTlsStream,
+    LazyConfigAcceptor, TlsAcceptor, TlsConnector, client::TlsStream as ClientTlsStream,
     server::TlsStream as ServerTlsStream,
 };
 
@@ -615,6 +616,24 @@ where
     }
 }
 
+/// How long an incoming exchange connection has to deliver its complete first
+/// TLS handshake message (ClientHello). A connection that stays silent gives
+/// its handshake slot back after this instead of holding it
+/// (`rokClientHello` in `vrata_adrese.go`).
+pub const EXCHANGE_CLIENT_HELLO_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// How long a whole exchange TLS handshake may take, counted from its start,
+/// on the accepting side, the dialing side and in the key probe
+/// (`rokRukovanja` in `exchange.go`; `DialExchange` gives TCP connect and
+/// handshake together the same 15 s, here the stream is already connected).
+pub const EXCHANGE_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// Error for an exchange handshake that ran out of time; like any handshake
+/// that did not finish it counts as `GateRejectionReason::Handshake`.
+fn handshake_timed_out(what: &str) -> TlsAuthError {
+    TlsAuthError::Io(format!("istekao rok {what}"))
+}
+
 fn resolve_exchange_version(
     negotiated: Option<&[u8]>,
     alpn_v2: &[u8],
@@ -648,8 +667,9 @@ where
     let connector = TlsConnector::from(cfg);
     let server_name = sni_for_protocol(protocol)?;
     let start = Instant::now();
-    match connector.connect(server_name, stream).await {
-        Ok(tls_stream) => {
+    let deadline = tokio::time::Instant::now() + EXCHANGE_HANDSHAKE_TIMEOUT;
+    match timeout_at(deadline, connector.connect(server_name, stream)).await {
+        Ok(Ok(tls_stream)) => {
             let rtt = start.elapsed();
             let verified = state.take_verified(None)?;
             let protocol_version =
@@ -662,7 +682,8 @@ where
                 protocol_version,
             })
         }
-        Err(e) => Err(state.take_verified(Some(e.to_string())).unwrap_err()),
+        Ok(Err(e)) => Err(state.take_verified(Some(e.to_string())).unwrap_err()),
+        Err(_) => Err(handshake_timed_out("TLS rukovanja")),
     }
 }
 
@@ -681,9 +702,23 @@ where
     let alpn = alpn_exchange_v2(protocol);
     let (cfg, state) =
         build_server_config_with_resolver(resolver, protocol, &alpn, Some(Arc::new(trusted)))?;
-    let acceptor = TlsAcceptor::from(cfg);
-    match acceptor.accept(stream).await {
-        Ok(tls_stream) => {
+    // The ClientHello has to arrive in full within the short deadline and the
+    // whole handshake has to finish within the long one, both counted from
+    // here, so connections that stay silent do not hold handshake slots
+    // (`doPozdrava` in `vrata_adrese.go`).
+    let start = tokio::time::Instant::now();
+    let (hello_deadline, deadline) = (
+        start + EXCHANGE_CLIENT_HELLO_TIMEOUT,
+        start + EXCHANGE_HANDSHAKE_TIMEOUT,
+    );
+    let client_hello = LazyConfigAcceptor::new(rustls::server::Acceptor::default(), stream);
+    let handshake = match timeout_at(hello_deadline, client_hello).await {
+        Ok(Ok(handshake)) => handshake,
+        Ok(Err(e)) => return Err(state.take_verified(Some(e.to_string())).unwrap_err()),
+        Err(_) => return Err(handshake_timed_out("prve poruke TLS rukovanja")),
+    };
+    match timeout_at(deadline, handshake.into_stream(cfg)).await {
+        Ok(Ok(tls_stream)) => {
             let verified = state.take_verified(None)?;
             let protocol_version =
                 resolve_exchange_version(tls_stream.get_ref().1.alpn_protocol(), &alpn)?;
@@ -695,7 +730,8 @@ where
                 protocol_version,
             })
         }
-        Err(e) => Err(state.take_verified(Some(e.to_string())).unwrap_err()),
+        Ok(Err(e)) => Err(state.take_verified(Some(e.to_string())).unwrap_err()),
+        Err(_) => Err(handshake_timed_out("TLS rukovanja")),
     }
 }
 
@@ -732,14 +768,17 @@ where
     let connector = TlsConnector::from(Arc::new(cfg));
     let server_name = sni_for_protocol(protocol)?;
     let start = Instant::now();
-    match connector.connect(server_name, stream).await {
-        Ok(mut tls_stream) => {
+    // goCOP leaves the deadline to the caller's context; here the probe gets
+    // the same handshake deadline as `dial_exchange_on`.
+    let deadline = tokio::time::Instant::now() + EXCHANGE_HANDSHAKE_TIMEOUT;
+    match timeout_at(deadline, connector.connect(server_name, stream)).await {
+        Ok(Ok(mut tls_stream)) => {
             let rtt = start.elapsed();
             let _verified = state.take_verified(None)?;
-            let _ = tls_stream.shutdown().await;
+            let _ = timeout_at(deadline, tls_stream.shutdown()).await;
             Ok(rtt.max(Duration::from_nanos(1)))
         }
-        Err(e) => {
+        Ok(Err(e)) => {
             // Check once: if the server already proved its certificate AND TLS 1.3
             // signature before closing on our empty client cert, the probe succeeded;
             // otherwise return the recorded auth/handshake error.
@@ -750,6 +789,7 @@ where
                 Err(auth_err) => Err(auth_err),
             }
         }
+        Err(_) => Err(handshake_timed_out("TLS rukovanja")),
     }
 }
 
@@ -1066,5 +1106,174 @@ mod tests {
         .expect("client falls back to V1 when server sends no ALPN");
         assert_eq!(cli3.protocol_version, ConversationVersion::V1);
         srv3.await.unwrap();
+    }
+
+    /// Outer guard for the handshake deadline tests: in paused virtual time a
+    /// handshake without its own deadline would otherwise wait forever.
+    const DEADLINE_TEST_GUARD: Duration = Duration::from_secs(60);
+
+    /// First flight (ClientHello) of an exchange client whose connection is
+    /// never driven any further.
+    fn exchange_client_hello(sk: &SigningKey, protocol: &str) -> Vec<u8> {
+        let resolver = DynamicCertResolver::new(sk.clone(), protocol, None).expect("resolver");
+        let (cfg, _state) = build_client_config_with_resolver(
+            resolver,
+            protocol,
+            &alpn_exchange_v2(protocol),
+            None,
+        )
+        .expect("client config");
+        let mut conn =
+            rustls::ClientConnection::new(cfg, sni_for_protocol(protocol).expect("server name"))
+                .expect("client connection");
+        let mut hello = Vec::new();
+        while conn.wants_write() {
+            conn.write_tls(&mut hello).expect("ClientHello");
+        }
+        hello
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn accept_exchange_deadline_drops_silent_client_after_client_hello_timeout() {
+        let server_key = generate_signing_key();
+        // The client connects and never sends anything, but keeps its half open.
+        let (_client_io, server_io) = tokio::io::duplex(1 << 20);
+        let start = tokio::time::Instant::now();
+        let res = tokio::time::timeout(
+            DEADLINE_TEST_GUARD,
+            accept_exchange_on(server_io, &server_key, "list2cart", None, |_, _| true),
+        )
+        .await
+        .expect("accept_exchange_on must not wait for a silent client forever");
+        let elapsed = start.elapsed();
+        let Err(err) = res else {
+            panic!("a silent client must not complete the handshake");
+        };
+        assert_eq!(err.gate_reason(), GateRejectionReason::Handshake, "{err:?}");
+        // goCOP: rokClientHello = 2 s, well before rokRukovanja = 15 s
+        assert!(elapsed >= Duration::from_secs(2), "{elapsed:?}");
+        assert!(elapsed < Duration::from_secs(3), "{elapsed:?}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn accept_exchange_deadline_drops_partial_client_hello_after_client_hello_timeout() {
+        let server_key = generate_signing_key();
+        let client_key = generate_signing_key();
+        let hello = exchange_client_hello(&client_key, "list2cart");
+        // Only the first half of the ClientHello ever arrives.
+        let (mut client_io, server_io) = tokio::io::duplex(1 << 20);
+        client_io
+            .write_all(&hello[..hello.len() / 2])
+            .await
+            .expect("partial ClientHello");
+        let start = tokio::time::Instant::now();
+        let res = tokio::time::timeout(
+            DEADLINE_TEST_GUARD,
+            accept_exchange_on(server_io, &server_key, "list2cart", None, |_, _| true),
+        )
+        .await
+        .expect("accept_exchange_on must not wait for the rest of a ClientHello forever");
+        let elapsed = start.elapsed();
+        let Err(err) = res else {
+            panic!("half a ClientHello must not complete the handshake");
+        };
+        assert_eq!(err.gate_reason(), GateRejectionReason::Handshake, "{err:?}");
+        assert!(elapsed >= Duration::from_secs(2), "{elapsed:?}");
+        assert!(elapsed < Duration::from_secs(3), "{elapsed:?}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn accept_exchange_deadline_counts_handshake_timeout_from_start() {
+        use tokio::io::AsyncReadExt;
+
+        let server_key = generate_signing_key();
+        let client_key = generate_signing_key();
+        let hello = exchange_client_hello(&client_key, "list2cart");
+        // Large buffer: the server's whole flight fits without anyone reading it.
+        let (mut client_io, server_io) = tokio::io::duplex(1 << 20);
+        let start = tokio::time::Instant::now();
+        let client = async move {
+            // The complete ClientHello arrives in time, after which the client
+            // goes silent while keeping the connection open.
+            tokio::time::sleep(Duration::from_millis(1500)).await;
+            client_io.write_all(&hello).await.expect("ClientHello");
+            client_io
+        };
+        let server = tokio::time::timeout(
+            DEADLINE_TEST_GUARD,
+            accept_exchange_on(server_io, &server_key, "list2cart", None, |_, _| true),
+        );
+        let (mut client_io, res) = tokio::join!(client, server);
+        let elapsed = start.elapsed();
+        let res = res.expect("accept_exchange_on must not wait for a stalled handshake forever");
+        let Err(err) = res else {
+            panic!("a client that stops after its ClientHello must not complete the handshake");
+        };
+        assert_eq!(err.gate_reason(), GateRejectionReason::Handshake, "{err:?}");
+        // goCOP: rokRukovanja = 15 s from the start, not from the ClientHello
+        assert!(elapsed >= Duration::from_secs(15), "{elapsed:?}");
+        assert!(elapsed < Duration::from_secs(16), "{elapsed:?}");
+        // The server did answer the ClientHello (handshake record) before giving up.
+        let mut record_type = [0u8; 1];
+        client_io
+            .read_exact(&mut record_type)
+            .await
+            .expect("server flight");
+        assert_eq!(record_type[0], 0x16);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn dial_exchange_deadline_ends_handshake_with_silent_server() {
+        let client_key = generate_signing_key();
+        let server_pub = generate_signing_key().verifying_key().to_bytes();
+        // The server end of the connection stays open but never answers.
+        let (client_io, _server_io) = tokio::io::duplex(1 << 20);
+        let start = tokio::time::Instant::now();
+        let res = tokio::time::timeout(
+            DEADLINE_TEST_GUARD,
+            dial_exchange_on(
+                client_io,
+                &client_key,
+                "list2cart",
+                None,
+                "127.0.0.1:4610",
+                &server_pub,
+            ),
+        )
+        .await
+        .expect("dial_exchange_on must not wait for a silent server forever");
+        let elapsed = start.elapsed();
+        let Err(err) = res else {
+            panic!("a silent server must not complete the handshake");
+        };
+        assert!(matches!(err, TlsAuthError::Io(_)), "{err:?}");
+        // goCOP: DialExchange gives the handshake 15 s
+        assert!(elapsed >= Duration::from_secs(15), "{elapsed:?}");
+        assert!(elapsed < Duration::from_secs(16), "{elapsed:?}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn probe_peer_key_deadline_ends_handshake_with_silent_server() {
+        let client_key = generate_signing_key();
+        let server_pub = generate_signing_key().verifying_key().to_bytes();
+        let (client_io, _server_io) = tokio::io::duplex(1 << 20);
+        let start = tokio::time::Instant::now();
+        let res = tokio::time::timeout(
+            DEADLINE_TEST_GUARD,
+            probe_peer_key_on(
+                client_io,
+                &client_key,
+                "list2cart",
+                "127.0.0.1:4610",
+                &server_pub,
+            ),
+        )
+        .await
+        .expect("probe_peer_key_on must not wait for a silent server forever");
+        let elapsed = start.elapsed();
+        let err = res.expect_err("a silent server must not pass the key probe");
+        assert!(matches!(err, TlsAuthError::Io(_)), "{err:?}");
+        assert!(elapsed >= Duration::from_secs(15), "{elapsed:?}");
+        assert!(elapsed < Duration::from_secs(16), "{elapsed:?}");
     }
 }

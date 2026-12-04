@@ -25,3 +25,6 @@ tokio-util = { version = "0.7", features = ["rt"] }
 uuid = { version = "1", features = ["v4", "v5", "v7", "serde"] }
 x25519-dalek = { version = "2", features = ["static_secrets"] }
 x509-parser = "0.16"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["test-util"] }
