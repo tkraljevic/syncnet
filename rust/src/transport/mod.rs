@@ -1,3 +1,4 @@
+mod backoff;
 pub mod discovery;
 pub mod lan;
 pub mod punch;

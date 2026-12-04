@@ -9,6 +9,8 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{Notify, Semaphore};
 use tokio_util::sync::CancellationToken;
 
+use super::backoff::ErrorBackoff;
+
 /// Default per-attempt TCP connect timeout for LAN dialers.
 pub const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 
@@ -143,14 +145,50 @@ pub async fn connect_tcp_with_timeout(
     }
 }
 
+/// Source of connections for [`serve_tcp_listener`]; tests wrap a real listener to inject errors.
+trait Accept {
+    fn accept(&self) -> impl Future<Output = io::Result<(TcpStream, SocketAddr)>> + Send;
+}
+
+impl Accept for TcpListener {
+    fn accept(&self) -> impl Future<Output = io::Result<(TcpStream, SocketAddr)>> + Send {
+        TcpListener::accept(self)
+    }
+}
+
 /// Accepts connections on `listener` until `cancel` is triggered, bounding concurrency with a
 /// semaphore of `max_concurrent` permits and waiting for in-flight handlers on shutdown.
+///
+/// A failed accept (too many open files, an aborted connection, ...) does not end listening: it
+/// is logged and the next accept follows after a pause of 5 ms, doubling up to 1 s while errors
+/// repeat, as in Go's `net/http` Server.
 pub async fn serve_tcp_listener<F, Fut>(
     listener: TcpListener,
     cancel: CancellationToken,
     max_concurrent: usize,
     handler: F,
 ) where
+    F: Fn(TcpStream, SocketAddr) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = ()> + Send + 'static,
+{
+    serve_accept_loop(
+        listener,
+        cancel,
+        max_concurrent,
+        handler,
+        ErrorBackoff::default(),
+    )
+    .await;
+}
+
+async fn serve_accept_loop<L, F, Fut>(
+    listener: L,
+    cancel: CancellationToken,
+    max_concurrent: usize,
+    handler: F,
+    mut backoff: ErrorBackoff,
+) where
+    L: Accept,
     F: Fn(TcpStream, SocketAddr) -> Fut + Send + Sync + 'static,
     Fut: Future<Output = ()> + Send + 'static,
 {
@@ -177,6 +215,7 @@ pub async fn serve_tcp_listener<F, Fut>(
 
         match accepted {
             Ok((stream, addr)) => {
+                backoff.reset();
                 let handler = Arc::clone(&handler);
                 in_flight.spawn(async move {
                     let _permit = permit;
@@ -186,9 +225,18 @@ pub async fn serve_tcp_listener<F, Fut>(
             Err(err) if err.kind() == io::ErrorKind::Interrupted => {
                 drop(permit);
             }
-            Err(_) => {
+            Err(err) => {
+                // Unlike `serveTLS` (`exchange.go`), which returns the error, keep listening: such
+                // errors are mostly transient. The pause holds no permit.
                 drop(permit);
-                break;
+                let pause = backoff.next_pause();
+                tracing::warn!(
+                    "slušalica: primanje veze nije uspjelo ({err}), ponovno za {pause:?}"
+                );
+                tokio::select! {
+                    _ = cancel.cancelled() => break,
+                    _ = tokio::time::sleep(pause) => {}
+                }
             }
         }
 
@@ -201,6 +249,129 @@ pub async fn serve_tcp_listener<F, Fut>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::transport::backoff::warnings;
+    use std::collections::VecDeque;
+
+    /// Real listener whose next accepts fail with the queued errors first.
+    struct FlakyListener {
+        inner: TcpListener,
+        errors: Arc<Mutex<VecDeque<io::Error>>>,
+    }
+
+    impl FlakyListener {
+        fn new(inner: TcpListener, errors: impl IntoIterator<Item = io::Error>) -> Self {
+            Self {
+                inner,
+                errors: Arc::new(Mutex::new(errors.into_iter().collect())),
+            }
+        }
+    }
+
+    impl Accept for FlakyListener {
+        async fn accept(&self) -> io::Result<(TcpStream, SocketAddr)> {
+            let injected = self.errors.lock().unwrap().pop_front();
+            match injected {
+                Some(err) => Err(err),
+                None => self.inner.accept().await,
+            }
+        }
+    }
+
+    #[test]
+    fn serve_tcp_listener_future_stays_send() {
+        fn is_send<T: Send>(_: T) {}
+        let _ = |listener: TcpListener| {
+            is_send(serve_tcp_listener(
+                listener,
+                CancellationToken::new(),
+                1,
+                |_stream, _peer| async {},
+            ));
+        };
+    }
+
+    #[tokio::test]
+    async fn accept_errors_do_not_stop_listening() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let listener = FlakyListener::new(
+            listener,
+            [
+                io::Error::from_raw_os_error(24), // EMFILE
+                io::Error::from_raw_os_error(24),
+                io::Error::from(io::ErrorKind::ConnectionAborted),
+            ],
+        );
+        warnings::start();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let cancel = CancellationToken::new();
+        // A single permit: if an error kept it, the next connection would never be accepted.
+        let serve = tokio::spawn(serve_accept_loop(
+            listener,
+            cancel.clone(),
+            1,
+            move |_stream, peer| {
+                let tx = tx.clone();
+                async move {
+                    let _ = tx.send(peer);
+                }
+            },
+            ErrorBackoff::default(),
+        ));
+
+        let client = TcpStream::connect(addr).await;
+        let peer = tokio::time::timeout(Duration::from_secs(5), rx.recv())
+            .await
+            .expect("handler not called within 5 s")
+            .expect("listening stopped after an accept error");
+        assert_eq!(peer, client.unwrap().local_addr().unwrap());
+        assert_eq!(warnings::count(), 3, "one warning per error");
+
+        cancel.cancel();
+        tokio::time::timeout(Duration::from_secs(5), serve)
+            .await
+            .expect("listener did not stop on cancel")
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn cancel_ends_pause_after_accept_error() {
+        let listener = FlakyListener::new(
+            TcpListener::bind("127.0.0.1:0").await.unwrap(),
+            [io::Error::from_raw_os_error(24)],
+        );
+        warnings::start();
+        let errors = Arc::clone(&listener.errors);
+        let cancel = CancellationToken::new();
+        let serve = tokio::spawn(serve_accept_loop(
+            listener,
+            cancel.clone(),
+            4,
+            |_stream, _peer| async {},
+            // Far longer than the test may run: only cancel can end this pause.
+            ErrorBackoff::new(Duration::from_secs(60), Duration::from_secs(60)),
+        ));
+
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while !errors.lock().unwrap().is_empty() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("accept error not reached");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(
+            !serve.is_finished(),
+            "listening stopped after an accept error"
+        );
+        assert_eq!(warnings::count(), 1, "one warning per error");
+
+        cancel.cancel();
+        tokio::time::timeout(Duration::from_secs(5), serve)
+            .await
+            .expect("cancel did not end the pause")
+            .unwrap();
+    }
 
     #[test]
     fn active_peers_enforces_single_slot_per_key() {

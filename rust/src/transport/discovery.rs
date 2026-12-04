@@ -10,6 +10,8 @@ use tokio::net::UdpSocket;
 use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 
+use super::backoff::ErrorBackoff;
+
 /// Default UDP discovery port.
 pub const DEFAULT_DISCOVERY_PORT: u16 = 45_821;
 
@@ -169,12 +171,64 @@ impl AnnouncerRateLimiter {
     }
 }
 
+/// Socket the announcer of [`announce_on`] answers probes on; tests wrap a real socket to inject
+/// receive errors.
+trait ProbeSocket {
+    fn recv_from(
+        &self,
+        buf: &mut [u8],
+    ) -> impl Future<Output = io::Result<(usize, SocketAddr)>> + Send;
+    fn send_to(
+        &self,
+        buf: &[u8],
+        target: SocketAddr,
+    ) -> impl Future<Output = io::Result<usize>> + Send;
+}
+
+impl ProbeSocket for UdpSocket {
+    fn recv_from(
+        &self,
+        buf: &mut [u8],
+    ) -> impl Future<Output = io::Result<(usize, SocketAddr)>> + Send {
+        UdpSocket::recv_from(self, buf)
+    }
+    fn send_to(
+        &self,
+        buf: &[u8],
+        target: SocketAddr,
+    ) -> impl Future<Output = io::Result<usize>> + Send {
+        UdpSocket::send_to(self, buf, target)
+    }
+}
+
 /// Runs the LAN discovery announcer on an already bound UDP socket until `cancel` is triggered.
+///
+/// A failed receive does not end the announcer: it is logged and the next receive follows after
+/// a pause of 5 ms, doubling up to 1 s while errors repeat. Windows, for one, fails the receive
+/// after a reply went to a port that is already closed. Returns `Ok(())` once `cancel` is
+/// triggered.
 pub async fn announce_on(
     socket: Arc<UdpSocket>,
     cancel: CancellationToken,
     protocol: String,
     info: Arc<dyn Fn() -> Beacon + Send + Sync>,
+) -> io::Result<()> {
+    announce_loop(
+        socket.as_ref(),
+        cancel,
+        protocol,
+        info,
+        ErrorBackoff::default(),
+    )
+    .await
+}
+
+async fn announce_loop<S: ProbeSocket>(
+    socket: &S,
+    cancel: CancellationToken,
+    protocol: String,
+    info: Arc<dyn Fn() -> Beacon + Send + Sync>,
+    mut backoff: ErrorBackoff,
 ) -> io::Result<()> {
     let expected_probe = probe_text(&protocol);
     let rate_limiter = Arc::new(Mutex::new(AnnouncerRateLimiter::default()));
@@ -187,9 +241,24 @@ pub async fn announce_on(
         };
 
         let (len, peer_addr) = match recv {
-            Ok(v) => v,
+            Ok(v) => {
+                backoff.reset();
+                v
+            }
             Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
-            Err(err) => return Err(err),
+            Err(err) => {
+                // `glasnik` (`discovery.go`) returns the error and its caller starts it again
+                // (`nalaz_mreze.go`); here the announcer keeps its socket and goes on.
+                let pause = backoff.next_pause();
+                tracing::warn!(
+                    "pronalaženje na lokalnoj mreži: čitanje probe nije uspjelo ({err}), ponovno za {pause:?}"
+                );
+                tokio::select! {
+                    _ = cancel.cancelled() => return Ok(()),
+                    _ = tokio::time::sleep(pause) => {}
+                }
+                continue;
+            }
         };
 
         let Ok(text) = std::str::from_utf8(&buf[..len]) else {
@@ -389,7 +458,155 @@ pub fn read_pairing_flag(dir: &Path) -> Option<u16> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::transport::backoff::warnings;
+    use std::collections::VecDeque;
     use tokio::net::TcpListener;
+
+    /// Real UDP socket whose next receives fail with the queued errors first.
+    struct FlakySocket {
+        inner: UdpSocket,
+        errors: Arc<std::sync::Mutex<VecDeque<io::Error>>>,
+    }
+
+    impl FlakySocket {
+        fn new(inner: UdpSocket, errors: impl IntoIterator<Item = io::Error>) -> Self {
+            Self {
+                inner,
+                errors: Arc::new(std::sync::Mutex::new(errors.into_iter().collect())),
+            }
+        }
+    }
+
+    impl ProbeSocket for FlakySocket {
+        async fn recv_from(&self, buf: &mut [u8]) -> io::Result<(usize, SocketAddr)> {
+            let injected = self.errors.lock().unwrap().pop_front();
+            match injected {
+                Some(err) => Err(err),
+                None => self.inner.recv_from(buf).await,
+            }
+        }
+        fn send_to(
+            &self,
+            buf: &[u8],
+            target: SocketAddr,
+        ) -> impl Future<Output = io::Result<usize>> + Send {
+            self.inner.send_to(buf, target)
+        }
+    }
+
+    fn test_beacon() -> Arc<dyn Fn() -> Beacon + Send + Sync> {
+        Arc::new(|| Beacon {
+            protocol: "list2cart".to_string(),
+            device_id: "dev-1".to_string(),
+            name: "Node".to_string(),
+            exchange_port: 4000,
+            pair_port: None,
+            meta: BTreeMap::new(),
+        })
+    }
+
+    #[test]
+    fn announce_on_future_stays_send() {
+        fn is_send<T: Send>(_: T) {}
+        let _ = |socket: Arc<UdpSocket>| {
+            is_send(announce_on(
+                socket,
+                CancellationToken::new(),
+                String::new(),
+                test_beacon(),
+            ));
+        };
+    }
+
+    #[tokio::test]
+    async fn announcer_keeps_answering_after_receive_errors() {
+        // Windows reports ICMP port unreachable for an earlier reply as WSAECONNRESET on the
+        // next receive; one probe from a port closed right away must not stop the announcer.
+        let reset = || io::Error::from(io::ErrorKind::ConnectionReset);
+        let socket = FlakySocket::new(
+            UdpSocket::bind("127.0.0.1:0").await.unwrap(),
+            [reset(), reset(), reset()],
+        );
+        let addr = socket.inner.local_addr().unwrap();
+        warnings::start();
+        let cancel = CancellationToken::new();
+        let stop = cancel.clone();
+        let announcer = tokio::spawn(async move {
+            announce_loop(
+                &socket,
+                stop,
+                "list2cart".to_string(),
+                test_beacon(),
+                ErrorBackoff::default(),
+            )
+            .await
+        });
+
+        let client = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let found = discover_on(
+            &client,
+            &[addr],
+            "list2cart",
+            Duration::from_secs(5),
+            &["dev-1".to_string()],
+        )
+        .await
+        .unwrap();
+        assert_eq!(found.len(), 1, "announcer stopped after a receive error");
+        assert_eq!(found[0].beacon.device_id, "dev-1");
+        assert_eq!(warnings::count(), 3, "one warning per error");
+
+        cancel.cancel();
+        let res = tokio::time::timeout(Duration::from_secs(5), announcer)
+            .await
+            .expect("announcer did not stop on cancel")
+            .unwrap();
+        assert!(res.is_ok(), "{res:?}");
+    }
+
+    #[tokio::test]
+    async fn cancel_ends_pause_after_receive_error() {
+        let socket = FlakySocket::new(
+            UdpSocket::bind("127.0.0.1:0").await.unwrap(),
+            [io::Error::from(io::ErrorKind::ConnectionReset)],
+        );
+        warnings::start();
+        let errors = Arc::clone(&socket.errors);
+        let cancel = CancellationToken::new();
+        let stop = cancel.clone();
+        let announcer = tokio::spawn(async move {
+            announce_loop(
+                &socket,
+                stop,
+                "list2cart".to_string(),
+                test_beacon(),
+                // Far longer than the test may run: only cancel can end this pause.
+                ErrorBackoff::new(Duration::from_secs(60), Duration::from_secs(60)),
+            )
+            .await
+        });
+
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while !errors.lock().unwrap().is_empty() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("receive error not reached");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(
+            !announcer.is_finished(),
+            "announcer stopped after a receive error"
+        );
+        assert_eq!(warnings::count(), 1, "one warning per error");
+
+        cancel.cancel();
+        let res = tokio::time::timeout(Duration::from_secs(5), announcer)
+            .await
+            .expect("cancel did not end the pause")
+            .unwrap();
+        assert!(res.is_ok(), "{res:?}");
+    }
 
     #[tokio::test]
     async fn discovery_filters_protocol_and_returns_valid_beacons() {
