@@ -147,10 +147,12 @@ pub async fn connect_tcp_with_timeout(
 
 /// Source of connections for [`serve_tcp_listener`]; tests wrap a real listener to inject errors.
 trait Accept {
-    fn accept(&self) -> impl Future<Output = io::Result<(TcpStream, SocketAddr)>> + Send;
+    type Stream: Send + 'static;
+    fn accept(&self) -> impl Future<Output = io::Result<(Self::Stream, SocketAddr)>> + Send;
 }
 
 impl Accept for TcpListener {
+    type Stream = TcpStream;
     fn accept(&self) -> impl Future<Output = io::Result<(TcpStream, SocketAddr)>> + Send {
         TcpListener::accept(self)
     }
@@ -189,7 +191,7 @@ async fn serve_accept_loop<L, F, Fut>(
     mut backoff: ErrorBackoff,
 ) where
     L: Accept,
-    F: Fn(TcpStream, SocketAddr) -> Fut + Send + Sync + 'static,
+    F: Fn(L::Stream, SocketAddr) -> Fut + Send + Sync + 'static,
     Fut: Future<Output = ()> + Send + 'static,
 {
     let permits = Arc::new(Semaphore::new(max_concurrent.max(1)));
@@ -251,11 +253,14 @@ mod tests {
     use super::*;
     use crate::transport::backoff::warnings;
     use std::collections::VecDeque;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     /// Real listener whose next accepts fail with the queued errors first.
     struct FlakyListener {
         inner: TcpListener,
         errors: Arc<Mutex<VecDeque<io::Error>>>,
+        /// Number of accepts started.
+        calls: Arc<AtomicUsize>,
     }
 
     impl FlakyListener {
@@ -263,12 +268,15 @@ mod tests {
             Self {
                 inner,
                 errors: Arc::new(Mutex::new(errors.into_iter().collect())),
+                calls: Arc::new(AtomicUsize::new(0)),
             }
         }
     }
 
     impl Accept for FlakyListener {
+        type Stream = TcpStream;
         async fn accept(&self) -> io::Result<(TcpStream, SocketAddr)> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
             let injected = self.errors.lock().unwrap().pop_front();
             match injected {
                 Some(err) => Err(err),
@@ -342,6 +350,7 @@ mod tests {
         );
         warnings::start();
         let errors = Arc::clone(&listener.errors);
+        let calls = Arc::clone(&listener.calls);
         let cancel = CancellationToken::new();
         let serve = tokio::spawn(serve_accept_loop(
             listener,
@@ -365,6 +374,12 @@ mod tests {
             "listening stopped after an accept error"
         );
         assert_eq!(warnings::count(), 1, "one warning per error");
+        // Without the pause the loop would already wait in the next accept.
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            1,
+            "accepted again during the pause"
+        );
 
         cancel.cancel();
         tokio::time::timeout(Duration::from_secs(5), serve)
@@ -403,5 +418,60 @@ mod tests {
 
         cancel.cancel();
         assert_eq!(trigger.next_wake(&cancel).await, TriggerWake::Cancelled);
+    }
+
+    /// Listener without IO that plays a script of accept results, then waits forever, and
+    /// records when each accept started.
+    struct ScriptedListener {
+        script: Mutex<VecDeque<io::Result<()>>>,
+        started: Arc<Mutex<Vec<tokio::time::Instant>>>,
+    }
+
+    impl Accept for ScriptedListener {
+        type Stream = ();
+        async fn accept(&self) -> io::Result<((), SocketAddr)> {
+            self.started
+                .lock()
+                .unwrap()
+                .push(tokio::time::Instant::now());
+            let next = self.script.lock().unwrap().pop_front();
+            match next {
+                Some(res) => res.map(|()| ((), SocketAddr::from(([127, 0, 0, 1], 4710)))),
+                None => std::future::pending().await,
+            }
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn pause_after_accept_errors_doubles_and_starts_over_after_success() {
+        let emfile = || Err(io::Error::from_raw_os_error(24));
+        let started = Arc::new(Mutex::new(Vec::new()));
+        let listener = ScriptedListener {
+            script: Mutex::new([emfile(), emfile(), emfile(), Ok(()), emfile()].into()),
+            started: Arc::clone(&started),
+        };
+        warnings::start();
+        let cancel = CancellationToken::new();
+        let serve = tokio::spawn(serve_accept_loop(
+            listener,
+            cancel.clone(),
+            4,
+            |(), _peer| async {},
+            ErrorBackoff::default(),
+        ));
+
+        tokio::time::sleep(Duration::from_secs(10)).await;
+        let started = started.lock().unwrap().clone();
+        let gaps: Vec<u128> = started
+            .windows(2)
+            .map(|w| (w[1] - w[0]).as_millis())
+            .collect();
+        // 5, 10 and 20 ms after the errors, none after the accepted connection, and 5 ms again
+        // after the next error.
+        assert_eq!(gaps, [5, 10, 20, 0, 5]);
+        assert_eq!(warnings::count(), 4, "one warning per error");
+
+        cancel.cancel();
+        serve.await.unwrap();
     }
 }

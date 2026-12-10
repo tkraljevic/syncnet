@@ -460,12 +460,15 @@ mod tests {
     use super::*;
     use crate::transport::backoff::warnings;
     use std::collections::VecDeque;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use tokio::net::TcpListener;
 
     /// Real UDP socket whose next receives fail with the queued errors first.
     struct FlakySocket {
         inner: UdpSocket,
         errors: Arc<std::sync::Mutex<VecDeque<io::Error>>>,
+        /// Number of receives started.
+        calls: Arc<AtomicUsize>,
     }
 
     impl FlakySocket {
@@ -473,12 +476,14 @@ mod tests {
             Self {
                 inner,
                 errors: Arc::new(std::sync::Mutex::new(errors.into_iter().collect())),
+                calls: Arc::new(AtomicUsize::new(0)),
             }
         }
     }
 
     impl ProbeSocket for FlakySocket {
         async fn recv_from(&self, buf: &mut [u8]) -> io::Result<(usize, SocketAddr)> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
             let injected = self.errors.lock().unwrap().pop_front();
             match injected {
                 Some(err) => Err(err),
@@ -572,6 +577,7 @@ mod tests {
         );
         warnings::start();
         let errors = Arc::clone(&socket.errors);
+        let calls = Arc::clone(&socket.calls);
         let cancel = CancellationToken::new();
         let stop = cancel.clone();
         let announcer = tokio::spawn(async move {
@@ -599,6 +605,12 @@ mod tests {
             "announcer stopped after a receive error"
         );
         assert_eq!(warnings::count(), 1, "one warning per error");
+        // Without the pause the loop would already wait in the next receive.
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            1,
+            "received again during the pause"
+        );
 
         cancel.cancel();
         let res = tokio::time::timeout(Duration::from_secs(5), announcer)
@@ -723,5 +735,70 @@ mod tests {
         assert_eq!(read_pairing_flag(&dir), None);
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Socket without IO that plays a script of receive results, then waits forever, and
+    /// records when each receive started. A successful receive brings a datagram that is not a
+    /// probe, so the announcer sends nothing.
+    struct ScriptedSocket {
+        script: std::sync::Mutex<VecDeque<io::Result<()>>>,
+        started: Arc<std::sync::Mutex<Vec<tokio::time::Instant>>>,
+    }
+
+    impl ProbeSocket for ScriptedSocket {
+        async fn recv_from(&self, buf: &mut [u8]) -> io::Result<(usize, SocketAddr)> {
+            self.started
+                .lock()
+                .unwrap()
+                .push(tokio::time::Instant::now());
+            let next = self.script.lock().unwrap().pop_front();
+            match next {
+                Some(res) => res.map(|()| {
+                    buf[0] = b'x';
+                    (1, SocketAddr::from(([127, 0, 0, 1], 4712)))
+                }),
+                None => std::future::pending().await,
+            }
+        }
+        async fn send_to(&self, _buf: &[u8], _target: SocketAddr) -> io::Result<usize> {
+            panic!("announcer answered something that is not a probe")
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn pause_after_receive_errors_doubles_and_starts_over_after_success() {
+        let reset = || Err(io::Error::from(io::ErrorKind::ConnectionReset));
+        let started = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let socket = ScriptedSocket {
+            script: std::sync::Mutex::new([reset(), reset(), reset(), Ok(()), reset()].into()),
+            started: Arc::clone(&started),
+        };
+        warnings::start();
+        let cancel = CancellationToken::new();
+        let stop = cancel.clone();
+        let announcer = tokio::spawn(async move {
+            announce_loop(
+                &socket,
+                stop,
+                "list2cart".to_string(),
+                test_beacon(),
+                ErrorBackoff::default(),
+            )
+            .await
+        });
+
+        tokio::time::sleep(Duration::from_secs(10)).await;
+        let started = started.lock().unwrap().clone();
+        let gaps: Vec<u128> = started
+            .windows(2)
+            .map(|w| (w[1] - w[0]).as_millis())
+            .collect();
+        // 5, 10 and 20 ms after the errors, none after the received datagram, and 5 ms again
+        // after the next error.
+        assert_eq!(gaps, [5, 10, 20, 0, 5]);
+        assert_eq!(warnings::count(), 4, "one warning per error");
+
+        cancel.cancel();
+        assert!(announcer.await.unwrap().is_ok());
     }
 }
