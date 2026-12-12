@@ -653,7 +653,7 @@ Bez `payload`. `reason` i `kod` su u omotnici.
 |---|---|---|
 | `version_id` | tekst | oznaka verzije, UUIDv7 |
 | `entity` | tekst | vrsta zapisa |
-| `entity_id` | tekst | oznaka zapisa |
+| `entity_id` | tekst | oznaka zapisa; ne mijenja se (niže, „Oznaka zapisa”) |
 | `node_id` | tekst | autor |
 | `supersedes` | tekst | verzija koju je ova zamijenila |
 | `archived` | bool | zapis je uklonjen |
@@ -680,6 +680,31 @@ pravilima ne šalje ono što primatelj ne bi primio.
 Verzija je zatvorena: polje koje starije izdanje ne poznaje ono odbaci i
 verziju dalje šalje bez njega. Novi podatak o zapisu zato ide u `payload`.
 Iznimka su polja potpisa autora, opisana niže.
+
+### Oznaka zapisa
+
+`entity_id` se daje jednom, kad zapis nastane, i više se ne mijenja ni na
+jednom računalu. Kad zapis ima prirodni ključ, na primjer šifru, oznaka se
+izvodi iz tog ključa u trenutku nastanka. Dva računala koja svako za sebe
+otvore istu stvar tako dobiju istu oznaku, a ne dva zapisa koja se sudare
+na istoj šifri. Kad se ključ poslije promijeni, oznaka ostaje ista.
+
+Verzija se nikad ne prepisuje, ni na računalu koje ju je napisalo.
+Promijenjena oznaka u knjizi jednog računala ne stiže na ostala, a potpis
+autora takvu izmjenu ionako ne dopušta. Zapis bi tada na dva računala
+imao dvije oznake.
+
+> **Record identifier.** `entity_id` is created once, together with the
+> record, and never changes on any computer. When a record has a natural
+> key, such as a code, the identifier is derived from that key when the
+> record is created. Two computers that create the same thing on their own
+> then get the same identifier instead of two records that clash on the
+> same code. If the key changes later, the identifier stays the same.
+>
+> A version is never rewritten, not even on the computer that wrote it. A
+> changed identifier in one computer's ledger does not reach the others,
+> and the author's signature does not allow it anyway. The record would
+> then have two identifiers on two computers.
 
 ### Potpis autora
 
