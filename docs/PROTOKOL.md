@@ -694,6 +694,11 @@ Promijenjena oznaka u knjizi jednog računala ne stiže na ostala, a potpis
 autora takvu izmjenu ionako ne dopušta. Zapis bi tada na dva računala
 imao dvije oznake.
 
+goCOP od toga zasad odstupa: pri pokretanju neke letve i veze prebacuje
+na stalnu oznaku i pritom prepisuje svoje nepotpisane verzije. Potpisane
+verzije i ono što je već otišlo drugim računalima ostaju kakve jesu. To
+odstupanje uklanja se zasebnim zadatkom.
+
 > **Record identifier.** `entity_id` is created once, together with the
 > record, and never changes on any computer. When a record has a natural
 > key, such as a code, the identifier is derived from that key when the
@@ -705,6 +710,11 @@ imao dvije oznake.
 > changed identifier in one computer's ledger does not reach the others,
 > and the author's signature does not allow it anyway. The record would
 > then have two identifiers on two computers.
+>
+> goCOP does not follow this yet: at startup it moves some gauges and
+> links to a stable identifier and rewrites its own unsigned versions
+> while doing so. Signed versions, and anything already sent to other
+> computers, stay as they are. A separate task removes this exception.
 
 ### Potpis autora
 
