@@ -1,6 +1,7 @@
 //! Text quoted as Go's `strconv.Quote` (`wire::go_quote`), which quotes the keys and ranges
 //! of holes from another computer's package into the text its signature covers. The input
-//! is text (bytes that are not UTF-8 replaced, as Go's `%q` writes them as U+FFFD).
+//! is text: bytes that are not UTF-8 are replaced with U+FFFD first, as JSON reading in Go
+//! already does for these keys (Go's `%q` itself would write such a byte as `\xNN`).
 //!
 //! The quoted text must read back as the text, by Go's rules: only printable characters
 //! as they are, `"` and `\` with a backslash, the named escapes, `\xNN` only for ASCII
