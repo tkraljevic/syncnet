@@ -28,9 +28,7 @@ Fuzz ciljevi su u mapi [fuzz](fuzz/README.md).
   najavljuje. Prijedlog inačice 2 opisan je u
   [docs/PROTOKOL-V2.md](../docs/PROTOKOL-V2.md);
 - potpis autora nad verzijom isti je kao u Gou (`wire::version_signature`),
-  ali ga ništa drugo u biblioteci još ne poziva. Stariji oblik
-  `SignedVersionEnvelope` (`<protokol>-ver-v1|[…]`), koji Go ne čita, treba
-  zamijeniti u aplikaciji koja njime potpisuje;
+  ali ga ništa drugo u biblioteci još ne poziva;
 - oznaku vjerodajnica mora moći zadati aplikacija neovisno o imenu protokola.
   Danas je ona uvijek `<protokol>:vjerodajnice:`, a goCOP je drži stalnom i uz
   drugo ime protokola;

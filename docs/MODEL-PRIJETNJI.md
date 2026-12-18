@@ -331,9 +331,8 @@ verzija u dosegu ima te kad su im članstva izdana i kad ističu.
 18. **Rust ne provodi sva pravila sam.** Opoziv, pričuvu i pravilo prvog
     izdanog članstva na vratima u Rustu mora provjeriti aplikacija. Biblioteka
     daje provjeru zapisa (`trust.rs`), ali ne drži knjigu opoziva.
-19. **Rust ima i drugi oblik potpisa i paketa.** `SignedVersionEnvelope`
-    (`trust.rs`) i šifrirani paket `bundle_v2` su samo u Rustu i Go ih ne
-    čita. Paket `bundle_v2` šifrira sadržaj za jednog primatelja (X25519 i
+19. **Rust ima i drugi oblik paketa.** Šifrirani paket `bundle_v2` je samo
+    u Rustu i Go ga ne čita. Paket `bundle_v2` šifrira sadržaj za jednog primatelja (X25519 i
     ChaCha20-Poly1305). Dio je skice inačice 2 i ovdje nije dalje pregledan.
 
 ## 5. Završno

@@ -365,9 +365,8 @@ scope, and when their memberships were issued and when they expire.
     and the first-issued-membership rule at the door must be checked by the
     application. The library checks records (`trust.rs`), but keeps no
     ledger of revocations.
-19. **Rust also has another shape of signature and bundle.**
-    `SignedVersionEnvelope` (`trust.rs`) and the encrypted bundle
-    `bundle_v2` exist only in Rust, and Go does not read them. The
+19. **Rust also has another shape of bundle.** The encrypted bundle
+    `bundle_v2` exists only in Rust, and Go does not read it. The
     `bundle_v2` bundle encrypts content for one receiver (X25519 and
     ChaCha20-Poly1305). It is part of the version 2 sketch and is not
     reviewed further here.
