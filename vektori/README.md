@@ -130,12 +130,12 @@ Od 26. 11. 2026. tu su i:
   i potvrda primatelja. Ključ dokaza je scrypt (N = 2^16, r = 8, p = 1) nad
   kodom bez crtice i soli, s oznakom `gocop-primanje/1|`.
 
-## Što izvedba u Rustu iz ovoga ne dobije
+## Izvedba u Rustu
 
-Rust provjerava sve vektore koje može izraditi. Ostalo je popisano
-poimence, s razlogom, u `rust/src/wire/vectors.rs`. Danas su to: vanjska
-poruka signala i puls, paket za prijenos datotekom i primanje na
-daljinu.
+Rust provjerava sve vektore iz obje datoteke. U `rust/src/wire/vectors.rs`
+za svaki vektor piše koji ga test provjerava. Ondje je i popis onoga što
+Rust ne može dobiti, poimence i s razlogom, a danas je prazan. Test pada
+ako se u datoteci pojavi vektor kojeg nema ni na jednom popisu.
 
 Svi redovi tablice rubova potpisa verzije u Rustu daju ishod iz Goa.
 

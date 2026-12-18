@@ -143,12 +143,13 @@ Since 26 Nov 2026 the file also holds:
   scrypt (N = 2^16, r = 8, p = 1) over the code (without the hyphen) and the
   salt, with the prefix `gocop-primanje/1|`.
 
-## What the Rust implementation does not get from this
+## The Rust implementation
 
-Rust checks all the vectors it can produce. The rest is listed by name,
-with a reason, in `rust/src/wire/vectors.rs`. Today these are: the outer
-signal message and the heartbeat, capability tag negotiation, the file
-transfer bundle and remote admission.
+Rust checks all the vectors from both files. `rust/src/wire/vectors.rs`
+says for each vector which test checks it. The same file holds the list
+of what Rust cannot produce, by name and with a reason, and today that
+list is empty. The test fails if a vector appears in a file that is on
+neither list.
 
 All rows of the version signature edge case table give the Go outcome in
 Rust.

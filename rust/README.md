@@ -2,30 +2,39 @@
 
 Opća biblioteka u Rustu: Ed25519 identitet i TLS 1.3 certifikati, SAS uparivanje,
 ovlasti/članstvo/opozivi usklađeni s goCOP-ovim vektorima žice, pronalaženje u
-lokalnoj mreži, STUN, UDP probijanje, signal, okvir poruke, kodek inačice 1
-razgovora, potpis autora nad verzijom i potpisani paket `bundle_v2`.
+lokalnoj mreži, STUN, UDP probijanje, signal (tijelo poziva, vanjska poruka i
+puls), okvir poruke, kodek inačice 1 razgovora, oznake mogućnosti i dogovor,
+potpis autora nad verzijom, paket za prijenos datotekom, primanje na daljinu i
+potpisani paket `bundle_v2`.
 
 ```sh
 cargo test
 ```
 
 Testovi čitaju zajedničke vektore iz mape [vektori](../vektori/README.md),
-pod imenom protokola koje je u njima. Što Rust iz tih vektora danas ne može
-dobiti, popisano je poimence u `src/wire/vectors.rs` (`DIFFERENCES` i
-`DIFFERENCES_CONVERSATION`): vanjska poruka signala, puls, dogovor oznaka
-mogućnosti, paket za prijenos datotekom i primanje na daljinu.
+pod imenom protokola koje je u njima. U `src/wire/vectors.rs` za svaki vektor
+piše koji ga test provjerava. Popisi onoga što Rust iz vektora ne može dobiti
+(`DIFFERENCES` i `DIFFERENCES_CONVERSATION`) danas su prazni. Test pada ako se
+u vektorima pojavi nešto čega nema ni na jednom popisu.
+
+Fuzz ciljevi su u mapi [fuzz](fuzz/README.md).
 
 ## Što još ostaje za dovršiti
 
+- logika razgovora inačice 1 i opća knjiga dolaze u sljedećoj fazi. Biblioteka
+  danas ima kodek i tipove poruka inačice 1 te oznake mogućnosti i dogovor, ali
+  razgovor ne vodi. Korake iza oznaka `granica-odbijenih/1`, `rupe/1` i
+  `potpis-verzije/1` zasad mora sama provesti aplikacija koja te oznake
+  najavljuje. Prijedlog inačice 2 opisan je u
+  [docs/PROTOKOL-V2.md](../docs/PROTOKOL-V2.md);
 - potpis autora nad verzijom isti je kao u Gou (`wire::version_signature`),
-  ali ga još nitko ne koristi: stariji oblik `SignedVersionEnvelope`
-  (`<protokol>-ver-v1|[…]`), koji Go ne čita, treba zamijeniti u aplikaciji
-  koja njime potpisuje;
-- oznaku vjerodajnica mora moći zadati aplikacija neovisno o imenu protokola
-  (goCOP je drži stalnom i uz drugo ime protokola);
-- zadani port pronalaženja ne smije biti vezan uz jednu aplikaciju;
+  ali ga ništa drugo u biblioteci još ne poziva. Stariji oblik
+  `SignedVersionEnvelope` (`<protokol>-ver-v1|[…]`), koji Go ne čita, treba
+  zamijeniti u aplikaciji koja njime potpisuje;
+- oznaku vjerodajnica mora moći zadati aplikacija neovisno o imenu protokola.
+  Danas je ona uvijek `<protokol>:vjerodajnice:`, a goCOP je drži stalnom i uz
+  drugo ime protokola;
+- zadani port pronalaženja (`DEFAULT_DISCOVERY_PORT`) ne smije biti vezan uz
+  jednu aplikaciju;
 - korisničke rečenice u greškama treba u potpunosti svesti na kodove kako bi
-  tekstove pisala aplikacija;
-- logika razgovora inačice 1 i opća knjiga dolaze u sljedećoj fazi (trenutno su
-  u biblioteci kodek i tipovi poruka inačice 1, a prijedlog inačice 2 opisan je
-  u [docs/PROTOKOL-V2.md](../docs/PROTOKOL-V2.md)).
+  tekstove pisala aplikacija.
