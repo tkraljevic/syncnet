@@ -20,10 +20,10 @@ mod tests {
     use crate::wire::capabilities::{library_capabilities, negotiate, our_capabilities, parse_tag};
     use crate::wire::conversation::RefusalCode;
     use crate::wire::conversation_v1::EnvelopeV1;
-    use crate::wire::frame::{DEFAULT_MAX_FRAME_LEN, read_frame, write_frame};
     use crate::wire::signal::{
-        ReplayCache, SIGNAL_KIND_POZIV, SignalBody, SignalError, SignedSignalMessage,
-        signal_signing_prefix, verify_signed_signal,
+        ReplayCache, SIGNAL_KIND_POZIV, SIGNAL_KIND_PULS, SIGNAL_MAX_FRAME_LEN, SignalBody,
+        SignalEnvelope, SignalError, SignalPulse, SignedSignalMessage, read_signal_frame,
+        signal_signing_prefix, verify_signed_signal, write_signal_frame,
     };
     use base64::{
         Engine as _,
@@ -82,10 +82,13 @@ mod tests {
             "dogovorSCvoromBezOznaka",
             "capability_tags_and_negotiation_with_an_untagged_peer",
         ),
-        ("signal.prefiksPotpisa", "signal_body_signature_and_frames"),
-        ("signal.tijelo", "signal_body_signature_and_frames"),
-        ("signal.potpis", "signal_body_signature_and_frames"),
-        ("signal.najveciOkvir", "signal_body_signature_and_frames"),
+        ("signal.prefiksPotpisa", "signal_body_and_signature"),
+        ("signal.tijelo", "signal_body_and_signature"),
+        ("signal.potpis", "signal_body_and_signature"),
+        ("signal.poruka", "signal_message_and_pulse_frames"),
+        ("signal.okvir", "signal_message_and_pulse_frames"),
+        ("signal.okvirPulsa", "signal_message_and_pulse_frames"),
+        ("signal.najveciOkvir", "signal_message_and_pulse_frames"),
         (
             "potpisVerzije",
             "wire::version_signature::tests::version_signature_vectors_match_byte_for_byte",
@@ -99,22 +102,7 @@ mod tests {
     ];
 
     /// What the Rust implementation cannot produce today, by vector, with the reason.
-    const DIFFERENCES: &[(&str, &str)] = &[
-        (
-            "signal.poruka",
-            "Rust has no type for the outer signal message {vrsta, tijelo}. The signed part \
-             inside it is produced and compared; the outer object is put together by the test.",
-        ),
-        (
-            "signal.okvir",
-            "Same outer message as signal.poruka. Only the 4-byte length framing is checked, \
-             over the vector's own message.",
-        ),
-        (
-            "signal.okvirPulsa",
-            "Rust has no pulse message. Only the framing is checked, over the literal JSON.",
-        ),
-    ];
+    const DIFFERENCES: &[(&str, &str)] = &[];
 
     /// The same two lists for `vektori-razgovora.json`.
     const CHECKED_CONVERSATION: &[(&str, &str)] = &[
@@ -143,17 +131,16 @@ mod tests {
             "deltaSPotpisom",
             "wire::version_signature::tests::signed_version_in_a_delta_keeps_its_signature_and_verifies",
         ),
+        (
+            "primanje",
+            "admission::tests::admission_vectors_match_byte_for_byte",
+        ),
     ];
     const CONVERSATION_TEST: &str =
         "wire::conversation_v1::tests::conversation_v1_vectors_match_byte_for_byte";
 
-    const DIFFERENCES_CONVERSATION: &[(&str, &str)] = &[
-        ("cop", "Rust has no package for transfer by file (.cop)."),
-        (
-            "primanje",
-            "Rust has no admission at a distance (code, request and confirmation).",
-        ),
-    ];
+    const DIFFERENCES_CONVERSATION: &[(&str, &str)] =
+        &[("cop", "Rust has no package for transfer by file (.cop).")];
 
     fn vectors() -> Value {
         serde_json::from_str(include_str!("../../../vektori/vektori-zice.json"))
@@ -434,7 +421,7 @@ mod tests {
     }
 
     #[test]
-    fn signal_body_signature_and_frames() {
+    fn signal_body_and_signature() {
         let v = vectors();
         let protocol = text(&v, &["ulaz", "protokol"]);
         let (sk_a, sk_b, sk_net) = (key(&v, "sjemeA"), key(&v, "sjemeB"), key(&v, "sjemeMreze"));
@@ -466,37 +453,57 @@ mod tests {
         )
         .expect("the vector's signal verifies");
         assert_eq!(body.sesija, text(&v, &["ulaz", "sesija"]));
+    }
 
-        // DIFFERENCES: the outer message is the test's, the signed part inside it is Rust's.
-        let message = format!(
-            r#"{{"vrsta":"{SIGNAL_KIND_POZIV}","tijelo":{}}}"#,
-            serde_json::to_string(&msg).unwrap()
+    /// The outer message around the vector's signed call, and a pulse that asks for an
+    /// answer: Rust writes the same message and frame bytes, and reads them back.
+    #[test]
+    fn signal_message_and_pulse_frames() {
+        let v = vectors();
+        let protocol = text(&v, &["ulaz", "protokol"]);
+        let signed = SignedSignalMessage::sign(
+            &key(&v, "sjemeA"),
+            protocol,
+            SIGNAL_KIND_POZIV,
+            vector_signal_body(&v),
         );
-        assert_eq!(message, text(&v, &["signal", "poruka"]));
 
         assert_eq!(
             v["signal"]["najveciOkvir"].as_u64(),
-            Some(DEFAULT_MAX_FRAME_LEN as u64)
+            Some(SIGNAL_MAX_FRAME_LEN as u64)
         );
-        for (payload, vector) in [
-            (message.as_bytes(), "okvir"),
-            (
-                br#"{"vrsta":"puls","tijelo":{"odgovori":true}}"#.as_slice(),
-                "okvirPulsa",
-            ),
-        ] {
-            let mut framed = Vec::new();
-            write_frame(&mut framed, payload, DEFAULT_MAX_FRAME_LEN).unwrap();
-            assert_eq!(
-                hex::encode(&framed),
-                text(&v, &["signal", vector]),
-                "{vector}"
-            );
-            assert_eq!(
-                read_frame(&mut Cursor::new(framed), DEFAULT_MAX_FRAME_LEN).unwrap(),
-                payload
-            );
-        }
+
+        let message = SignalEnvelope::signed(&signed);
+        let bytes = message.to_bytes().unwrap();
+        assert_eq!(
+            String::from_utf8(bytes.clone()).unwrap(),
+            text(&v, &["signal", "poruka"])
+        );
+        assert_eq!(SignalEnvelope::from_bytes(&bytes).unwrap(), message);
+
+        let frame = message.to_frame().unwrap();
+        assert_eq!(hex::encode(&frame), text(&v, &["signal", "okvir"]));
+        let mut written = Vec::new();
+        write_signal_frame(&mut written, &message).unwrap();
+        assert_eq!(written, frame);
+        let read = read_signal_frame(&mut Cursor::new(frame)).unwrap();
+        assert_eq!(read, message);
+        assert!(read.is_signed());
+        assert_eq!(read.signed_message().unwrap(), signed);
+
+        let pulse = SignalEnvelope::pulse(true);
+        let frame = pulse.to_frame().unwrap();
+        assert_eq!(hex::encode(&frame), text(&v, &["signal", "okvirPulsa"]));
+        let read = read_signal_frame(&mut Cursor::new(frame)).unwrap();
+        assert_eq!(
+            (read.vrsta.as_str(), read.is_signed()),
+            (SIGNAL_KIND_PULS, false)
+        );
+        assert!(read.pulse_wants_answer());
+        assert_eq!(
+            read.body::<SignalPulse>().unwrap(),
+            SignalPulse { odgovori: true }
+        );
     }
 
     #[test]
