@@ -19,7 +19,10 @@ ed25519-dalek = "2"
 hex = "0.4"
 serde = "1"
 serde_json = "1"
+sha2 = "0.10"
 tokio = { version = "1", features = ["rt", "time", "io-util"] }
+# Only to write ZIP files whose parts the target chooses (`paket`).
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 
 # Its own workspace, so the library's `cargo test` does not build it.
 [workspace]
@@ -160,6 +163,41 @@ bench = false
 [[bin]]
 name = "potpis_verzije"
 path = "fuzz_targets/potpis_verzije.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "paket"
+path = "fuzz_targets/paket.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "go_navodnici"
+path = "fuzz_targets/go_navodnici.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "signal_puls"
+path = "fuzz_targets/signal_puls.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "oznake"
+path = "fuzz_targets/oznake.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "primanje"
+path = "fuzz_targets/primanje.rs"
 test = false
 doc = false
 bench = false

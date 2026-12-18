@@ -6,7 +6,8 @@ license = "MIT"
 description = "P2P sync library without a central server (Ed25519 identity, SAS pairing, TLS 1.3, QUIC/LAN/signal transport, signed bundles)"
 
 [features]
-# Only for the fuzz targets in `fuzz/`: one private reader (pairing after TLS) gets a public entry.
+# Only for the fuzz targets in `fuzz/`: private readers get a public entry (pairing after TLS,
+# a confirmation of admission read with a given proof key).
 fuzzing = []
 
 [dependencies]

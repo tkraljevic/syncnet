@@ -93,6 +93,22 @@ pub fn vectors() -> &'static Value {
     })
 }
 
+/// The shared conversation vectors (`vektori/vektori-razgovora.json`).
+pub fn conversation_vectors() -> &'static Value {
+    static V: OnceLock<Value> = OnceLock::new();
+    V.get_or_init(|| {
+        serde_json::from_str(include_str!("../../../vektori/vektori-razgovora.json"))
+            .expect("vektori-razgovora.json")
+    })
+}
+
+/// A text of the conversation vectors: `section.name`.
+pub fn conversation(section: &str, name: &str) -> &'static str {
+    conversation_vectors()[section][name]
+        .as_str()
+        .unwrap_or_else(|| panic!("{section}.{name}"))
+}
+
 /// A value of `ulaz` in the vectors, as text.
 pub fn input(name: &str) -> &'static str {
     vectors()["ulaz"][name].as_str().expect(name)

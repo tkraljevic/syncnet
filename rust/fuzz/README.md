@@ -40,10 +40,18 @@ Mnogi ciljevi prvim bajtom biraju što rade s ostatkom (vrstu poruke, način
 rada). Ključevi, ime protokola i vrijeme uzimaju se iz `vektori/vektori-zice.json`,
 pa poruke iz vektora prolaze i potpis i provjere iza njega.
 
-Samo za uparivanje treba ulaz koji knjižnica inače nema: uz značajku `fuzzing`
-(`rust/Cargo.toml`) postoji `pairing::fuzz_pairing_after_tls`, koji pokreće iste
-korake kao `dial_pairing_on` i `accept_pairing_on`, ali na bilo kojem toku.
-Bez te značajke funkcija ne postoji.
+Dva cilja trebaju ulaz koji knjižnica inače nema. Oba postoje samo uz značajku
+`fuzzing` (`rust/Cargo.toml`) i ne mijenjaju ponašanje knjižnice:
+
+- `pairing::fuzz_pairing_after_tls` pokreće iste korake kao `dial_pairing_on` i
+  `accept_pairing_on`, ali na bilo kojem toku;
+- `admission::ProofKey::fuzz_from_bytes` i `Confirmation::fuzz_read_with_key`
+  čitaju potvrdu primanja kao `Confirmation::read`, ali s danim ključem dokaza,
+  jer scrypt traje desetinke sekunde po ulazu.
+
+Cilj `paket` preskače ulaze veće od 32 KB. ZIP se raspakira i do tisuću puta
+veći, a ograničenja knjižnice (stotine MB) daleko su iznad onoga što libFuzzer
+može držati u memoriji.
 
 ## Ciljevi
 
@@ -69,6 +77,11 @@ Bez te značajke funkcija ne postoji.
 | `go_base64` | `go_base64::decode_std` | `\r` i `\n` ne broje; od kanonskog teksta razlikuje se samo zadnji znak; što čita strogi čitač, čita i Go |
 | `go_vrijeme` | `go_time::parse`, `from_json`, `to_go_text`, `trust::rfc3339_unix::parse_utc` | vrijeme napisano kako ga piše Go čita se kao isti trenutak; ponovno pisanje ništa ne mijenja |
 | `potpis_verzije` | `VersionV1`, `version_signature::verify_version_v1`, `sign_version`, `payload_digest` | verzija koju čvor proslijedi jednako prolazi provjeru potpisa; potpisana ovdje prolazi |
+| `paket` | paket za prijenos datotekom: `PackageReader::open`, manifest, `verify_signature`, `read_records`, `check_contents`, `read_content`; ZIP kako je došao, napisan ovdje, napisan pa promijenjen, ili složen od dijelova iz ulaza | manifest napisan pa pročitan potpisuje isti tekst; napisani paket čita se kakav je napisan; promijenjeni paket s valjanim potpisom ima iste zapise; popis po stavkama isti je kao popis u cjelini |
+| `go_navodnici` | `go_quote::quote`, `is_print` (ključevi i rasponi rupa u potpisanom tekstu paketa) | tekst u navodnicima čita se natrag kao tekst, po Goovim pravilima zamjena |
+| `signal_puls` | `read_signal_frame`, `read_signal_frame_async`, `SignalEnvelope::from_bytes`, `body`, `signed_message`, `pulse_wants_answer` | oba čitača daju isto; poruka pročitana, napisana i ponovno pročitana je ista i stane u okvir; puls traži odgovor samo kad mu se tijelo čita s `odgovori` |
+| `oznake` | `capabilities::parse_tag`, `negotiate`, `Knowledge::cleaned_with` (i iz frontiera), `unknown_tags_with`, `our_capabilities` na tuđim popisima | pročitana oznaka piše se ista; dogovor je isti s obje strane; spremljene oznake daju isti dogovor i ponovno čišćenje ih ne mijenja |
+| `primanje` | `Request::read`, potvrda primanja (`fuzz_read_with_key`), `check_for`, `normalize_code` | zahtjev i potvrda napisani pa pročitani su isti; zahtjev zapečaćen ovdje se čita i dokaz vrijedi; potvrda izdana ovdje vrijedi |
 
 ## Vrijeme rada
 
@@ -81,16 +94,21 @@ nađeno. Kratka provjera da cilj radi ne upisuje se.
 | `certifikat` | 18. 12. 2026. | 181 | 1860587 | nema |
 | `go_base64` | 18. 12. 2026. | 181 | 1718993 | nema |
 | `go_json` | 18. 12. 2026. | 181 | 1842901 | nema |
+| `go_navodnici` | 18. 12. 2026. | 121 | 842391 | nema |
 | `go_objekt` | 18. 12. 2026. | 181 | 1472165 | nema |
 | `go_vrijeme` | 18. 12. 2026. | 181 | 1896827 | nema |
 | `okvir` | 18. 12. 2026. | 181 | 1755987 | nema |
+| `oznake` | 18. 12. 2026. | 121 | 659313 | nema |
+| `paket` | 18. 12. 2026. | 121 | 112715 | nema |
 | `potpis_verzije` | 18. 12. 2026. | 181 | 1183393 | nema |
 | `povjerenje` | 18. 12. 2026. | 181 | 954144 | nema |
+| `primanje` | 18. 12. 2026. | 121 | 635060 | nema |
 | `pronalazenje` | 18. 12. 2026. | 181 | 1086180 | nema |
 | `razgovor_v1_poruke` | 18. 12. 2026. | 181 | 1009112 | nema |
 | `razgovor_v1_redak` | 18. 12. 2026. | 181 | 322914 | nema |
 | `razgovor_v2` | 18. 12. 2026. | 181 | 1618123 | nema |
 | `signal` | 18. 12. 2026. | 181 | 539287 | nema |
+| `signal_puls` | 18. 12. 2026. | 121 | 606708 | nema |
 | `stun` | 18. 12. 2026. | 181 | 1853948 | nema |
 | `tls_rukovanje` | 18. 12. 2026. | 181 | 318655 | nema |
 | `udarac` | 18. 12. 2026. | 121 | 845485 | nema |
@@ -103,3 +121,9 @@ Pokretanje 18. 12. 2026.: svih 20 ciljeva išlo je jedan za drugim, bez
 libFuzzer postavlja sam. Zadnja četiri cilja išla su 120 s jer je računalo bilo
 zauzeto drugim poslom. Nije nađen nijedan pad, timeout ni oom, pa drugog kruga
 nakon popravaka nije bilo.
+
+Pokretanje istog dana za pet novih ciljeva (`paket`, `go_navodnici`,
+`signal_puls`, `oznake`, `primanje`): jedan za drugim, s `-max_total_time=120`
+i `-timeout=10`. Nije nađen nijedan pad, timeout ni oom. `paket` je pušten
+dvaput, jer se cilj nakon prvog kruga (107606 izvršenja, bez nalaza) još malo
+mijenjao; u tablici je drugi krug.
