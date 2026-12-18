@@ -17,8 +17,8 @@ Izvor u kodu:
 | `src/tls.rs` | ALPN, izbor inačice, rokovi rukovanja |
 | `src/wire/frame.rs` | okvir |
 | `src/wire/conversation.rs` | omotnica, poruke, kodovi, granice, koraci po ulogama |
-| `src/transport/lan.rs` | zadane granice za istodobne veze |
-| `src/pairing.rs` | ALPN uparivanja |
+| `src/transport/lan.rs` | konstante za istodobne veze |
+| `src/pairing.rs` | ALPN, granice i rokovi uparivanja |
 
 Riječi pozivatelj i pozvani znače isto kao u [PROTOKOL.md](PROTOKOL.md).
 
@@ -26,6 +26,10 @@ Riječi pozivatelj i pozvani znače isto kao u [PROTOKOL.md](PROTOKOL.md).
 
 Inačica se bira ALPN-om u TLS 1.3 rukovanju. Ime je
 `<protokol>-razmjena/2`, na primjer `gocop-razmjena/2`.
+
+To vrijedi samo za TLS preko toka bajtova: preko TCP-a, a može i preko
+tunela. Tako rade `dial_exchange_on`, `accept_exchange_on` i
+`probe_peer_key_on` u `src/tls.rs`. Za QUIC vidi niže.
 
 - Pozivatelj nudi točno jedno ime: `<protokol>-razmjena/2`.
 - Pozvani oglašava točno jedno ime: `<protokol>-razmjena/2`.
@@ -56,9 +60,31 @@ Rokovi rukovanja razmjene, isti za obje inačice:
 - Cijelo rukovanje traje najviše 15 s, računajući od početka. To vrijedi
   za pozvanog, za pozivatelja i za provjeru ključa.
 
+Kod pozivatelja i provjere ključa Rust broji 15 s od početka TLS-a, nad
+tokom koji je već spojen. goCOP (`DialExchange`) daje 15 s za TCP
+spajanje i rukovanje zajedno.
+
+Za tunel goCOP pozvanom daje 3 s za ClientHello. Rust nema poseban rok za
+tunel. Ima samo 2 s.
+
 Provjera ključa (`probe_peer_key_on`) također nudi
 `<protokol>-razmjena/2`, ali ne šalje certifikat. Pozvani je zato odbije i
 razgovor se ne otvara.
+
+### Preko QUIC-a
+
+Preko QUIC-a ALPN je obavezan i uvijek isti. Za WEB sync to je
+`<protokol>-web/1` (odjeljak 8.4 u [PROTOKOL.md](PROTOKOL.md); u Rustu
+`alpn_web`). Zato se `<protokol>-razmjena/2` preko QUIC-a ne može
+dogovoriti. Razgovor preko QUIC-a je inačica 1.
+
+Tablica gore za QUIC ne vrijedi. QUIC bez dogovorenog ALPN-a ne uspostavi
+vezu, pa retci u kojima jedna strana ne nudi ništa, a ishod je inačica 1,
+tamo ne postoje.
+
+Rust ima samo funkciju `alpn_web` koja daje to ime. Vezu razmjene preko
+QUIC-a još ne gradi.
+Kako bi inačica 2 išla preko QUIC-a, kod ne određuje (odjeljak 10).
 
 ### Uparivanje
 
@@ -66,11 +92,25 @@ Uparivanje nije razgovor razmjene. Rust na vezi uparivanja nudi i
 oglašava ALPN `<protokol>-pair/1`.
 
 - Kad je `<protokol>-pair/1` dogovoren, poruke uparivanja idu u okvirima
-  iz odjeljka 2.
+  istog oblika kao u odjeljku 2. Tijelo okvira je poruka uparivanja, ne
+  omotnica iz odjeljka 3.
 - Kad ALPN nije dogovoren, poruke idu kao JSON po retku, kao u
   [PROTOKOL.md](PROTOKOL.md).
 - Pozvani razmjene s ALPN-om `<protokol>-razmjena/2` odbije pozivatelja
   koji nudi samo `<protokol>-pair/1`.
+
+Granice i rokovi uparivanja su iz `src/pairing.rs`, ne iz odjeljka 7:
+
+| Što | Najviše |
+|---|---|
+| pozdrav uparivanja (`MAX_HELLO_LEN`) | 64 KiB |
+| poruka dogovora SAS koda (`MAX_SAS_MSG_LEN`) | 4 KiB |
+| potvrda (`MAX_CONFIRM_LEN`) | 1 MiB |
+| TLS rukovanje (`HANDSHAKE_TIMEOUT`) | 30 s |
+| pozdrav i dogovor SAS koda zajedno (`HANDSHAKE_TIMEOUT`) | 30 s |
+| slanje svoje i primanje tuđe potvrde zajedno (`CONFIRM_TIMEOUT`) | 120 s |
+
+U načinu JSON po retku granica uključuje i znak novog retka.
 
 ## 2. Okvir
 
@@ -112,7 +152,11 @@ Tijelo okvira je omotnica. Polja se pišu ovim redom:
 
 - Obična poruka ima `kind`, `deviceId` i `payload`. `reason` i `kod` su
   prazni pa izostaju.
-- Odbijenica ima `kind`, `reason` i `kod`. Nema `deviceId` ni `payload`.
+- Odbijenica uvijek ima `kind`. `reason` i `kod` ima samo kad nisu prazni.
+  Nema `deviceId` ni `payload`.
+- Odbijenica s kodom `None` i praznim razlogom izlazi samo kao
+  `{"kind":"odbijeno"}`. Rust ne traži da uz kod ide i razlog, iako to
+  traži odjeljak 13 u [PROTOKOL.md](PROTOKOL.md).
 - `deviceId` je ime pošiljatelja. Kao i u inačici 1, identitet je ključ
   dokazan u TLS-u. Rust `deviceId` ne provjerava.
 - Pri čitanju sva polja osim `kind` smiju izostati.
@@ -129,7 +173,14 @@ Primjer odbijenice:
 {"kind":"odbijeno","reason":"čvor je zauzet, pokušajte kasnije","kod":258}
 ```
 
-Rust piše JSON s `serde_json`. Znakove `<`, `>` i `&` piše kako jesu, a ne
+Rust piše JSON s `serde_json`. Polja omotnice idu redom iz strukture,
+kako stoji u tablici gore. `payload` Rust najprije pretvori u opću JSON
+vrijednost (`serde_json::to_value`). `serde_json` je bez značajke
+`preserve_order`, pa su ključevi u `payload` složeni abecedno, na svim
+razinama. Zato redoslijed polja u tablicama odjeljka 5 nije redoslijed na
+žici. Primatelju redoslijed nije važan.
+
+Znakove `<`, `>` i `&` piše kako jesu, a ne
 kao `\u003c`, `\u003e` i `\u0026` kao inačica 1. Omotnica inačice 2 nije
 potpisana, pa to na potpise ne utječe. Kako se u `page` piše sadržaj
 verzije, kod još ne određuje (odjeljak 10).
@@ -171,18 +222,28 @@ Za svaku poruku navodi se sadržaj polja `payload`.
 
 `protocol` je obavezan. Poruka bez njega ne može se pročitati.
 
-Kad primatelj očisti primljeni `hello` (`sanitize_received`):
+Rust ima funkciju `ConversationHello::sanitize_received` koja primljeni
+`hello` skrati:
 
-- `program` i `gradnja` skrati na 128 bajtova,
-- `mogucnosti` skrati na prve 32 oznake, a svaku oznaku na 64 bajta,
-- `vrste` skrati na 1024 vrste, prve po redu ključeva.
+- `program` i `gradnja` na 128 bajtova,
+- `mogucnosti` na prve 32 oznake, a svaku oznaku na 64 bajta,
+- `vrste` na 1024 vrste, prve po redu ključeva.
 
 Skraćuje se uvijek na granici znaka UTF-8.
+
+Biblioteka tu funkciju sama ne zove. Ne zovu je ni `expect_envelope` ni
+`exchange_step_by_role`. Ove granice vrijede samo ako je aplikacija
+pozove. Bez toga `hello` ograničava samo granica okvira od 64 KiB
+(odjeljak 7).
+
+Duljina ključa u `vrste` nije ograničena nigdje. Ograničen je samo broj
+vrsta. Granica od 64 bajta za oznaku je u kodu upisana kao broj, nema
+svoju konstantu.
 
 Primjer:
 
 ```json
-{"kind":"hello","deviceId":"racunalo-a","payload":{"protocol":"<protokol>","program":"1.0.0","mogucnosti":["rupe/1"],"vrste":{"zapis":1}}}
+{"kind":"hello","deviceId":"racunalo-a","payload":{"mogucnosti":["rupe/1"],"program":"1.0.0","protocol":"<protokol>","vrste":{"zapis":1}}}
 ```
 
 Rust ne uspoređuje `protocol` s vlastitim i ne računa zajedničke
@@ -228,7 +289,7 @@ dekodira `data_b64` i ne uspoređuje otisak s bajtovima.
 Primjer:
 
 ```json
-{"kind":"sadrzaj","deviceId":"racunalo-a","payload":{"stavke":[{"otisak":"…","mime":"image/png","data_b64":"iVBORw0K…"}]}}
+{"kind":"sadrzaj","deviceId":"racunalo-a","payload":{"stavke":[{"data_b64":"iVBORw0K…","mime":"image/png","otisak":"…"}]}}
 ```
 
 Stavka je drukčija od stavke inačice 1. Inačica 1 ima
@@ -258,10 +319,14 @@ Bez `payload`. `reason` i `kod` su u omotnici. Kodovi su u odjeljku 6.
 - Odbijenica smije stići umjesto bilo koje poruke.
 - Primatelj je prepoznaje po `kind` jednakom `odbijeno`. U inačici 1
   prepoznaje se po nepraznom `reason`.
-- Razlog se pri slanju i pri primanju skrati na 512 bajtova, na granici
-  znaka UTF-8.
+- Pri primanju se razlog uvijek skrati na 512 bajtova, na granici znaka
+  UTF-8.
+- Pri slanju razlog skrati samo `ConversationEnvelope::refusal`.
+  `send_envelope` ne skraćuje, a polja omotnice su javna. Odbijenica
+  složena bez `refusal` može imati i dulji razlog.
 - Odbijenica se čita s granicom poruke koju je primatelj čekao
-  (odjeljak 7).
+  (odjeljak 7). Ako je veća od te granice, greška je `MessageTooLarge`,
+  ne `RefusedByPeer`.
 - Primljena odbijenica završava razgovor greškom `RefusedByPeer` s kodom
   i razlogom.
 
@@ -310,13 +375,16 @@ Ništa se ne čita veće od 4 MiB.
 
 Ostale granice:
 
-| Što | Najviše |
-|---|---|
-| `reason` u odbijenici | 512 bajtova |
-| `program`, `gradnja` u `hello` | 128 bajtova |
-| broj oznaka u `mogucnosti` | 32 |
-| jedna oznaka mogućnosti | 64 bajta |
-| broj vrsta u `vrste` | 1024 |
+| Što | Najviše | Kad vrijedi |
+|---|---|---|
+| `reason` u odbijenici | 512 bajtova | uvijek pri primanju; pri slanju samo kroz `refusal` |
+| `program`, `gradnja` u `hello` | 128 bajtova | samo kad aplikacija pozove `sanitize_received` |
+| broj oznaka u `mogucnosti` | 32 | isto |
+| jedna oznaka mogućnosti | 64 bajta | isto |
+| broj vrsta u `vrste` | 1024 | isto |
+
+Granice za `hello` nisu pravila razgovora. Razgovor ih sam ne
+primjenjuje (odjeljak 5).
 
 Rokovi:
 
@@ -327,19 +395,30 @@ Rokovi:
 
 U inačici 1 rok je 60 s za slanje i 120 s za primanje.
 
-Rust u `src/transport/lan.rs` ima i zadane granice za istodobne veze:
-najviše 32 rukovanja koja još nisu provjerena i najviše 4 razgovora
-odjednom. S istim ključem ide najviše jedan razgovor odjednom. To su
-zadane vrijednosti biblioteke, ne pravila žice. Što druga strana dobije
-kad je mjesto zauzeto, kod ne određuje.
+Rust u `src/transport/lan.rs` nudi i konstante za istodobne veze:
+`DEFAULT_MAX_CONCURRENT_HANDSHAKES` = 32 i
+`DEFAULT_MAX_CONCURRENT_CONVERSATIONS` = 4. Biblioteka ih sama nigdje ne
+koristi. Aplikacija ih može predati, na primjer `serve_tcp_listener`.
+`serve_tcp_listener` drži mjesto za cijeli rad s vezom, ne samo za
+rukovanje koje još nije provjereno.
+
+`ActivePeers` je pomoćni tip za najviše jedan razgovor s istim ključem.
+Aplikacija ga mora sama zvati.
+
+Ovo su konstante i pomoćni tipovi koje biblioteka nudi, ne pravila žice.
+Što druga strana dobije kad je mjesto zauzeto, kod ne određuje.
 
 ## 8. Nepoznato i neispravno
 
 - **Nepoznato polje** u omotnici ili u `payload` se zanemaruje.
 - **Poruka druge vrste** od one koju korak čeka je greška
-  `UnexpectedKind`. To vrijedi i za vrstu koju Rust ne poznaje. Iznimka je
-  `odbijeno` (odjeljak 5).
-- **Prevelik okvir** je greška `MessageTooLarge`.
+  `UnexpectedKind`, kad okvir stane u granicu. To vrijedi i za vrstu koju
+  Rust ne poznaje. Iznimka je `odbijeno` (odjeljak 5).
+- **Prevelik okvir** je greška `MessageTooLarge`. Svaka poruka se čita s
+  granicom vrste koju korak čeka (`expect_envelope`). To vrijedi i za
+  poruku druge ili nepoznate vrste i za odbijenicu. Ako je takva poruka
+  veća od te granice, greška je `MessageTooLarge`, a ne `UnexpectedKind`
+  ni `RefusedByPeer`.
 - **Tijelo koje nije JSON omotnica** je greška čitanja.
 - **Payload koji ne odgovara poruci** je greška čitanja: krivi tip polja,
   izostalo obavezno polje ili poruka bez `payload`.
@@ -348,6 +427,18 @@ kad je mjesto zauzeto, kod ne određuje.
 U svim ovim slučajevima Rust ne šalje odbijenicu. Vrati grešku i
 razgovor staje. Hoće li aplikacija drugoj strani prije zatvaranja poslati
 `odbijeno`, kod ne određuje.
+
+`ConversationError` ima i ove greške:
+
+- `WrongProtocol`: druga strana govori drugi protokol. Rust ipak ne
+  uspoređuje `protocol` iz `hello` i tu grešku sam ne vraća. Može je
+  vratiti aplikacija (odjeljak 10, točka 4).
+- `Cancelled`: razgovor je otkazan.
+- `Application`: greška same aplikacije.
+
+Tekst grešaka čitanja, pisanja i mreže skraćuje se na 1024 bajta
+(`MAX_ERROR_BYTES`, `bound_error_message`). To vrijedi samo lokalno. Ništa
+od toga ne ide drugoj strani.
 
 ## 9. Razlike od ranije skice
 
@@ -385,3 +476,5 @@ postane dio ugovora.
 9. **Greške.** Šalje li se `odbijeno` pri poruci krive vrste ili
    prevelikoj poruci.
 10. **Rokovi.** Treba li primanju dati dulji rok, kao u inačici 1.
+11. **QUIC.** Kako bi se inačica 2 dogovorila preko QUIC-a, gdje je ALPN
+    uvijek `<protokol>-web/1` (odjeljak 1).
