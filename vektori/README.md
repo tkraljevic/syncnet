@@ -1,5 +1,7 @@
 # Ispitni vektori
 
+English: [README.en.md](README.en.md)
+
 Vektor je par „ovaj ulaz daje točno ove bajtove”. Druga izvedba protokola
 koja iz istog ulaza dobije iste bajtove govori istu žicu.
 

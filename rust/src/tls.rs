@@ -10,7 +10,7 @@ use rustls::{
         ResolvesClientCert,
         danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier},
     },
-    crypto::{CryptoProvider, ring::default_provider, verify_tls13_signature},
+    crypto::{CryptoProvider, verify_tls13_signature},
     pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName, UnixTime},
     server::{
         ClientHello, ResolvesServerCert,
@@ -33,6 +33,22 @@ use tokio_rustls::{
     LazyConfigAcceptor, TlsAcceptor, TlsConnector, client::TlsStream as ClientTlsStream,
     server::TlsStream as ServerTlsStream,
 };
+
+/// The *ring*-backed rustls crypto provider used for every TLS and QUIC
+/// configuration in this crate.
+///
+/// rustls 0.23.48 deprecated `rustls::crypto::ring::default_provider` because
+/// the *ring* provider has no post-quantum key exchange; its suggested way out
+/// is to move to the aws-lc-rs provider. That would change the cipher suites
+/// and key exchange groups this crate negotiates, so the crate deliberately
+/// stays on *ring* (as do quinn's `rustls-ring` feature and tokio-rustls'
+/// `ring` feature it is built with). The deprecated call is kept in this one
+/// place so the choice is explicit and the rest of the crate stays free of
+/// deprecation warnings.
+#[allow(deprecated)]
+pub(crate) fn ring_provider() -> CryptoProvider {
+    rustls::crypto::ring::default_provider()
+}
 
 pub fn alpn_for_version(protocol: &str, role: &str, version: u8) -> Vec<u8> {
     format!("{protocol}-{role}/{version}").into_bytes()
@@ -189,7 +205,7 @@ impl DynamicCertResolver {
         protocol: impl Into<String>,
         credentials_fn: Option<CredentialsProvider>,
     ) -> Result<Arc<Self>, TlsAuthError> {
-        let provider = Arc::new(default_provider());
+        let provider = Arc::new(ring_provider());
         let resolver = Arc::new(Self {
             signing_key,
             protocol: protocol.into(),
@@ -355,7 +371,7 @@ impl Ed25519PeerVerifier {
         state: Arc<PeerVerifyState>,
     ) -> Self {
         Self {
-            provider: Arc::new(default_provider()),
+            provider: Arc::new(ring_provider()),
             protocol: protocol.into(),
             expected_peer_key,
             trusted_fn,
@@ -520,7 +536,7 @@ pub fn build_server_config_with_resolver(
     alpn: &[u8],
     trusted_fn: Option<KeyTrustChecker>,
 ) -> Result<(Arc<ServerConfig>, Arc<PeerVerifyState>), TlsAuthError> {
-    let provider = Arc::new(default_provider());
+    let provider = Arc::new(ring_provider());
     let state = Arc::new(PeerVerifyState::default());
     let verifier = Arc::new(Ed25519PeerVerifier::new(
         protocol,
@@ -546,7 +562,7 @@ pub fn build_client_config_with_resolver(
     alpn: &[u8],
     expected_peer_key: Option<([u8; 32], String)>,
 ) -> Result<(Arc<ClientConfig>, Arc<PeerVerifyState>), TlsAuthError> {
-    let provider = Arc::new(default_provider());
+    let provider = Arc::new(ring_provider());
     let state = Arc::new(PeerVerifyState::default());
     let verifier = Arc::new(Ed25519PeerVerifier::new(
         protocol,
@@ -748,7 +764,7 @@ pub async fn probe_peer_key_on<S>(
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
-    let provider = Arc::new(default_provider());
+    let provider = Arc::new(ring_provider());
     let state = Arc::new(PeerVerifyState::default());
     let verifier = Arc::new(Ed25519PeerVerifier::new(
         protocol,
@@ -859,7 +875,7 @@ mod tests {
             build_self_signed_cert_der(&real_server, "list2cart", None).expect("cert");
         let imposter_pkcs8 =
             ed25519_dalek::pkcs8::EncodePrivateKey::to_pkcs8_der(&imposter_key).expect("pkcs8");
-        let provider = Arc::new(default_provider());
+        let provider = Arc::new(ring_provider());
         let signing_key = provider
             .key_provider
             .load_private_key(PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(

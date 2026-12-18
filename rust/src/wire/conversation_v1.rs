@@ -438,18 +438,18 @@ go_struct!(VersionV1, VERSION_SCHEMA);
 /// What Go writes for a time never set.
 const GO_ZERO_TIME_TEXT: &str = "0001-01-01T00:00:00Z";
 
-fn go_zero_time_text() -> String {
+pub(crate) fn go_zero_time_text() -> String {
     GO_ZERO_TIME_TEXT.to_owned()
 }
 
 /// A time written as Go writes it.
-fn go_time_write<S: serde::Serializer>(text: &str, s: S) -> Result<S::Ok, S::Error> {
+pub(crate) fn go_time_write<S: serde::Serializer>(text: &str, s: S) -> Result<S::Ok, S::Error> {
     s.serialize_str(&go_time::to_go_text(text).map_err(serde::ser::Error::custom)?)
 }
 
 /// A time as Go reads it, kept as the unescaped text. `null` never gets here: the Go
 /// reader leaves it out, so the field is Go's zero time.
-fn go_time_text<'de, D: Deserializer<'de>>(de: D) -> Result<String, D::Error> {
+pub(crate) fn go_time_text<'de, D: Deserializer<'de>>(de: D) -> Result<String, D::Error> {
     let raw = Box::<RawValue>::deserialize(de)?;
     match go_time::from_json(raw.get()).map_err(serde::de::Error::custom)? {
         Some(_) => serde_json::from_str(raw.get()).map_err(serde::de::Error::custom),

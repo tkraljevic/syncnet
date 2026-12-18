@@ -652,6 +652,26 @@ where
     }
 }
 
+/// For the fuzz targets only (`fuzz/`): the steps after TLS (hello, SAS, …) on any stream,
+/// as [`dial_pairing_on`] (`is_caller`) and [`accept_pairing_on`] run them.
+#[cfg(feature = "fuzzing")]
+pub async fn fuzz_pairing_after_tls<S>(
+    stream: S,
+    our_pub: [u8; 32],
+    peer_pub: [u8; 32],
+    identity: &PairIdentity,
+    is_caller: bool,
+    line_json: bool,
+) -> Result<PendingPairing<S>, PairingError>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    complete_pairing_handshake(
+        stream, our_pub, peer_pub, None, identity, is_caller, line_json,
+    )
+    .await
+}
+
 pub async fn dial_pairing_on<S>(
     stream: S,
     peer_host: Option<String>,
