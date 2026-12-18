@@ -17,6 +17,7 @@ mod tests {
     use crate::transport::discovery::{Beacon, probe_text};
     use crate::transport::punch::{KIND_PUNCH, KIND_REPLY, PunchKeys};
     use crate::trust::SignedVersionEnvelope;
+    use crate::wire::capabilities::{library_capabilities, negotiate, our_capabilities, parse_tag};
     use crate::wire::conversation::RefusalCode;
     use crate::wire::conversation_v1::EnvelopeV1;
     use crate::wire::frame::{DEFAULT_MAX_FRAME_LEN, read_frame, write_frame};
@@ -30,7 +31,7 @@ mod tests {
     };
     use ed25519_dalek::SigningKey;
     use serde_json::Value;
-    use std::io::Cursor;
+    use std::{collections::BTreeMap, io::Cursor};
 
     /// Where each entry of `vektori-zice.json` is checked: here (a test of this module)
     /// or in the module that owns the format.
@@ -73,6 +74,14 @@ mod tests {
             "envelope_and_refusal_codes; wire::conversation_v1::tests::conversation_v1_vectors_match_byte_for_byte",
         ),
         ("kodoviOdbijanja", "envelope_and_refusal_codes"),
+        (
+            "mogucnosti",
+            "capability_tags_and_negotiation_with_an_untagged_peer",
+        ),
+        (
+            "dogovorSCvoromBezOznaka",
+            "capability_tags_and_negotiation_with_an_untagged_peer",
+        ),
         ("signal.prefiksPotpisa", "signal_body_signature_and_frames"),
         ("signal.tijelo", "signal_body_signature_and_frames"),
         ("signal.potpis", "signal_body_signature_and_frames"),
@@ -104,15 +113,6 @@ mod tests {
         (
             "signal.okvirPulsa",
             "Rust has no pulse message. Only the framing is checked, over the literal JSON.",
-        ),
-        (
-            "mogucnosti",
-            "Rust carries capability tags in its messages but has no list of its own tags; \
-             the tags are to be reported by the application.",
-        ),
-        (
-            "dogovorSCvoromBezOznaka",
-            "Rust has no capability negotiation. It comes with the conversation logic.",
         ),
     ];
 
@@ -381,6 +381,36 @@ mod tests {
             7,
             "a refusal code was added to the vectors"
         );
+    }
+
+    #[test]
+    fn capability_tags_and_negotiation_with_an_untagged_peer() {
+        let v = vectors();
+        // The list carries one tag of the application that made the vectors; in syncnet
+        // the application adds such tags itself.
+        let ours = our_capabilities(["dijelovi-karte/1"]).expect("valid tags");
+        assert_eq!(
+            serde_json::to_string(&ours).unwrap(),
+            serde_json::to_string(&v["mogucnosti"]).unwrap()
+        );
+        let read: Vec<String> = serde_json::from_value(v["mogucnosti"].clone()).unwrap();
+        assert_eq!(read, ours);
+        for tag in &read {
+            assert!(parse_tag(tag).is_ok(), "{tag}");
+        }
+        for tag in library_capabilities() {
+            assert!(read.contains(&tag), "{tag} is not in the vector");
+        }
+
+        let none: &[&str] = &[];
+        let agreed = negotiate(&ours, none);
+        assert_eq!(
+            serde_json::to_string(&agreed).unwrap(),
+            serde_json::to_string(&v["dogovorSCvoromBezOznaka"]).unwrap()
+        );
+        let read: BTreeMap<String, i64> =
+            serde_json::from_value(v["dogovorSCvoromBezOznaka"].clone()).unwrap();
+        assert_eq!(read, agreed);
     }
 
     fn vector_signal_body(v: &Value) -> SignalBody {
