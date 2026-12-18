@@ -922,75 +922,6 @@ impl Revocation {
     }
 }
 
-/// A signed version in a shape of the Rust implementation only (`<protocol>-ver-v1|[...]`).
-/// The Go implementation does not read it. The author's signature both implementations
-/// share is in [`crate::wire::version_signature`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SignedVersionEnvelope {
-    pub version_id: String,
-    pub entity: String,
-    pub entity_id: String,
-    pub node_id: String,
-    pub supersedes: String,
-    pub archived: bool,
-    pub channel: String,
-    pub created_at: String,
-    pub created_at_unix: i64,
-    pub schema_version: u32,
-    /// The author's key as the record carries it. Several texts read to the same key
-    /// (`\n` anywhere, extra bits in the last character), so to compare, map or revoke by
-    /// the author take `public_key_to_base64` of the key `verify_signature` returns.
-    pub author_pub_key: String,
-    pub grant_ref: String,
-    pub payload: String,
-    pub signature: String,
-}
-
-impl SignedVersionEnvelope {
-    pub fn canonical_signing_bytes(&self, protocol: &str) -> Vec<u8> {
-        let fields = (
-            self.schema_version,
-            &self.entity,
-            &self.entity_id,
-            &self.version_id,
-            &self.node_id,
-            &self.supersedes,
-            self.archived,
-            &self.channel,
-            &self.created_at,
-            self.created_at_unix,
-            &self.author_pub_key,
-            &self.grant_ref,
-            &self.payload,
-        );
-        let mut out = format!("{protocol}-ver-v1|").into_bytes();
-        out.extend(serde_json::to_vec(&fields).expect("version fields serialize"));
-        out
-    }
-
-    pub fn sign(mut self, protocol: &str, sk: &SigningKey) -> Self {
-        self.author_pub_key = public_key_to_base64(sk.verifying_key().as_bytes());
-        let sig = sk.sign(&self.canonical_signing_bytes(protocol));
-        self.signature = STANDARD.encode(sig.to_bytes());
-        self
-    }
-
-    /// The author's key is read as Go reads the author's key of the shared signature
-    /// ([`crate::wire::version_signature`]): a key that does not read is an invalid record
-    /// (a bad author key there), and one that reads but is not a point is a bad signature.
-    pub fn verify_signature(&self, protocol: &str) -> Result<VerifyingKey, TrustError> {
-        let key = parse_public_key_bytes(&self.author_pub_key)
-            .map_err(|_| TrustError::InvalidFormat("invalid author key".into()))?;
-        let vk = VerifyingKey::from_bytes(&key).map_err(|_| TrustError::BadSignature)?;
-        verify_ed25519_b64(
-            &vk,
-            &self.canonical_signing_bytes(protocol),
-            &self.signature,
-        )?;
-        Ok(vk)
-    }
-}
-
 /// The key that may sign a membership: the network key, or the admitter whose ovlast the
 /// membership carries. The rules and their order are Go's (PROTOKOL §7): they are for a
 /// membership an admitter signed only, so one the network key signed has none of them.
@@ -1380,57 +1311,6 @@ mod tests {
         assert_eq!(
             mem.verify(&net.public, &member_vk, now + 601),
             Err(TrustError::Expired)
-        );
-    }
-
-    #[test]
-    fn signed_version_binds_routing_metadata_and_unambiguous_field_boundaries() {
-        let sk = generate_signing_key();
-        let v = SignedVersionEnvelope {
-            version_id: "019a9254-0000-7000-8000-000000000001".into(),
-            entity: "shopping_lists".into(),
-            entity_id: "list|one".into(),
-            node_id: "device-a".into(),
-            supersedes: String::new(),
-            archived: false,
-            channel: "list:list|one".into(),
-            created_at: "2026-11-17T00:00:00Z".into(),
-            created_at_unix: 1_794_873_600,
-            schema_version: 1,
-            author_pub_key: String::new(),
-            grant_ref: "grant-a".into(),
-            payload: r#"{"name":"<Subota> & nedjelja"}"#.into(),
-            signature: String::new(),
-        }
-        .sign("list2cart", &sk);
-        assert!(v.verify_signature("list2cart").is_ok());
-        assert_eq!(
-            v.verify_signature("gocop"),
-            Err(TrustError::BadSignature),
-            "protocol domain separation must prevent cross-protocol replay"
-        );
-        let mut changed = v.clone();
-        changed.node_id = "device-b".into();
-        assert_eq!(
-            changed.verify_signature("list2cart"),
-            Err(TrustError::BadSignature)
-        );
-        changed = v.clone();
-        changed.created_at = "2020-01-01T00:00:00Z".into();
-        assert_eq!(
-            changed.verify_signature("list2cart"),
-            Err(TrustError::BadSignature)
-        );
-        changed = v.clone();
-        changed.entity = "shopping_lists|list".into();
-        changed.entity_id = "one".into();
-        assert_ne!(
-            v.canonical_signing_bytes("list2cart"),
-            changed.canonical_signing_bytes("list2cart")
-        );
-        assert_eq!(
-            changed.verify_signature("list2cart"),
-            Err(TrustError::BadSignature)
         );
     }
 
@@ -1890,68 +1770,6 @@ mod tests {
                 self_valid(&revocation(&signer.key, &edge.key, &signer))
             });
         }
-
-        /// The older envelope is read by Rust only. Its author's key is read as Go reads
-        /// the author's key of the signature both share (`wire::version_signature`); the Go
-        /// column is that one. `-` where the signed bytes decide and differ from Go's. A
-        /// key that does not read is `kriv:kljuc` (an invalid record here), one that is not
-        /// a point `kriv:potpis`. The Rust column used `kriv:potpis` for both.
-        #[test]
-        fn envelope_author_reads_as_the_shared_author_key() {
-            #[rustfmt::skip]
-            let table = [
-                ("ispravno", "vrijedi", "vrijedi"),
-                ("prazno", "kriv:kljuc", "kriv:potpis"),
-                ("samo_razmak", "kriv:kljuc", "kriv:potpis"),
-                ("nije_base64", "kriv:kljuc", "kriv:potpis"),
-                ("31B", "kriv:kljuc", "kriv:potpis"),
-                ("33B", "kriv:kljuc", "kriv:potpis"),
-                ("bez_paddinga", "kriv:kljuc", "kriv:potpis"),
-                ("visak_paddinga", "kriv:kljuc", "kriv:potpis"),
-                ("razmak_ispred", "kriv:kljuc", "vrijedi"),
-                ("razmak_iza", "kriv:kljuc", "vrijedi"),
-                ("tab_iza", "kriv:kljuc", "vrijedi"),
-                ("novi_red_ispred", "vrijedi", "vrijedi"),
-                ("novi_red_iza", "vrijedi", "vrijedi"),
-                ("crlf_iza", "vrijedi", "vrijedi"),
-                ("novi_red_u_sredini", "vrijedi", "kriv:potpis"),
-                ("visak_bitova", "vrijedi", "kriv:potpis"),
-                ("url_safe", "kriv:kljuc", "kriv:potpis"),
-                ("url_safe_kanonski", "vrijedi", "vrijedi"),
-                ("nije_tocka", "kriv:potpis", "kriv:potpis"),
-                ("identitet", "vrijedi", "vrijedi"),
-                ("identitet_nekanonski_y", "vrijedi", "vrijedi"),
-                ("identitet_s_predznakom", "vrijedi", "vrijedi"),
-                ("red2_R_identitet", "-", "vrijedi"),
-                ("red2_R_tocka", "-", "vrijedi"),
-            ];
-            assert_edges_as_in_go(&table, |edge| {
-                let mut v = SignedVersionEnvelope {
-                    version_id: "v1".into(),
-                    entity: "users".into(),
-                    entity_id: "korisnik-1".into(),
-                    node_id: "admin-1".into(),
-                    supersedes: String::new(),
-                    archived: false,
-                    channel: String::new(),
-                    created_at: "2025-10-09T08:53:20Z".into(),
-                    created_at_unix: AT,
-                    schema_version: 1,
-                    author_pub_key: edge.key.clone(),
-                    grant_ref: String::new(),
-                    payload: "{}".into(),
-                    signature: String::new(),
-                };
-                v.signature =
-                    STANDARD.encode(edge.signer.sign(&v.canonical_signing_bytes("gocop")));
-                match v.verify_signature("gocop") {
-                    Ok(_) => "vrijedi".into(),
-                    Err(TrustError::InvalidFormat(_)) => "kriv:kljuc".into(),
-                    Err(TrustError::BadSignature) => "kriv:potpis".into(),
-                    Err(e) => format!("drugo:{e}"),
-                }
-            });
-        }
     }
 
     mod signature_edges {
@@ -2200,34 +2018,6 @@ mod tests {
                     }
                     Err(_) => "neispravan".into(),
                 }
-            });
-        }
-
-        /// The older envelope reads its signature as the shared version signature is read
-        /// (the Go column is that one, over its own signed bytes).
-        #[test]
-        fn envelope_signature_reads_as_the_shared_signature() {
-            let mut v = SignedVersionEnvelope {
-                version_id: "v1".into(),
-                entity: "users".into(),
-                entity_id: "korisnik-1".into(),
-                node_id: "admin-1".into(),
-                supersedes: String::new(),
-                archived: false,
-                channel: String::new(),
-                created_at: "2025-10-09T08:53:20Z".into(),
-                created_at_unix: AT,
-                schema_version: 1,
-                author_pub_key: String::new(),
-                grant_ref: String::new(),
-                payload: "{}".into(),
-                signature: String::new(),
-            }
-            .sign("gocop", &signer());
-            let raw = sig_of(&v.signature);
-            assert_signature_edges_as_in_go(&SIGNED, &raw, |text| {
-                v.signature = text.into();
-                verdict(v.verify_signature("gocop").map(|_| ()))
             });
         }
     }

@@ -1,16 +1,13 @@
 //! Records of trust read from JSON (`trust`): `Membership` (with the admitter's `Ovlast`),
-//! `Ovlast`, `Revocation` as the wire reads them, and the older `SignedVersionEnvelope`;
-//! each checked under the network key of the vectors. A record written and read again is
+//! `Ovlast` and `Revocation` as the wire reads them, each checked under the network key of the vectors. A record written and read again is
 //! the same record, signs the same bytes and checks out the same.
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
 use syncnet::identity::parse_public_key;
-use syncnet::trust::{
-    Membership, Ovlast, Revocation, SignedVersionEnvelope, verify_admitter_chain,
-};
+use syncnet::trust::{Membership, Ovlast, Revocation, verify_admitter_chain};
 use syncnet::wire::go_text;
-use syncnet_fuzz::{b64, choice, key, protocol, time, written_reads_the_same};
+use syncnet_fuzz::{b64, choice, key, time, written_reads_the_same};
 
 fuzz_target!(|data: &[u8]| {
     let Some((c, bytes)) = choice(data) else {
@@ -18,7 +15,7 @@ fuzz_target!(|data: &[u8]| {
     };
     let network = key("sjemeMreze").verifying_key();
     let now = time();
-    match c % 4 {
+    match c % 3 {
         0 => {
             let Ok(m) = go_text::from_slice::<Membership>(bytes) else {
                 return;
@@ -54,7 +51,7 @@ fuzz_target!(|data: &[u8]| {
                 assert_eq!(again.verify(&network, now), verdict);
             }
         }
-        2 => {
+        _ => {
             let Ok(r) = go_text::from_slice::<Revocation>(bytes) else {
                 return;
             };
@@ -70,17 +67,6 @@ fuzz_target!(|data: &[u8]| {
                 assert_eq!(again.verify_self(), verdict);
                 assert_eq!(again.revokes(&subject, now), revokes);
             }
-        }
-        _ => {
-            let Ok(v) = serde_json::from_slice::<SignedVersionEnvelope>(bytes) else {
-                return;
-            };
-            let verdict = v.verify_signature(protocol());
-            let w = serde_json::to_vec(&v).expect("omotnica verzije se piše");
-            let again: SignedVersionEnvelope =
-                serde_json::from_slice(&w).expect("napisana omotnica verzije se čita");
-            assert_eq!(again, v);
-            assert_eq!(again.verify_signature(protocol()), verdict);
         }
     }
 });
