@@ -42,11 +42,11 @@ use crate::wire::go_json::to_go_json_vec;
 use crate::wire::go_object::{self, Field, Kind, Schema, go_struct};
 use crate::wire::go_quote::quote;
 use crate::wire::go_raw::RawJson;
-use crate::wire::go_text::{self, GoRead};
+use crate::wire::go_text;
 use crate::wire::go_time::GoTime;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
-use serde::{Deserialize, Serialize, Serializer};
+use serde::{Deserialize, Deserializer, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashSet};
 use std::fmt;
@@ -209,6 +209,30 @@ impl From<io::Error> for PackageError {
     }
 }
 
+/// Why [`PackageReader::open`] refused a package, with the manifest when it was read
+/// before the refusal (a package newer than this side reads, an entry a package does not
+/// have), so the application can still say what the package is, as Go's import puts the
+/// manifest into its report. A manifest that was not read, or did not read, is `None`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpenError {
+    pub error: PackageError,
+    pub manifest: Option<Box<PackageManifest>>,
+}
+
+impl fmt::Display for OpenError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.error.fmt(f)
+    }
+}
+
+impl std::error::Error for OpenError {}
+
+impl From<OpenError> for PackageError {
+    fn from(e: OpenError) -> Self {
+        e.error
+    }
+}
+
 /// One content item the versions of a package name. `bajtova` is Go's `int`; `kanal` is
 /// not written when it is empty. `ukljucen` says whether the bytes are in the package.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -269,13 +293,12 @@ pub struct PackageManifest {
     pub inacica: i64,
     #[serde(default = "RawJson::null")]
     pub obuhvat: RawJson,
-    /// Written as `null` when empty, as Go writes a list that never got an element.
-    #[serde(
-        default,
-        deserialize_with = "go_object::vec",
-        serialize_with = "null_when_empty"
-    )]
-    pub kanali: Vec<String>,
+    /// The channels, as Go keeps its `[]string`: `None` is Go's nil slice, written as
+    /// `null` (no field, or `null`, read as it), `Some` an array, written as one even when
+    /// it is empty, so a manifest read and written again keeps its bytes. The writer gives
+    /// `None` for no channels, as Go does.
+    #[serde(default, deserialize_with = "nil_or_vec")]
+    pub kanali: Option<Vec<String>>,
     #[serde(default)]
     pub izdanje: i64,
     /// The digest of the previous issue of the same scope; not written when empty.
@@ -332,12 +355,11 @@ fn go_zero_time() -> GoTime {
     }
 }
 
-fn null_when_empty<S: Serializer>(list: &[String], s: S) -> Result<S::Ok, S::Error> {
-    if list.is_empty() {
-        s.serialize_none()
-    } else {
-        list.serialize(s)
-    }
+/// Reads a `[]string` as Go fills it ([`go_object`] has settled repeats): `null` is nil,
+/// an array a slice, also an empty one, and a `null` element the empty text.
+fn nil_or_vec<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Vec<String>>, D::Error> {
+    let list = Option::<Vec<Option<String>>>::deserialize(d)?;
+    Ok(list.map(|l| l.into_iter().map(Option::unwrap_or_default).collect()))
 }
 
 impl PackageManifest {
@@ -354,7 +376,7 @@ impl PackageManifest {
             out.push_str(value);
             out.push('\n');
         };
-        let mut channels = self.kanali.clone();
+        let mut channels = self.kanali.clone().unwrap_or_default();
         channels.sort();
         line("inacica", &self.inacica.to_string());
         line("obuhvat", scope);
@@ -669,7 +691,8 @@ impl PackageDraft {
         let mut manifest = PackageManifest {
             inacica: package_version(&issue.holes),
             obuhvat: issue.scope.clone(),
-            kanali: issue.channels.clone(),
+            // Go's `append([]string(nil), channels...)`: nil when there are none.
+            kanali: (!issue.channels.is_empty()).then(|| issue.channels.clone()),
             izdanje: issue.edition,
             prethodno: issue.previous.clone(),
             izdao: issue.issuer.clone(),
@@ -739,12 +762,41 @@ impl<R: Read + Seek> PackageReader<R> {
     /// Opens a package and reads its manifest. Refused: a ZIP that may have more than
     /// [`MAX_ENTRIES`] entries (counted before the ZIP is read), a name that comes twice, a
     /// manifest that does not read, a package newer than [`PACKAGE_VERSION`] and, after
-    /// that, any entry a package does not have.
-    pub fn open(reader: R) -> Result<Self, PackageError> {
+    /// that, any entry a package does not have. The last two give back the manifest with
+    /// the error ([`OpenError`]).
+    pub fn open(reader: R) -> Result<Self, OpenError> {
         Self::open_with(reader, MAX_ENTRIES)
     }
 
-    fn open_with(mut reader: R, max_entries: usize) -> Result<Self, PackageError> {
+    fn open_with(reader: R, max_entries: usize) -> Result<Self, OpenError> {
+        let p = Self::read_manifest(reader, max_entries).map_err(|error| OpenError {
+            error,
+            manifest: None,
+        })?;
+        let refused = |error, p: Self| {
+            Err(OpenError {
+                error,
+                manifest: Some(Box::new(p.manifest)),
+            })
+        };
+        // An older package reads (a new program knows the old ones), a newer one does not:
+        // this side does not know what was added to it.
+        if p.manifest.inacica > PACKAGE_VERSION {
+            let error = PackageError::Newer {
+                version: p.manifest.inacica,
+                reads_up_to: PACKAGE_VERSION,
+            };
+            return refused(error, p);
+        }
+        if let Some(name) = p.names.iter().find(|n| !known_entry(n)) {
+            let error = PackageError::UnknownEntry(String::from_utf8_lossy(name).into_owned());
+            return refused(error, p);
+        }
+        Ok(p)
+    }
+
+    /// Opens the ZIP and reads the manifest, nothing more.
+    fn read_manifest(mut reader: R, max_entries: usize) -> Result<Self, PackageError> {
         count_entries(&mut reader, max_entries)?;
         let zip = ZipArchive::new(reader).map_err(|e| PackageError::NotAPackage(e.to_string()))?;
         // The name is not known which of the two is the right one.
@@ -761,19 +813,6 @@ impl<R: Read + Seek> PackageReader<R> {
         let bytes = p.read_part(MANIFEST_ENTRY, MAX_MANIFEST_BYTES)?;
         p.manifest = go_text::from_slice::<PackageManifest>(&bytes)
             .map_err(|e| PackageError::BadManifest(e.to_string()))?;
-        // An older package reads (a new program knows the old ones), a newer one does not:
-        // this side does not know what was added to it.
-        if p.manifest.inacica > PACKAGE_VERSION {
-            return Err(PackageError::Newer {
-                version: p.manifest.inacica,
-                reads_up_to: PACKAGE_VERSION,
-            });
-        }
-        if let Some(name) = p.names.iter().find(|n| !known_entry(n)) {
-            return Err(PackageError::UnknownEntry(
-                String::from_utf8_lossy(name).into_owned(),
-            ));
-        }
         Ok(p)
     }
 
@@ -909,6 +948,8 @@ impl<R: Read + Seek> PackageReader<R> {
 
     /// Reads the content list: exactly as many items as the manifest says, and never more
     /// than there are versions, as each content item is named by at least one version.
+    /// The list is read item by item, as Go's `json.Decoder` reads it ([`read_list_items`]),
+    /// so a list longer than the manifest says stops at the first item too many.
     fn read_list(&mut self, records: usize) -> Result<Vec<PackageContent>, PackageError> {
         let expected = self.manifest.sadrzaja;
         if expected < 0 || expected > records as i64 {
@@ -916,30 +957,16 @@ impl<R: Read + Seek> PackageReader<R> {
                 "manifest kaže {expected} sadržaja uz {records} zapisa"
             )));
         }
-        let bytes = self.read_part(CONTENT_LIST_ENTRY, MAX_CONTENT_LIST_BYTES)?;
-        let ContentList(list) = go_text::from_slice::<ContentList>(&bytes)
-            .map_err(|e| PackageError::BadContentList(e.to_string()))?;
-        let list = list.unwrap_or_default();
-        if list.len() as i64 > expected {
-            return Err(PackageError::BadContentList(format!(
-                "manifest kaže {expected} sadržaja, a na popisu ih je više"
-            )));
-        }
-        let mut seen = HashSet::new();
-        for c in &list {
-            if !is_digest(&c.otisak) {
-                return Err(PackageError::BadContentList(format!(
-                    "{:?} nije otisak sadržaja",
-                    c.otisak.chars().take(20).collect::<String>()
-                )));
-            }
-            if !seen.insert(c.otisak.as_str()) {
-                return Err(PackageError::BadContentList(format!(
-                    "sadržaj {} je na popisu dvaput",
-                    &c.otisak[..12]
-                )));
-            }
-        }
+        let part = open_part(
+            &mut self.zip,
+            CONTENT_LIST_ENTRY,
+            MAX_CONTENT_LIST_BYTES,
+            &mut self.remaining,
+        )?;
+        let list = read_list_items(BufReader::new(part), expected).map_err(|e| match e {
+            ListError::Read(e) => part_error(CONTENT_LIST_ENTRY, MAX_CONTENT_LIST_BYTES, e),
+            ListError::Bad(e) => PackageError::BadContentList(e),
+        })?;
         if list.len() as i64 != expected {
             return Err(PackageError::CountMismatch(format!(
                 "manifest kaže {expected} sadržaja, na popisu ih je {}",
@@ -950,12 +977,214 @@ impl<R: Read + Seek> PackageReader<R> {
     }
 }
 
+/// Why the content list did not read: the entry did not unpack, or its text is wrong.
+enum ListError {
+    Read(io::Error),
+    Bad(String),
+}
+
+impl From<io::Error> for ListError {
+    fn from(e: io::Error) -> Self {
+        Self::Read(e)
+    }
+}
+
+/// Reads the content list as Go's import reads it with a `json.Decoder`: `null` is no list
+/// (a package without content), otherwise an array, and nothing after it but white
+/// space. Each item is read and checked before the next one: first that there are no more
+/// than `expected`, then the item, that its digest is one ([`is_digest`]) and that it has
+/// not come before. Only one item is held as text at a time.
+fn read_list_items<R: BufRead>(r: R, expected: i64) -> Result<Vec<PackageContent>, ListError> {
+    let mut s = ListText(r);
+    match s.skip_space()? {
+        None => return Err(ListError::Bad("EOF".into())),
+        Some(b'[') => s.bump(),
+        // Go reads the first token whole: `null` is no list, any other value is not an
+        // array, and text that is no value is its own error.
+        Some(b'{') => return Err(not_an_array()),
+        Some(_) => {
+            let mut value = Vec::new();
+            s.value(&mut value)?;
+            // Go reads `null` and stops there, so whatever comes after it, even with no
+            // space between, is more text after the list.
+            if value == b"null" {
+                s.end()?;
+                return Ok(Vec::new());
+            }
+            if value.starts_with(b"null") {
+                return Err(more_after_list());
+            }
+            return Err(
+                match serde_json::from_slice::<serde::de::IgnoredAny>(&value) {
+                    Ok(_) => not_an_array(),
+                    Err(e) => ListError::Bad(e.to_string()),
+                },
+            );
+        }
+    }
+    let mut out: Vec<PackageContent> = Vec::new();
+    let mut seen = HashSet::new();
+    let mut item = Vec::new();
+    loop {
+        // Go's `Decoder.More`: the array goes on until `]` or `}` (or the end of the text).
+        let c = match s.skip_space()? {
+            None | Some(b']' | b'}') => break,
+            Some(c) => c,
+        };
+        if out.len() as i64 >= expected {
+            return Err(ListError::Bad(format!(
+                "manifest kaže {expected} sadržaja, a na popisu ih je više"
+            )));
+        }
+        if !out.is_empty() {
+            if c != b',' {
+                return Err(ListError::Bad(format!(
+                    "invalid character {} after array element",
+                    quote_byte(c)
+                )));
+            }
+            s.bump();
+            s.skip_space()?;
+        }
+        item.clear();
+        s.value(&mut item)?;
+        let c = go_text::from_slice::<PackageContent>(&item)
+            .map_err(|e| ListError::Bad(e.to_string()))?;
+        if !is_digest(&c.otisak) {
+            return Err(ListError::Bad(format!(
+                "{:?} nije otisak sadržaja",
+                c.otisak.chars().take(20).collect::<String>()
+            )));
+        }
+        if !seen.insert(c.otisak.clone()) {
+            return Err(ListError::Bad(format!(
+                "sadržaj {} je na popisu dvaput",
+                &c.otisak[..12]
+            )));
+        }
+        out.push(c);
+    }
+    match s.skip_space()? {
+        Some(b']') => s.bump(),
+        None => return Err(ListError::Bad("unexpected end of JSON input".into())),
+        Some(c) => {
+            let after = if out.is_empty() {
+                "looking for beginning of value"
+            } else {
+                "after array element"
+            };
+            return Err(ListError::Bad(format!(
+                "invalid character {} {after}",
+                quote_byte(c)
+            )));
+        }
+    }
+    s.end()?;
+    Ok(out)
+}
+
+fn not_an_array() -> ListError {
+    ListError::Bad("popis nije niz".into())
+}
+
+fn more_after_list() -> ListError {
+    ListError::Bad("iza popisa ima još nešto".into())
+}
+
+/// A byte of JSON text as Go's `encoding/json` names it in an error (`quoteChar`).
+fn quote_byte(c: u8) -> String {
+    match c {
+        b'\'' => r"'\''".into(),
+        b'"' => "'\"'".into(),
+        _ => {
+            let q = quote(&char::from(c).to_string());
+            format!("'{}'", &q[1..q.len() - 1])
+        }
+    }
+}
+
+/// The text of the content list, read a byte at a time from its buffer.
+struct ListText<R>(R);
+
+impl<R: BufRead> ListText<R> {
+    fn peek(&mut self) -> io::Result<Option<u8>> {
+        Ok(self.0.fill_buf()?.first().copied())
+    }
+
+    fn bump(&mut self) {
+        self.0.consume(1);
+    }
+
+    /// Skips JSON white space and gives the next byte, without taking it.
+    fn skip_space(&mut self) -> io::Result<Option<u8>> {
+        loop {
+            match self.peek()? {
+                Some(b' ' | b'\t' | b'\r' | b'\n') => self.bump(),
+                c => return Ok(c),
+            }
+        }
+    }
+
+    /// Nothing but white space may follow the list (Go reads one more token and wants the
+    /// end of the text).
+    fn end(&mut self) -> Result<(), ListError> {
+        match self.skip_space()? {
+            None => Ok(()),
+            Some(_) => Err(more_after_list()),
+        }
+    }
+
+    /// Takes the bytes of one value into `out`: a string to its closing quote, an object
+    /// or array to its closing bracket, anything else up to white space, `,`, `]` or `}`.
+    /// The value is not checked here; whoever reads `out` does, so text that is no value
+    /// is an error there.
+    fn value(&mut self, out: &mut Vec<u8>) -> io::Result<()> {
+        let (mut depth, mut in_string, mut escaped) = (0usize, false, false);
+        while let Some(c) = self.peek()? {
+            if in_string {
+                out.push(c);
+                self.bump();
+                if escaped {
+                    escaped = false;
+                } else if c == b'\\' {
+                    escaped = true;
+                } else if c == b'"' {
+                    in_string = false;
+                    if depth == 0 {
+                        return Ok(());
+                    }
+                }
+                continue;
+            }
+            match c {
+                b'"' => in_string = true,
+                b'{' | b'[' => depth += 1,
+                b'}' | b']' if depth == 0 => return Ok(()),
+                b'}' | b']' => {
+                    depth -= 1;
+                    out.push(c);
+                    self.bump();
+                    if depth == 0 {
+                        return Ok(());
+                    }
+                    continue;
+                }
+                b',' | b' ' | b'\t' | b'\r' | b'\n' if depth == 0 => return Ok(()),
+                _ => {}
+            }
+            out.push(c);
+            self.bump();
+        }
+        Ok(())
+    }
+}
+
 impl PackageManifest {
     fn empty() -> Self {
         Self {
             inacica: 0,
             obuhvat: RawJson::null(),
-            kanali: Vec::new(),
+            kanali: None,
             izdanje: 0,
             prethodno: String::new(),
             izdao: String::new(),
@@ -969,14 +1198,6 @@ impl PackageManifest {
         }
     }
 }
-
-/// The content list as Go reads it: `null` is no list, otherwise an array of items, and
-/// nothing after it.
-#[derive(Deserialize)]
-#[serde(transparent)]
-struct ContentList(Option<Vec<PackageContent>>);
-
-impl GoRead for ContentList {}
 
 /// One line of `zapisi.jsonl` (without its `\n`): one `\r` at its end is dropped, a blank
 /// line is skipped, a short one is an error.
@@ -1170,8 +1391,16 @@ fn part_error(name: &str, max: u64, e: io::Error) -> PackageError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::wire::go_text::GoRead;
     use serde_json::Value;
     use std::io::Cursor;
+
+    /// The content list read whole, for the tests: `null` is no list.
+    #[derive(Deserialize)]
+    #[serde(transparent)]
+    struct ContentList(Option<Vec<PackageContent>>);
+
+    impl GoRead for ContentList {}
 
     /// The scope text of the vectors' application for their scope ([`SCOPE`]).
     const SCOPE_TEXT: &str = "primjer/bp7/2026";
@@ -1292,7 +1521,7 @@ mod tests {
     }
 
     fn open(zip: Vec<u8>) -> Result<PackageReader<Cursor<Vec<u8>>>, PackageError> {
-        PackageReader::open(Cursor::new(zip))
+        Ok(PackageReader::open(Cursor::new(zip))?)
     }
 
     /// Opens the package and reads all of it, as an import does before it takes anything.
@@ -1750,12 +1979,210 @@ mod tests {
         ));
     }
 
+    /// The error of reading the vectors' package with `list` as its content list (the
+    /// manifest says two items, with two versions).
+    fn list_error(list: &[u8]) -> Option<PackageError> {
+        let mut e = entries(&package(BTreeMap::new()).0);
+        e.insert(CONTENT_LIST_ENTRY.into(), list.to_vec());
+        read_records_of(zip_of(&e)).err()
+    }
+
+    /// The results of Go's import (`razloziPopisCopa`, go1.27.1) for these lists, with
+    /// the manifest saying two items.
+    #[test]
+    fn list_is_read_item_by_item_as_go_reads_it() {
+        let item = |d: &str| format!(r#"{{"otisak":"{d}"}}"#);
+        let (a, b) = (hello_digest(), pdf_digest());
+        let c = sha256_hex(b"c");
+        let bad = |e: &str| Some(PackageError::BadContentList(e.into()));
+        let more = bad("manifest kaže 2 sadržaja, a na popisu ih je više");
+        let cases: Vec<(String, Option<PackageError>)> = vec![
+            // Each item is checked before the next is read: the first item too many stops
+            // the list, whatever follows it, and a wrong item stops it before the count
+            // is known.
+            (format!("[{},{},x", item(&a), item(&b)), more.clone()),
+            (format!("[{},{},{}]", item(&a), item(&b), item(&c)), more),
+            (
+                format!("[{},{},{}]", item("x"), item(&b), item(&c)),
+                bad(r#""x" nije otisak sadržaja"#),
+            ),
+            (
+                format!("[{},{},{}]", item(&a), item(&a), item(&c)),
+                bad(&format!("sadržaj {} je na popisu dvaput", &a[..12])),
+            ),
+            (
+                format!("[{} {}]", item(&a), item(&b)),
+                bad("invalid character '{' after array element"),
+            ),
+            (
+                format!("[{}}}", item(&a)),
+                bad("invalid character '}' after array element"),
+            ),
+            (
+                format!("[{}", item(&a)),
+                bad("unexpected end of JSON input"),
+            ),
+            ("[null]".into(), bad(r#""" nije otisak sadržaja"#)),
+            (String::new(), bad("EOF")),
+            (" ".into(), bad("EOF")),
+            ("{}".into(), bad("popis nije niz")),
+            ("5".into(), bad("popis nije niz")),
+            ("\"x\"".into(), bad("popis nije niz")),
+            ("null x".into(), bad("iza popisa ima još nešto")),
+            ("nullx".into(), bad("iza popisa ima još nešto")),
+            ("[] []".into(), bad("iza popisa ima još nešto")),
+            ("[]x".into(), bad("iza popisa ima još nešto")),
+        ];
+        for (list, want) in cases {
+            assert_eq!(list_error(list.as_bytes()), want, "{list}");
+        }
+        // Text that is no JSON value is an error of its own.
+        for list in ["nul", "]", "[}", "[", "[,{}]", "[5]"] {
+            assert!(
+                matches!(
+                    list_error(list.as_bytes()),
+                    Some(PackageError::BadContentList(_))
+                ),
+                "{list}"
+            );
+        }
+        // Two items too few and a list with white space around it.
+        let (a_item, b_item) = (item(&a), item(&b));
+        for (list, want) in [
+            (
+                format!("[{a_item}]"),
+                "manifest kaže 2 sadržaja, na popisu ih je 1",
+            ),
+            (
+                " null ".into(),
+                "manifest kaže 2 sadržaja, na popisu ih je 0",
+            ),
+        ] {
+            assert_eq!(
+                list_error(list.as_bytes()),
+                Some(PackageError::CountMismatch(want.into())),
+                "{list}"
+            );
+        }
+        let spaced = [b" \n\t", cop(&vectors(), "sadrzaji").as_bytes(), b"\r\n "].concat();
+        assert_eq!(list_error(&spaced), None);
+        // The digest covers the items, not how the list is written; an item with a byte
+        // that is not UTF-8 in its text still reads, as in Go.
+        assert_eq!(
+            list_error(format!("[{a_item},{b_item}]").as_bytes()),
+            Some(PackageError::DigestMismatch)
+        );
+        let odd = [
+            format!(r#"[{{"otisak":"{a}","vrsta":""#).as_bytes(),
+            b"\xff",
+            format!(r#""}},{b_item}]"#).as_bytes(),
+        ]
+        .concat();
+        assert_eq!(list_error(&odd), Some(PackageError::DigestMismatch));
+
+        // A package without content may have `[]` for `null`.
+        let mut out = Vec::new();
+        PackageDraft::new(&versions(&vectors()), |_: &VersionV1| None)
+            .expect("draft")
+            .write(&mut out, &issue(BTreeMap::new()), Some(&key_a()), |_| None)
+            .expect("write");
+        let mut e = entries(&out);
+        e.insert(CONTENT_LIST_ENTRY.into(), b" [ ] ".to_vec());
+        assert!(read_all(zip_of(&e)).expect("read").contents.is_empty());
+    }
+
+    #[test]
+    fn refused_package_keeps_its_manifest() {
+        let good = entries(&package(BTreeMap::new()).0);
+
+        // A newer package: the manifest comes back with the error, as Go's report has it.
+        let mut e = good.clone();
+        let m = replace(&e[MANIFEST_ENTRY], "\"inacica\": 3", "\"inacica\": 5");
+        e.insert(MANIFEST_ENTRY.into(), m);
+        let err = PackageReader::open(Cursor::new(zip_of(&e))).expect_err("newer");
+        let m = err.manifest.expect("manifest");
+        assert_eq!((m.inacica, m.izdao.as_str(), m.izdanje), (5, "admin-1", 2));
+        assert_eq!(
+            PackageError::from(PackageReader::open(Cursor::new(zip_of(&e))).expect_err("newer")),
+            PackageError::Newer {
+                version: 5,
+                reads_up_to: 4
+            }
+        );
+
+        // An entry a package does not have.
+        let mut e = good.clone();
+        e.insert("dodatak.txt".into(), b"x".to_vec());
+        let err = PackageReader::open(Cursor::new(zip_of(&e))).expect_err("unknown");
+        assert_eq!(err.error, PackageError::UnknownEntry("dodatak.txt".into()));
+        assert_eq!(
+            err.manifest.map(|m| m.otisak),
+            Some(cop(&vectors(), "otisak").to_owned())
+        );
+
+        // No manifest, or one that does not read: nothing to give back.
+        let mut e = good.clone();
+        e.remove(MANIFEST_ENTRY);
+        let err = PackageReader::open(Cursor::new(zip_of(&e))).expect_err("missing");
+        assert_eq!(err.manifest, None);
+        let mut e = good;
+        e.insert(MANIFEST_ENTRY.into(), b"[]".to_vec());
+        let err = PackageReader::open(Cursor::new(zip_of(&e))).expect_err("bad");
+        assert!(matches!(err.error, PackageError::BadManifest(_)));
+        assert_eq!(err.manifest, None);
+    }
+
+    /// Go's `json.Unmarshal` and `json.MarshalIndent` of `[]string` (go1.27.1): `null` or
+    /// no field is nil and writes `null`; an array, even an empty one, writes an array.
+    #[test]
+    fn channels_keep_nil_and_empty_as_go() {
+        let cases: &[(&str, Option<&[&str]>)] = &[
+            ("{}", None),
+            (r#"{"kanali":null}"#, None),
+            (r#"{"kanali":[]}"#, Some(&[])),
+            (r#"{"kanali":["a"],"kanali":[]}"#, Some(&[])),
+            (r#"{"kanali":[],"kanali":null}"#, None),
+            (r#"{"kanali":null,"KANALI":[]}"#, Some(&[])),
+            (r#"{"kanali":[null]}"#, Some(&[""])),
+        ];
+        for (text, want) in cases {
+            let m: PackageManifest = go_text::from_slice(text.as_bytes()).expect("manifest");
+            let want = want.map(|w| w.iter().map(|c| c.to_string()).collect::<Vec<_>>());
+            assert_eq!(m.kanali, want, "{text}");
+            let json = String::from_utf8(m.to_json().expect("json")).expect("text");
+            let written = match &m.kanali {
+                None => "\"kanali\": null,".to_owned(),
+                Some(c) if c.is_empty() => "\"kanali\": [],".to_owned(),
+                Some(_) => "\"kanali\": [\n  \"\"\n ],".to_owned(),
+            };
+            assert!(json.contains(&written), "{text}: {json}");
+            assert!(String::from_utf8_lossy(&m.signed_text(SCOPE_TEXT)).contains("\nkanali\t\n"));
+        }
+
+        // The writer gives nil for no channels, as Go's `append([]string(nil), ...)`.
+        let mut no_channels = issue(BTreeMap::new());
+        no_channels.channels.clear();
+        let m = PackageDraft::new(&versions(&vectors()), content_of)
+            .expect("draft")
+            .write(Vec::new(), &no_channels, Some(&key_a()), include_hello)
+            .expect("write");
+        assert_eq!(m.kanali, None);
+        assert!(
+            String::from_utf8(m.to_json().expect("json"))
+                .expect("text")
+                .contains("\"kanali\": null,")
+        );
+    }
+
     #[test]
     fn limits_hold() {
         let (zip, _) = package(BTreeMap::new());
         assert_eq!(
             PackageReader::open_with(Cursor::new(zip.clone()), 3).err(),
-            Some(PackageError::TooManyEntries(3))
+            Some(OpenError {
+                error: PackageError::TooManyEntries(3),
+                manifest: None
+            })
         );
         assert!(PackageReader::open_with(Cursor::new(zip.clone()), 4).is_ok());
 
