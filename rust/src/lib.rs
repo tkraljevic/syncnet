@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+pub mod admission;
 #[cfg(test)]
 mod go_table;
 pub mod identity;
