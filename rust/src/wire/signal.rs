@@ -1,13 +1,16 @@
 use crate::identity::{parse_public_key_bytes, public_key_to_base64};
+use crate::wire::frame::{FrameError, read_frame, read_frame_async, write_frame};
 use crate::wire::go_bytes;
 use crate::wire::go_json::to_go_json_vec;
 use crate::wire::go_object::{Field, Kind, Schema, go_struct};
+use crate::wire::go_raw::{RawJson, keep_null};
 use crate::wire::go_text;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::collections::HashMap;
 use std::fmt;
+use std::io::{Read, Write};
 
 pub const SIGNAL_KIND_POZIV: &str = "poziv";
 pub const SIGNAL_KIND_ODZIV: &str = "odziv";
@@ -363,6 +366,224 @@ where
 
     replay_cache.record(&msg.kind, &body, now_unix)?;
     Ok(body)
+}
+
+/// Kind of the pulse message (`SignalPuls` in goCOP). Both sides send it; its body is a
+/// [`SignalPulse`].
+pub const SIGNAL_KIND_PULS: &str = "puls";
+
+/// Largest payload of one signal frame (`NajveciOkvir` in goCOP): exactly 64 KiB is still
+/// a frame, one byte more is not.
+pub const SIGNAL_MAX_FRAME_LEN: usize = 64 * 1024;
+
+/// The outer signal message (`porukaSignala` in goCOP): `{"vrsta","tijelo"}`, one per
+/// frame. `vrsta` names the message and `tijelo` is its body, kept as it came ([`RawJson`],
+/// Go's `json.RawMessage`), `null` too.
+///
+/// Read as Go reads it: field names in any ASCII case, the last of a repeated field, and a
+/// missing body as `None`. A message whose `vrsta` is empty (or missing, or not text) is
+/// not a message ([`SignalEnvelope::from_bytes`]). A kind this side does not know reads
+/// like any other; Go ignores it, and so should the caller.
+///
+/// Written as Go writes it: a missing or empty body is left out, and the body is written
+/// without the spacing between its tokens and with `<`, `>`, `&`, U+2028 and U+2029
+/// escaped. That is also how the rendezvous forwards a message it read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
+pub struct SignalEnvelope {
+    #[serde(default)]
+    pub vrsta: String,
+    #[serde(
+        default,
+        skip_serializing_if = "is_none_or_empty_raw",
+        deserialize_with = "keep_null"
+    )]
+    pub tijelo: Option<RawJson>,
+}
+
+pub(crate) const ENVELOPE_SCHEMA: Schema = Schema {
+    fields: &[Field::value("vrsta"), Field::new("tijelo", Kind::Raw)],
+    baseline: &[],
+};
+go_struct!(SignalEnvelope, ENVELOPE_SCHEMA);
+
+// Go `omitempty` drops a `json.RawMessage` of no bytes.
+fn is_none_or_empty_raw(v: &Option<RawJson>) -> bool {
+    v.as_ref().is_none_or(|raw| raw.as_bytes().is_empty())
+}
+
+/// Body of a pulse (`pulsSignala` in goCOP: `{"odgovori"}`, left out when false). With
+/// `odgovori` the other side answers at once with a pulse of its own.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
+pub struct SignalPulse {
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub odgovori: bool,
+}
+
+pub(crate) const PULSE_SCHEMA: Schema = Schema {
+    fields: &[Field::value("odgovori")],
+    baseline: &[],
+};
+go_struct!(SignalPulse, PULSE_SCHEMA);
+
+impl SignalEnvelope {
+    /// A message of kind `vrsta` with `tijelo` written as Go's `json.Marshal` writes it
+    /// (`okvirSignala` in goCOP).
+    pub fn new<T: Serialize + ?Sized>(vrsta: &str, tijelo: &T) -> Result<Self, SignalError> {
+        let raw = RawJson::from_value(tijelo)
+            .map_err(|e| SignalError::InvalidShape(format!("tijelo signala: {e}")))?;
+        Ok(Self {
+            vrsta: vrsta.to_owned(),
+            tijelo: Some(raw),
+        })
+    }
+
+    /// A pulse; with `answer` it asks the other side to answer with a pulse.
+    pub fn pulse(answer: bool) -> Self {
+        Self::new(SIGNAL_KIND_PULS, &SignalPulse { odgovori: answer }).expect("a pulse serializes")
+    }
+
+    /// The signed message in its outer message: its kind is `vrsta` and its `{tijelo,
+    /// potpis}` the body, as goCOP sends a `PotpisanaPoruka`.
+    pub fn signed(msg: &SignedSignalMessage) -> Self {
+        Self::new(&msg.kind, msg).expect("a signed signal message serializes")
+    }
+
+    /// The message as it goes into a frame, written as Go writes it.
+    pub fn to_bytes(&self) -> Result<Vec<u8>, SignalError> {
+        to_go_json_vec(self).map_err(|e| SignalError::InvalidShape(format!("okvir signala: {e}")))
+    }
+
+    /// Reads one message from the bytes of a frame as Go reads it: bytes that are not JSON
+    /// as Go reads it, or a message with an empty `vrsta`, are an error.
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, SignalError> {
+        let msg: Self = go_text::from_slice(bytes)
+            .map_err(|e| SignalError::InvalidShape(format!("okvir signala: {e}")))?;
+        if msg.vrsta.is_empty() {
+            return Err(SignalError::InvalidShape("okvir signala bez vrste".into()));
+        }
+        Ok(msg)
+    }
+
+    /// Whether the kind is one of the signed ones (`poziv`, `odziv`, `sinkro`).
+    pub fn is_signed(&self) -> bool {
+        matches!(
+            self.vrsta.as_str(),
+            SIGNAL_KIND_POZIV | SIGNAL_KIND_ODZIV | SIGNAL_KIND_SINKRO
+        )
+    }
+
+    /// Reads the body as `T`, as Go reads it (`tijeloIz` in goCOP). A missing body is an
+    /// error, as in Go; a `null` one is `T` as Go leaves it.
+    pub fn body<T: go_text::GoRead>(&self) -> Result<T, SignalError> {
+        let raw = self
+            .tijelo
+            .as_ref()
+            .ok_or_else(|| SignalError::InvalidShape(format!("{} bez tijela", self.vrsta)))?;
+        raw.parse()
+            .map_err(|e| SignalError::InvalidShape(format!("{}: {e}", self.vrsta)))
+    }
+
+    /// The signed message in the body, its kind taken from `vrsta` (`potpisanaIz` in
+    /// goCOP). The kind is not checked here; [`verify_signed_signal`] checks it.
+    pub fn signed_message(&self) -> Result<SignedSignalMessage, SignalError> {
+        let mut msg: SignedSignalMessage = self.body()?;
+        msg.kind = self.vrsta.clone();
+        Ok(msg)
+    }
+
+    /// Whether this is a pulse that asks for an answer, so a computer answers it with
+    /// [`SignalEnvelope::pulse`]`(false)` (`naPuls` in goCOP). A pulse whose body does not
+    /// read asks for nothing. The rendezvous answers every pulse, whatever its body.
+    pub fn pulse_wants_answer(&self) -> bool {
+        self.vrsta == SIGNAL_KIND_PULS && self.body::<SignalPulse>().is_ok_and(|p| p.odgovori)
+    }
+
+    /// The whole frame: 4 bytes of length (big-endian), then the message. A message over
+    /// [`SIGNAL_MAX_FRAME_LEN`] is an error, as in Go.
+    pub fn to_frame(&self) -> Result<Vec<u8>, SignalFrameError> {
+        let payload = self.to_bytes()?;
+        let mut frame = Vec::with_capacity(4 + payload.len());
+        write_frame(&mut frame, &payload, SIGNAL_MAX_FRAME_LEN)?;
+        Ok(frame)
+    }
+}
+
+/// Why a signal frame could not be read or written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SignalFrameError {
+    /// The frame itself: too large, or the connection failed.
+    Frame(FrameError),
+    /// The message in the frame.
+    Message(SignalError),
+}
+
+impl fmt::Display for SignalFrameError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Frame(e) => e.fmt(f),
+            Self::Message(e) => e.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for SignalFrameError {}
+
+impl From<FrameError> for SignalFrameError {
+    fn from(e: FrameError) -> Self {
+        Self::Frame(e)
+    }
+}
+
+impl From<SignalError> for SignalFrameError {
+    fn from(e: SignalError) -> Self {
+        Self::Message(e)
+    }
+}
+
+/// Writes one signal message as one frame, in a single write (`posalji` in goCOP).
+pub fn write_signal_frame<W: Write>(
+    writer: &mut W,
+    msg: &SignalEnvelope,
+) -> Result<(), SignalFrameError> {
+    let frame = msg.to_frame()?;
+    writer
+        .write_all(&frame)
+        .map_err(|e| FrameError::Io(e.to_string()))?;
+    Ok(())
+}
+
+/// Reads one signal frame and the message in it (`primi` in goCOP). The length is checked
+/// before the message is read, so a larger frame takes no memory.
+pub fn read_signal_frame<R: Read>(reader: &mut R) -> Result<SignalEnvelope, SignalFrameError> {
+    let payload = read_frame(reader, SIGNAL_MAX_FRAME_LEN)?;
+    Ok(SignalEnvelope::from_bytes(&payload)?)
+}
+
+/// [`write_signal_frame`] for an async writer; the writer is flushed after the frame.
+pub async fn write_signal_frame_async<W>(
+    writer: &mut W,
+    msg: &SignalEnvelope,
+) -> Result<(), SignalFrameError>
+where
+    W: tokio::io::AsyncWrite + Unpin,
+{
+    use tokio::io::AsyncWriteExt;
+    let frame = msg.to_frame()?;
+    let io = |e: std::io::Error| FrameError::Io(e.to_string());
+    writer.write_all(&frame).await.map_err(io)?;
+    writer.flush().await.map_err(io)?;
+    Ok(())
+}
+
+/// [`read_signal_frame`] for an async reader.
+pub async fn read_signal_frame_async<R>(reader: &mut R) -> Result<SignalEnvelope, SignalFrameError>
+where
+    R: tokio::io::AsyncRead + Unpin,
+{
+    let payload = read_frame_async(reader, SIGNAL_MAX_FRAME_LEN).await?;
+    Ok(SignalEnvelope::from_bytes(&payload)?)
 }
 
 #[cfg(test)]
@@ -910,6 +1131,185 @@ mod tests {
             &mut cache,
         ));
         assert_eq!((first.as_str(), second.as_str()), ("prima", "prima"));
+    }
+
+    /// The outer message as Go writes it (`okvirSignala`, and `json.Marshal` of a
+    /// `porukaSignala` it read, as the rendezvous forwards it), measured with go1.27.1.
+    #[test]
+    fn envelope_writes_as_in_go() {
+        let w = |m: &SignalEnvelope| String::from_utf8(m.to_bytes().unwrap()).unwrap();
+        assert_eq!(
+            w(&SignalEnvelope::pulse(false)),
+            r#"{"vrsta":"puls","tijelo":{}}"#
+        );
+        assert_eq!(
+            w(&SignalEnvelope::pulse(true)),
+            r#"{"vrsta":"puls","tijelo":{"odgovori":true}}"#
+        );
+        let bare = SignalEnvelope {
+            vrsta: "x".into(),
+            tijelo: None,
+        };
+        assert_eq!(w(&bare), r#"{"vrsta":"x"}"#);
+        let empty = SignalEnvelope {
+            tijelo: Some(RawJson::from_bytes(Vec::new())),
+            ..bare.clone()
+        };
+        assert_eq!(w(&empty), r#"{"vrsta":"x"}"#);
+        let null = SignalEnvelope {
+            tijelo: Some(RawJson::null()),
+            ..bare
+        };
+        assert_eq!(w(&null), r#"{"vrsta":"x","tijelo":null}"#);
+    }
+
+    /// Frames read as Go's `primi` reads them, measured with go1.27.1 on copies of goCOP's
+    /// `porukaSignala`, `pulsSignala` and `PotpisanaPoruka`. For each frame: `oblik` when Go
+    /// turns it away, else the kind it reads, the message as Go writes it again (as the
+    /// rendezvous forwards it), whether a computer answers it as a pulse that asks for an
+    /// answer (`-` when it is not a pulse), and the signed message Go reads from the body
+    /// (`kind/tijelo/potpis` in hex, `err` when it does not read).
+    #[test]
+    fn envelope_reads_as_in_go() {
+        type Row = (
+            &'static [u8],
+            Option<(&'static str, &'static [u8], &'static str, &'static str)>,
+        );
+        #[rustfmt::skip]
+        let table: &[Row] = &[
+            (br#"{"vrsta":"puls","tijelo":{"odgovori":true}}"#, Some(("puls", br#"{"vrsta":"puls","tijelo":{"odgovori":true}}"#, "da", "puls//"))),
+            (br#"{"vrsta":"puls","tijelo":{}}"#, Some(("puls", br#"{"vrsta":"puls","tijelo":{}}"#, "ne", "puls//"))),
+            (br#"{"vrsta":"puls"}"#, Some(("puls", br#"{"vrsta":"puls"}"#, "ne", "err"))),
+            (br#"{"vrsta":"puls","tijelo":null}"#, Some(("puls", br#"{"vrsta":"puls","tijelo":null}"#, "ne", "puls//"))),
+            (br#"{"VRSTA":"puls","Tijelo":{"ODGOVORI":true}}"#, Some(("puls", br#"{"vrsta":"puls","tijelo":{"ODGOVORI":true}}"#, "da", "puls//"))),
+            (br#"{"vrsta":"puls","tijelo":{"odgovori":"da"}}"#, Some(("puls", br#"{"vrsta":"puls","tijelo":{"odgovori":"da"}}"#, "ne", "puls//"))),
+            (br#"{"vrsta":"puls","tijelo":{"odgovori":1}}"#, Some(("puls", br#"{"vrsta":"puls","tijelo":{"odgovori":1}}"#, "ne", "puls//"))),
+            (br#"{"vrsta":"puls","tijelo":{"odgovori":true},"vrsta":"nema"}"#, Some(("nema", br#"{"vrsta":"nema","tijelo":{"odgovori":true}}"#, "-", "nema//"))),
+            (br#"{"vrsta":""}"#, None),
+            (br#"{}"#, None),
+            (br#"null"#, None),
+            (br#"[]"#, None),
+            (br#""""#, None),
+            (br#"{"vrsta":1}"#, None),
+            (br#"{"vrsta":null}"#, None),
+            (br#"{"vrsta":"x"} "#, Some(("x", br#"{"vrsta":"x"}"#, "-", "err"))),
+            (br#"{"vrsta":"x"}x"#, None),
+            (br#"{"vrsta":"x"}{}"#, None),
+            (br#"{"vrsta":"nepoznata","tijelo":[1, 2]}"#, Some(("nepoznata", br#"{"vrsta":"nepoznata","tijelo":[1,2]}"#, "-", "err"))),
+            (br#"{"vrsta":"puls","tijelo":{"odgovori":true,"odgovori":false}}"#, Some(("puls", br#"{"vrsta":"puls","tijelo":{"odgovori":true,"odgovori":false}}"#, "ne", "puls//"))),
+            (br#"{"vrsta":"puls","tijelo":{"odgovori":true,"odgovori":null}}"#, Some(("puls", br#"{"vrsta":"puls","tijelo":{"odgovori":true,"odgovori":null}}"#, "da", "puls//"))),
+            (br#"{"vrsta":"puls","tijelo":true}"#, Some(("puls", br#"{"vrsta":"puls","tijelo":true}"#, "ne", "err"))),
+            (br#"{"vrsta":"puls","tijelo":"x"}"#, Some(("puls", br#"{"vrsta":"puls","tijelo":"x"}"#, "ne", "err"))),
+            (br#"{"vrsta":"puls","tijelo":{"odgovori":true},"tijelo":null}"#, Some(("puls", br#"{"vrsta":"puls","tijelo":null}"#, "ne", "puls//"))),
+            (br#"{"vrsta":"puls","tijelo":null,"tijelo":{"odgovori":true}}"#, Some(("puls", br#"{"vrsta":"puls","tijelo":{"odgovori":true}}"#, "da", "puls//"))),
+            (br#" { "vrsta" : "puls" , "tijelo" : { "odgovori" : true } } "#, Some(("puls", br#"{"vrsta":"puls","tijelo":{"odgovori":true}}"#, "da", "puls//"))),
+            (br#"{"vrsta":"poziv","tijelo":{"tijelo":"e30=","potpis":"AQ=="}}"#, Some(("poziv", br#"{"vrsta":"poziv","tijelo":{"tijelo":"e30=","potpis":"AQ=="}}"#, "-", "poziv/7b7d/01"))),
+            (br#"{"vrsta":"poziv"}"#, Some(("poziv", br#"{"vrsta":"poziv"}"#, "-", "err"))),
+            (br#"{"vrsta":"poziv","tijelo":null}"#, Some(("poziv", br#"{"vrsta":"poziv","tijelo":null}"#, "-", "poziv//"))),
+            (br#"{"vrsta":"poziv","tijelo":{"tijelo":1}}"#, Some(("poziv", br#"{"vrsta":"poziv","tijelo":{"tijelo":1}}"#, "-", "err"))),
+            (br#"{"vrsta":"poziv","tijelo":[]}"#, Some(("poziv", br#"{"vrsta":"poziv","tijelo":[]}"#, "-", "err"))),
+            (br#"{"vrsta":"\u0070uls","tijelo":{"odgovori":true}}"#, Some(("puls", br#"{"vrsta":"puls","tijelo":{"odgovori":true}}"#, "da", "puls//"))),
+            (b"{\"vrsta\":\"p\xffuls\"}", Some(("p\u{FFFD}uls", "{\"vrsta\":\"p\u{FFFD}uls\"}".as_bytes(), "-", "err"))),
+            (br#"{"vrsta":"puls","tijelo":{"odgovori":true,"x":"<&>\u2028"}}"#, Some(("puls", br#"{"vrsta":"puls","tijelo":{"odgovori":true,"x":"\u003c\u0026\u003e\u2028"}}"#, "da", "puls//"))),
+            (br#"{"vrsta":"puls","tijelo":{"odgovori":true},"nepoznato":1}"#, Some(("puls", br#"{"vrsta":"puls","tijelo":{"odgovori":true}}"#, "da", "puls//"))),
+            ("{\"vr\u{17F}ta\":\"puls\",\"tijelo\":{\"odgovori\":true}}".as_bytes(), Some(("puls", br#"{"vrsta":"puls","tijelo":{"odgovori":true}}"#, "da", "puls//"))),
+            (br#"{"vrsta ":"puls"}"#, None),
+            (br#"{"vrsta":"puls","tijelo":{"odgovori":true},"vrsta":null}"#, Some(("puls", br#"{"vrsta":"puls","tijelo":{"odgovori":true}}"#, "da", "puls//"))),
+            (br#"{"vrsta":"puls","tijelo":{"odgovori":true},"vrsta":""}"#, None),
+            (b"{\"vrsta\":\"x\",\"tijelo\":\"a\xffb\"}", Some(("x", b"{\"vrsta\":\"x\",\"tijelo\":\"a\xffb\"}", "-", "err"))),
+            (br#"{"vrsta":"x","tijelo":"\ud800"}"#, Some(("x", br#"{"vrsta":"x","tijelo":"\ud800"}"#, "-", "err"))),
+        ];
+        for (input, want) in table {
+            let shown = String::from_utf8_lossy(input);
+            let got = SignalEnvelope::from_bytes(input).ok().map(|m| {
+                let pulse = match (m.vrsta == SIGNAL_KIND_PULS, m.pulse_wants_answer()) {
+                    (false, _) => "-",
+                    (true, true) => "da",
+                    (true, false) => "ne",
+                };
+                let signed = m.signed_message().map_or("err".to_owned(), |s| {
+                    format!(
+                        "{}/{}/{}",
+                        s.kind,
+                        hex::encode(&s.tijelo),
+                        hex::encode(&s.potpis)
+                    )
+                });
+                (m.vrsta.clone(), to_go_json_vec(&m).unwrap(), pulse, signed)
+            });
+            let want = want.map(|(vrsta, fwd, pulse, signed)| {
+                (vrsta.to_owned(), fwd.to_vec(), pulse, signed.to_owned())
+            });
+            assert_eq!(got, want, "{shown}");
+        }
+    }
+
+    /// The frame limit is Go's: exactly 64 KiB of message is a frame, one byte more is
+    /// not, when it is written and when its length is read.
+    #[test]
+    fn signal_frame_limit_as_in_go() {
+        let at_limit = |extra: usize| {
+            let filler = SIGNAL_MAX_FRAME_LEN + extra - r#"{"vrsta":"x","tijelo":""}"#.len();
+            SignalEnvelope {
+                vrsta: "x".into(),
+                tijelo: Some(RawJson::from_bytes(format!("\"{}\"", "a".repeat(filler)))),
+            }
+        };
+        let largest = at_limit(0);
+        assert_eq!(largest.to_bytes().unwrap().len(), SIGNAL_MAX_FRAME_LEN);
+        let frame = largest.to_frame().unwrap();
+        assert_eq!(&frame[..4], &(SIGNAL_MAX_FRAME_LEN as u32).to_be_bytes());
+        assert_eq!(
+            read_signal_frame(&mut std::io::Cursor::new(frame)).unwrap(),
+            largest
+        );
+
+        let over = at_limit(1);
+        assert!(matches!(
+            over.to_frame(),
+            Err(SignalFrameError::Frame(FrameError::TooLarge { .. }))
+        ));
+        let mut sink = Vec::new();
+        assert!(write_signal_frame(&mut sink, &over).is_err());
+        assert!(
+            sink.is_empty(),
+            "nothing is written for a frame over the limit"
+        );
+
+        // The length alone turns the frame away, before its bytes are read.
+        let mut header = ((SIGNAL_MAX_FRAME_LEN + 1) as u32).to_be_bytes().to_vec();
+        header.extend_from_slice(br#"{"vrsta":"x"}"#);
+        assert!(matches!(
+            read_signal_frame(&mut std::io::Cursor::new(header)),
+            Err(SignalFrameError::Frame(FrameError::TooLarge { .. }))
+        ));
+
+        // A frame whose message Go does not read is a message error, not a frame error.
+        let mut empty_kind = Vec::new();
+        write_frame(&mut empty_kind, br#"{"vrsta":""}"#, SIGNAL_MAX_FRAME_LEN).unwrap();
+        assert!(matches!(
+            read_signal_frame(&mut std::io::Cursor::new(empty_kind)),
+            Err(SignalFrameError::Message(SignalError::InvalidShape(_)))
+        ));
+    }
+
+    #[tokio::test]
+    async fn signal_frames_over_an_async_stream() {
+        let (mut a, mut b) = tokio::io::duplex(1024);
+        let sent = SignalEnvelope::pulse(true);
+        write_signal_frame_async(&mut a, &sent).await.unwrap();
+        let got = read_signal_frame_async(&mut b).await.unwrap();
+        assert_eq!(got, sent);
+        assert!(got.pulse_wants_answer());
+        write_signal_frame_async(&mut b, &SignalEnvelope::pulse(false))
+            .await
+            .unwrap();
+        assert!(
+            !read_signal_frame_async(&mut a)
+                .await
+                .unwrap()
+                .pulse_wants_answer()
+        );
     }
 
     /// The signed message as it comes off the wire, with `potpis`, `tijelo`, `tajna` and
