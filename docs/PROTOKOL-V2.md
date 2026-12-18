@@ -25,7 +25,7 @@ Riječi pozivatelj i pozvani znače isto kao u [PROTOKOL.md](PROTOKOL.md).
 ## 1. Izbor inačice
 
 Inačica se bira ALPN-om u TLS 1.3 rukovanju. Ime je
-`<protokol>-razmjena/2`, na primjer `gocop-razmjena/2`.
+`<protokol>-razmjena/2`, na primjer `biljeske-razmjena/2` za aplikaciju s imenom protokola `biljeske`.
 
 To vrijedi samo za TLS preko toka bajtova: preko TCP-a, a može i preko
 tunela. Tako rade `dial_exchange_on`, `accept_exchange_on` i
