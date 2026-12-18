@@ -70,7 +70,9 @@ točkama 3 i 4.
 - granice rukovanja i rok prve poruke rukovanja (odjeljak 18; rok od 2 s
   je `EXCHANGE_CLIENT_HELLO_TIMEOUT` u `tls.rs`, prema Gou). Rust odgovara
   na probe pronalaženja samo s lokalnih adresa, najviše 20 odgovora u
-  sekundi ukupno i 2 po adresi (`discovery.rs`). Za Go to nije provjereno.
+  sekundi ukupno i 2 po adresi (`discovery.rs`). Go ima iste granice (`discovery.go`), ali
+  odgovara samo petlji, link-localu i vlastitoj podmreži, a Rust svakoj
+  privatnoj adresi.
 
 **Što ne zaustavlja:** otkrivanje imena i portova kroz pronalaženje, `Hello`
 na portu uparivanja, vjerodajnice s porta razmjene, ometanje uparivanja i
@@ -95,7 +97,7 @@ stvarno usporede kod.
   potpisanog poziva i odziva (odjeljak 8.4). Bez tih tajni napadač udarac ne
   može napraviti;
 - sastajalište provjerava članstvo računala koje se prijavljuje (Go,
-  `signal_tls.go`).
+  `sastajaliste.go`).
 
 **Što ne zaustavlja:** vjerodajnice s porta razmjene i ometanje kao gore.
 Vanjski HTTPS tunela štiti samo put do web poslužitelja (odjeljak 8.3).
@@ -129,7 +131,7 @@ vjerodajnice i `Hello` u uparivanju ne vidi.
   `issuedAt`. Ne da se povući, ni verzijom koja ga briše (odjeljak 7);
 - vrata gledaju opoziv kod svake nove veze (odjeljak 5). Primatelj signala
   prima poruku samo od člana (odjeljak 8.4), a sastajalište provjerava
-  članstvo pri prijavi (Go, `signal_tls.go`);
+  članstvo pri prijavi (Go, `sastajaliste.go`);
 - u Gou opoziv ovlasti poništava i članstva koja je taj primatelj izdao
   (`provjeriClanstvo` u `ovlast.go`). Opis protokola to ne kaže izrijekom.
 
@@ -318,8 +320,8 @@ verzija u dosegu ima te kad su im članstva izdana i kad ističu.
     razmjene; rok poruke 60 s za slanje i 120 s za primanje; okvir signala
     64 KiB. Napadač bez članstva može zauzeti mjesta za rukovanje, a član
     može poslati velike poruke do granica iz odjeljka 9. Rust u `lan.rs` ima
-    32 rukovanja i 4 razmjene. Ograda po adresi i po mreži u Rustu nije
-    provjerena.
+    32 rukovanja i 4 razmjene. Rust nema ogradu po adresi ni po mreži;
+    Go je ima (`vrata_adrese.go`).
 16. **Ključ mreže se ne mijenja.** Opis nema postupak za zamjenu ključa
     mreže ni za oporavak kad procuri.
 17. **Ključevi malog reda.** Potpis se provjerava kao u Gou, bez kofaktora, i

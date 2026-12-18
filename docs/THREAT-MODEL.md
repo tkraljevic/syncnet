@@ -75,7 +75,9 @@ points 3 and 4.
   (section 18; the 2 s deadline is `EXCHANGE_CLIENT_HELLO_TIMEOUT` in
   `tls.rs`, after Go). Rust answers discovery probes only from local
   addresses, at most 20 answers per second in total and 2 per address
-  (`discovery.rs`). For Go this is not checked.
+  (`discovery.rs`). Go has the same limits (`discovery.go`), but it
+  answers only loopback, link-local and its own subnet, while Rust answers
+  any private address.
 
 **What does not stop them:** learning names and ports through discovery,
 `Hello` on the pairing port, credentials from the exchange port, disturbing
@@ -100,7 +102,7 @@ if people really compare the code.
   the secrets in the signed call and response (section 8.4). Without those
   secrets the attacker cannot make a punch;
 - the rendezvous checks the membership of a computer that signs in (Go,
-  `signal_tls.go`).
+  `sastajaliste.go`).
 
 **What does not stop them:** credentials from the exchange port and
 disturbance as above. The outer HTTPS of the tunnel protects only the way to
@@ -139,7 +141,7 @@ not see credentials or the pairing `Hello`.
   (section 7);
 - the door checks revocation on every new connection (section 5). The
   receiver of a signal accepts a message only from a member (section 8.4),
-  and the rendezvous checks membership at sign-in (Go, `signal_tls.go`);
+  and the rendezvous checks membership at sign-in (Go, `sastajaliste.go`);
 - in Go, revoking an admitter's authority also cancels the memberships that
   admitter issued (`provjeriClanstvo` in `ovlast.go`). The protocol
   description does not say this in so many words.
@@ -350,8 +352,9 @@ scope, and when their memberships were issued and when they expire.
     exchanges; message deadline 60 s for sending and 120 s for receiving;
     signal frame 64 KiB. An attacker without a membership can hold handshake
     slots, and a member can send large messages up to the limits in section
-    9. Rust has 32 handshakes and 4 exchanges in `lan.rs`. A limit per
-    address and per network in Rust is not checked.
+    9. Rust has 32 handshakes and 4 exchanges in `lan.rs`. Rust has no limit
+    per address or per network; Go has one (4 per address, 8 per network,
+    `vrata_adrese.go`).
 16. **The network key is not replaced.** The description has no procedure
     to replace the network key or to recover when it leaks.
 17. **Small-order keys.** Signatures are checked as in Go, without the
