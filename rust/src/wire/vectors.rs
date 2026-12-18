@@ -1,10 +1,12 @@
-//! Checks against the shared vectors in `vektori/vektori-zice.json`, which the Go
-//! implementation produced. A vector is "this input gives exactly these bytes"; an
-//! implementation that gets the same bytes speaks the same wire.
+//! Checks against the shared vectors in `vektori/vektori-zice.json` and
+//! `vektori/vektori-razgovora.json`, which the Go implementation produced. A vector is
+//! "this input gives exactly these bytes"; an implementation that gets the same bytes
+//! speaks the same wire.
 //!
-//! Whatever Rust cannot produce today is named in `DIFFERENCES` with the reason, so a
-//! gap is never skipped silently. The other vectors of that file are checked here or in
-//! the module that owns the format; `CHECKED` says where.
+//! Each vector is checked here or in the module that owns the format; `CHECKED` and
+//! `CHECKED_CONVERSATION` say where. Whatever Rust cannot produce would be named in
+//! `DIFFERENCES` and `DIFFERENCES_CONVERSATION` with the reason, so a gap is never
+//! skipped silently. Today both of those lists are empty.
 
 #[cfg(test)]
 mod tests {

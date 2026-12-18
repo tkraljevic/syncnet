@@ -40,9 +40,12 @@ Izvedbe su odvojene: svaka je u svojoj mapi i gradi se zasebno. Opis
 protokola i vektori su zajednički.
 
 Dvije izvedbe danas ne govore isti razgovor. Temelji su im isti (ključevi,
-uparivanje, članstvo, signal, probijanje), ali izvedba u Rustu ima vlastite
-poruke razgovora, drukčije od onih u opisu protokola. Što se od toga
-ujednačuje, još nije odlučeno.
+uparivanje, članstvo, signal i puls, probijanje, oznake mogućnosti, potpis
+verzije, paket za prijenos datotekom i primanje na daljinu). Poruke razgovora
+iz opisa protokola izvedba u Rustu zna pročitati i napisati, ali sam razgovor
+još ne vodi. Uz to ima i vlastite poruke razgovora (npr. `hello`, `request` i
+`page`), drukčije od onih u opisu protokola. Što se od toga ujednačuje, još
+nije odlučeno.
 
 ## Odakle
 

@@ -36,10 +36,13 @@ on its own. The protocol description and the vectors are common to all of
 them.
 
 Today the two implementations do not speak the same conversation. Their
-foundations are the same (keys, pairing, membership, signal, hole
-punching), but the Rust implementation has its own conversation messages,
-different from those in the protocol description. What of this gets
-unified is not decided yet.
+foundations are the same (keys, pairing, membership, signal and heartbeat,
+hole punching, capability tags, version signature, file transfer bundle
+and remote admission). The Rust implementation can read and write the
+conversation messages from the protocol description, but it does not run
+the conversation itself yet. It also has its own conversation messages
+(for example `hello`, `request` and `page`), different from those in the
+protocol description. What of this gets unified is not decided yet.
 
 ## Origin
 
