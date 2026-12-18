@@ -7,6 +7,8 @@
 > **Not usable yet. Under heavy development.** Nothing here is stable and
 > there are no releases.
 
+English: [README.en.md](README.en.md)
+
 syncnet će biti biblioteka za razmjenu podataka među računalima bez
 središnjeg poslužitelja. Računala se uparuju uz kod koji potvrde dva
 čovjeka, drže istu knjigu izmjena i u razgovoru jedno drugome daju ono što

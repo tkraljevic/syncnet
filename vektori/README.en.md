@@ -1,0 +1,187 @@
+# Test vectors
+
+A vector is a pair "this input gives exactly these bytes". Another
+implementation of the protocol that gets the same bytes from the same input
+speaks the same wire.
+
+Code from the program that syncnet grows out of produced the vectors on
+18 Nov 2026. They were extended on 26 Nov 2026 from the same program:
+version signature, file transfer bundle and remote admission. The old
+vectors did not change. The same holds for the two additions of
+28 Nov 2026: two pairing codes for other callee random numbers
+(`uparivanje.kodSNulom` and `uparivanje.kodSNajvisimBitom`), and the
+version signature edge cases plus two more signed versions
+(`potpisVerzije`).
+An Ed25519 signature and the JSON encoding give the same output for the
+same input, so the vectors can be reproduced: they were produced twice and
+were the same both times.
+
+## Fixed input
+
+| What | Value |
+|---|---|
+| Key seed of A, B and the network | 32 bytes `0x01`, `0x02`, `0x10` |
+| Time | `1760000000` (9 Oct 2025 08:53:20 UTC) |
+| Session | `00112233445566778899aabbccddeeff` |
+| Call secret, answer secret | 32 bytes `0xAA`, 32 bytes `0xBB` |
+| Caller's random number, callee's random number | bytes `0x00…0x1f`, `0x80…0x9f` |
+| Callee's random number for `kodSNulom` | byte `0x80`, then 31 bytes `0x00` |
+| Callee's random number for `kodSNajvisimBitom` | byte `0x80`, 30 bytes `0x00`, byte `0x03` |
+| Protocol name | `gocop` |
+| Credentials tag | `gocop:vjerodajnice:` |
+
+The application supplies the protocol name and the credentials tag. The
+values here are those of the program the protocol started in. Another
+application has its own, so it gets different bytes wherever the name or
+the tag goes into the computation.
+
+The computer names (`admin-1`, `racunalo-b`), the record (`biljeske`) and
+the channel (`primjer/7/2026`) are made up. The person in the version
+signature vector is made up too. Some names in the version signature
+vectors come from the program the protocol started in: the record types
+`users` and `readings`, the record `ocitanje-1`, the channel
+`ocitanja/16/2026` and the field `cm` in the payload. Another application
+has its own. The vectors added on 28 Nov 2026 have neutral names
+(`stavke`, `stavka-2`, `kanal` with U+2028, fields `a` and `b`).
+
+Remote admission has two more fixed inputs: a salt of 16 bytes `0xCC` and
+the code `7KQ4-M2XD`.
+
+## vektori-zice.json
+
+- the certificate name (CN) and the URI with credentials;
+- ALPN for signal, WEB sync and the probe;
+- the discovery probe text and the reply to it;
+- pairing: `Hello`, the commitment, the commitment and random number
+  messages, the six-digit code, `Confirm`. Also two codes for other callee
+  random numbers (see fixed input, field `brojSlusalice`). `kodSNulom`
+  starts with a zero (`020062`): an implementation that writes the code
+  without leading zeros fails on it. `kodSNajvisimBitom` (`562166`) has a
+  digest that starts with the byte `0xc5`: an implementation that reads
+  the first four bytes as a signed number fails on it;
+- canonical bytes, signature and full record for an authorization, a
+  membership signed with the network key, a membership signed by an
+  authorized admitter, and a revocation; the revocation identifier;
+- the conversation message envelope and the rejection message, with a
+  newline at the end;
+- rejection codes, capability tags and the negotiation with a computer
+  without tags (the tag list also carries one tag of the program itself,
+  `dijelovi-karte/1`; in syncnet the application will register such tags).
+  Since 26 Nov 2026 the tags also include `potpis-verzije/1`;
+- signal: signature prefix, call body, signature, message, frame with a
+  4-byte length, heartbeat frame;
+- a 60-byte punch for both directions: direction, send key, punch and
+  reply with counter 7;
+- `posebniZnakovi` (special characters): authorization, membership and
+  rejection message with the name `a<b>&c`, and a rejection message with a
+  reason that carries U+2028 and U+2029;
+- `potpisVerzije`: a version from the ledger that its author, computer A,
+  signs. For each version there are the data as they stand in the ledger
+  (`ulaz`), the payload as it goes on the wire (`oblikSadrzaja`), its
+  SHA-256 (`sadrzaj`), the bytes that are signed, the author key and the
+  signature. The versions are:
+  - `obicna`;
+  - `posebniZnakovi`: payload with spaces, with the characters `<`, `>`
+    and `&` and with U+2028, a time with fractions of a second, and other
+    values for the remaining fields;
+  - `sadrzajSBrojevimaIBijegovima`: payload with spaces, with the numbers
+    `1.0` and `1e2` and with the escapes `\u0041`, `\/` and `\u003C`
+    (capital C). In the payload form all of this stays as written. An
+    implementation that writes a number differently or resolves an escape
+    gets a different digest and a different signature;
+  - `razdjelnikUPoljima`: U+2028 in `entity_id` and in the channel. In the
+    bytes that are signed it is written as `\u2028`.
+
+  Next to them is `rubovi` (edge cases): a table over the version
+  `obicna`. Each row has `opis`, `potpis` and `kljuc_autora` as they stand
+  with the version, and `ishod` (outcome): `nepotpisana` (unsigned; both
+  fields empty), `kriv` (invalid) or `vrijedi` (valid). The program that
+  syncnet grows out of computed the outcome with its own version signature
+  check. The rows cover these cases: only one of the two fields, an empty
+  field next to the other one with a space or a newline, key and
+  signature with a space or tab before or after, with a newline (`\n` or
+  `\r\n`) after, in the middle or in the padding, without padding and with extra padding, with
+  extra bits in the last character, in the URL alphabet, too short and
+  too long. They also cover a key signed over another encoding of the same
+  bytes (rows `_stari_potpis`), a 32-byte key that is not a point on the
+  curve, the identity point in three encodings, a point of order 2 as the
+  key, a signature with a non-reduced `s` (`s + L`), a signature whose `R`
+  identity is encoded non-canonically (as y + p) and a signature with the
+  highest bit set.
+
+  Go checks Ed25519 without the cofactor, requires `s < L` and compares
+  `R` byte by byte. So a non-canonical `R` is invalid, and the order 2 key
+  with `R` = identity and `s = 0` gives `kriv`. A check with the cofactor
+  would give `vrijedi` for the same row. The outcome of that row depends on
+  the message, so with another protocol name it can be different.
+
+## vektori-razgovora.json
+
+Conversation messages as they go on the wire, each one in an envelope and
+with a newline at the end: `frontier` (with and without capability tags),
+`granica-odbijenih` (rejected frontier), `rupe` (gaps), `delta` (full and
+empty), `zelje` (wants), `sadrzaj` (content) and `done`. Next to them: one
+version and the credentials of computer A, the same ones that the wire
+vectors put into the certificate; a delta with a version whose payload
+carries `<`, `>` and `&`; and `sadrzajBezKanala`: a content item in the
+common channel, in which the field `kanal` is omitted.
+
+Since 26 Nov 2026 the file also holds:
+
+- `deltaSPotpisom`: a delta with a version that carries the author
+  signature (`potpis` and `kljuc_autora`), as it goes to a computer with
+  the tag `potpis-verzije/1`. The signature covers the form from the
+  vector `potpisVerzije`;
+- `cop`: the parts of the file transfer bundle that are signed or
+  fingerprinted: records, the content list, the release fingerprint, the
+  canonical encoding of the manifest, the signature with key A, and the
+  manifest. All of this twice: for a bundle without gaps (revision 3) and
+  for one with gaps (revision 4);
+- `primanje`: remote admission of a new computer: the code that a person
+  copies, the proof key, the new computer's request (bytes, proof and
+  signature with key B) and the admitter's confirmation. The proof key is
+  scrypt (N = 2^16, r = 8, p = 1) over the code (without the hyphen) and the
+  salt, with the prefix `gocop-primanje/1|`.
+
+## What the Rust implementation does not get from this
+
+Rust checks all the vectors it can produce. The rest is listed by name,
+with a reason, in `rust/src/wire/vectors.rs`. Today these are: the outer
+signal message and the heartbeat, capability tag negotiation, the file
+transfer bundle and remote admission.
+
+All rows of the version signature edge case table give the Go outcome in
+Rust.
+
+## Characters <, > and &
+
+In JSON the characters `<`, `>` and `&` in text are written as `\u003c`,
+`\u003e` and `\u0026`. The vectors show this in three places:
+
+- in the canonical bytes that are signed: the name `a<b>&c` is signed as
+  `a\u003cb\u003e\u0026c`;
+- in the message envelope (the reason in the rejection message);
+- in the version payload: `sadrzajSPosebnimZnakovima` is the payload as
+  the author gave it, and `deltaSPosebnimZnakovima` is the same version as
+  it goes on the wire.
+
+An implementation that writes these characters literally gets different
+bytes, so its signature is not valid for a name that contains them.
+
+The same holds for U+2028 and U+2029, which are written as `\u2028` and
+`\u2029`.
+
+## What the vectors do not cover
+
+STUN, the QUIC session and its control stream, the messages `odziv` and
+`sinkro`, registration at the rendezvous server, and the network key
+backup. The full certificate is not a vector, because its serial number
+and expiry depend on the clock.
+
+For the version signature the vectors show the bytes and the outcome of
+the signature check alone. They do not cover a signed bundle line, or the
+receiver's decisions that depend on the ledger and the memberships: a key
+that is not bound to `node_id`, a membership that arrives in the same
+delta, the stricter rule for an unsigned version from a computer with the
+tag `potpis-verzije/1`, and signature backfill. There is also no vector
+for a payload with a repeated key.

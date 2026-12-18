@@ -3,6 +3,8 @@
 Nacrt od 18. 11. 2026. Opisuje žicu kakvu danas govori kod iz kojeg
 syncnet nastaje. Nije dovršen i smije se promijeniti.
 
+English: [PROTOCOL.md](PROTOCOL.md)
+
 Ovaj opis je za onoga tko piše drugu izvedbu ili aplikaciju nad
 bibliotekom. Kaže što putuje među računalima, kojim redom i u kojem
 obliku. Kako biblioteka to iznutra radi, ovdje ne piše.
