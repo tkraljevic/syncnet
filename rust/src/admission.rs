@@ -917,12 +917,35 @@ impl Confirmation {
         }
         // Go takes any 32 bytes as the key; no signature holds under one that is not a
         // point of the curve, so the membership does not hold.
-        let network = VerifyingKey::from_bytes(&network)
-            .map_err(|_| AdmissionError::Membership(TrustError::BadSignature))?;
+        let Ok(network) = VerifyingKey::from_bytes(&network) else {
+            return Err(AdmissionError::Membership(
+                self.membership_error_under_non_point(&network),
+            ));
+        };
         self.membership
             .verify(&network, device_key, now_unix)
             .map_err(AdmissionError::Membership)?;
         Ok(network)
+    }
+
+    /// The reason Go's `Membership.Verify` gives under a network key of 32 bytes that is
+    /// not a point of the curve, its checks in its order: the network named in the
+    /// membership first, then the admitter's ovlast (its network, then its signature,
+    /// which cannot hold), then the membership's own signature, which cannot hold either.
+    /// Go's check of the device key comes between the first two; `check_for` has already
+    /// made it, as Go's caller has.
+    fn membership_error_under_non_point(&self, network: &[u8; 32]) -> TrustError {
+        let network = public_key_to_base64(network);
+        if self.membership.network != network {
+            return TrustError::OtherNetwork;
+        }
+        match &self.membership.admitter {
+            None => TrustError::BadSignature,
+            Some(ovlast) if ovlast.network != network => {
+                TrustError::AdmitterOvlast(Box::new(TrustError::OtherNetwork))
+            }
+            Some(_) => TrustError::AdmitterOvlast(Box::new(TrustError::BadSignature)),
+        }
     }
 }
 
@@ -1275,5 +1298,132 @@ mod tests {
         let MembershipAsValue(m) = go_text::from_slice(raw.as_bytes()).unwrap();
         let m = m.unwrap();
         assert_eq!((m.device_id.as_str(), m.issued_by.as_str()), ("x", "root"));
+    }
+
+    /// The vectors' confirmation, read as [`Confirmation::read`] reads it but without its
+    /// proof (scrypt is slow).
+    fn vector_confirmation(raw: &[u8]) -> Confirmation {
+        let mut confirmation: Confirmation = go_text::from_slice(raw).unwrap();
+        let MembershipAsValue(membership) = go_text::from_slice(raw).unwrap();
+        confirmation.membership = membership.unwrap();
+        confirmation
+    }
+
+    /// The vectors' confirmation has neither an ovlast nor a node's membership; both are
+    /// Go's own records of the wire vectors, so with them in, the confirmation must be
+    /// the vectors' one with those records put where Go puts them.
+    #[test]
+    fn ovlast_and_node_membership_are_written_as_go_writes_them() {
+        let (w, c) = (wire_vectors(), conversation_vectors());
+        let file = text(&c, "potvrda");
+        let compact_file = String::from_utf8(go_raw_json_vec(file.as_bytes()).unwrap()).unwrap();
+        let node_end = r#""created_at":"2025-10-09T08:53:20Z"}]"#;
+        for (ovlast, membership) in [
+            (&w["ovlast"], &w["clanstvoOdPrimatelja"]),
+            (
+                &w["posebniZnakovi"]["ovlast"],
+                &w["posebniZnakovi"]["clanstvo"],
+            ),
+        ] {
+            let ovlast = ovlast["zapis"].as_str().unwrap();
+            let membership = membership["zapis"].as_str().unwrap();
+            let mut confirmation = vector_confirmation(file.as_bytes());
+            confirmation.ovlast = Some(serde_json::from_str(ovlast).unwrap());
+            confirmation.nodes[0].membership = Some(serde_json::from_str(membership).unwrap());
+
+            // In a node, `clanstvo` follows the fields of Go's embedded `Peer`.
+            let with_node_membership = |s: &str| {
+                s.replacen(
+                    node_end,
+                    &format!(r#""created_at":"2025-10-09T08:53:20Z","clanstvo":{membership}}}]"#),
+                    1,
+                )
+            };
+
+            // The canonical form has its keys in byte order: `ovlast` before `sol`.
+            let want = with_node_membership(text(&c, "potvrdaKanon")).replacen(
+                r#","sol":"#,
+                &format!(r#","ovlast":{ovlast},"sol":"#),
+                1,
+            );
+            assert_eq!(
+                String::from_utf8(confirmation.proof_bytes().unwrap()).unwrap(),
+                want
+            );
+
+            // The file has Go's field order: `ovlast` right after `clanstvo`.
+            let want = with_node_membership(&compact_file).replacen(
+                r#","izdao":"#,
+                &format!(r#","ovlast":{ovlast},"izdao":"#),
+                1,
+            );
+            assert_ne!(want, compact_file);
+            assert_eq!(
+                String::from_utf8(to_go_json_vec(&confirmation).unwrap()).unwrap(),
+                want
+            );
+            let written = indented(&confirmation).unwrap();
+            assert_eq!(written, go_indent(want.as_bytes()));
+            assert_eq!(vector_confirmation(&written), confirmation);
+        }
+    }
+
+    /// Go's `Membership.Verify` takes any 32 bytes as the network key. Under bytes that
+    /// are not a point no signature holds, but the checks before a signature come first,
+    /// in Go's order.
+    #[test]
+    fn network_key_that_is_not_a_point_fails_in_gos_order() {
+        let (w, c) = (wire_vectors(), conversation_vectors());
+        let b = seed(&w, "sjemeB").verifying_key();
+        let now = w["ulaz"]["vrijeme"].as_i64().unwrap();
+        // y = 2 is not a point of the curve.
+        let mut not_a_point = [0u8; 32];
+        not_a_point[0] = 2;
+        assert!(VerifyingKey::from_bytes(&not_a_point).is_err());
+        let not_a_point = public_key_to_base64(&not_a_point);
+        let ovlast: Ovlast = serde_json::from_str(w["ovlast"]["zapis"].as_str().unwrap()).unwrap();
+
+        let confirmation = vector_confirmation(text(&c, "potvrda").as_bytes());
+        confirmation.check_for("racunalo-b", &b, now).unwrap();
+        let check = |membership_network: &str, admitter: Option<&str>| {
+            let mut confirmation = confirmation.clone();
+            confirmation.network_key = not_a_point.clone();
+            confirmation.membership.network = membership_network.into();
+            confirmation.membership.admitter = admitter.map(|network| Ovlast {
+                network: network.into(),
+                ..ovlast.clone()
+            });
+            confirmation.check_for("racunalo-b", &b, now)
+        };
+        let real = confirmation.network_key.as_str();
+        for (membership_network, admitter, want) in [
+            // The membership names another network: Go says so before any signature.
+            (real, None, TrustError::OtherNetwork),
+            (real, Some(&*not_a_point), TrustError::OtherNetwork),
+            (&*not_a_point, None, TrustError::BadSignature),
+            (
+                &*not_a_point,
+                Some(real),
+                TrustError::AdmitterOvlast(Box::new(TrustError::OtherNetwork)),
+            ),
+            (
+                &*not_a_point,
+                Some(&*not_a_point),
+                TrustError::AdmitterOvlast(Box::new(TrustError::BadSignature)),
+            ),
+        ] {
+            assert_eq!(
+                check(membership_network, admitter),
+                Err(AdmissionError::Membership(want)),
+                "{membership_network} {admitter:?}"
+            );
+        }
+        // Whose membership it is comes first, as in Go.
+        let mut other = confirmation.clone();
+        other.network_key = not_a_point.clone();
+        assert!(matches!(
+            other.check_for("admin-1", &seed(&w, "sjemeA").verifying_key(), now),
+            Err(AdmissionError::OtherNode { .. })
+        ));
     }
 }
