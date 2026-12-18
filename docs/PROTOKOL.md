@@ -68,7 +68,13 @@ Biblioteka nema svoje zadane vrijednosti. Aplikacija zadaje:
 
 **Ime protokola** ima najviše 32 znaka: mala slova i brojke, a crtica samo
 između njih. Računala s različitim imenom protokola ne mogu se upariti ni
-razmjenjivati: ime ulazi u certifikat, u kod uparivanja i u svaki potpis.
+razmjenjivati: ime ulazi u certifikat, u kod uparivanja, u potpise signala
+i u potpis verzije.
+
+Ostali potpisi ne nose ime protokola. Članstvo, ovlast, opoziv, zahtjev za
+obnovu i zahtjev za primanje na daljinu potpisuju točno one bajtove koje
+daje odjeljak 7, a paket bajtove iz odjeljka 17. Izvedba koja u te bajtove
+doda ime protokola dobije potpis koji druga strana ne prima.
 
 Dvije aplikacije ne smiju dijeliti ime protokola. Testna mreža iste
 aplikacije uzima drugo ime, npr. s nastavkom `-sim`.
@@ -98,9 +104,13 @@ Sve veze razmjene i uparivanja idu kroz TLS 1.3.
 - Obje strane pokazuju certifikat. Certifikat je samopotpisan ključem
   računala. Nema izdavatelja kojem se vjeruje: vjeruje se ključu.
 - Ime certifikata (CN) je `<protokol>-sync`.
-- Strana koja primi certifikat provjerava redom: da je ključ Ed25519, pa da
-  je CN točan. Certifikat s drugim CN-om znači drugu mrežu ili drugu
-  aplikaciju i veza se prekida bez poruke.
+- U razmjeni, u signalu i u WEB syncu strana koja primi certifikat
+  provjerava redom: da je ključ Ed25519, pa da je CN točan. Certifikat s
+  drugim CN-om znači drugu mrežu ili drugu aplikaciju i veza se prekida bez
+  poruke.
+- U uparivanju se iz certifikata čita samo ključ, i on mora biti Ed25519.
+  CN se tamo ne provjerava. Drugu aplikaciju otkriva polje `protocol` u
+  `Hello` (odjeljak 6). Svaka strana tada je već poslala svoj `Hello`.
 - U razmjeni certifikat nosi **vjerodajnice**: JSON
   `{"clanstvo": …, "ovlast": …}` računala, u polju SAN kao URI
   `urn:<oznaka vjerodajnica><base64url bez dopune>`. Čita se najviše
@@ -145,11 +155,16 @@ jedan za drugim.
    - pozivatelj pošalje `{"broj": …}`, svoj broj;
    - pozvani provjeri da broj odgovara obvezi.
 
-   Bajtovi su u JSON-u base64.
+   Bajtovi su u JSON-u standardni base64 s dopunom (32 bajta su 44
+   znaka). Zapis bez dopune ili abecedom za URL druga strana ne pročita i
+   uparivanje pada.
 3. Kod od šest znamenki. Računa se SHA-256 nad, redom:
-   `<protokol>-pair-v2|`, manji javni ključ, veći javni ključ (uspoređeni
-   kao bajtovi), broj pozivatelja, broj pozvanog. Prva četiri bajta sažetka
-   čitaju se kao broj bez predznaka (big-endian), uzima se ostatak pri
+   `<protokol>-pair-v2|`, manji javni ključ, veći javni ključ, broj
+   pozivatelja, broj pozvanog. Ključevi su sirova 32 bajta: svoj ključ i
+   ključ iz certifikata druge strane, a ne tekst iz odjeljka 4. Uspoređuju
+   se i lijepe kao bajtovi. Brojevi su također sirova 32 bajta, a ne
+   njihov base64. Isto vrijedi za broj u obvezi iz koraka 2. Prva četiri
+   bajta sažetka čitaju se kao broj bez predznaka (big-endian), uzima se ostatak pri
    dijeljenju s 1 000 000 i piše sa šest znamenki, s vodećim nulama.
    Ispitni vektor `uparivanje.kodSNulom` daje kod koji počinje nulom
    (`020062`). Izvedba koja kod piše bez vodećih nula na njemu padne.
@@ -159,9 +174,19 @@ jedan za drugim.
    `Confirm`: `{"approved": true|false, "payload": …}`. Ništa se ne sprema
    dok obje strane ne potvrde.
 
-`payload` u `Confirm` nosi ono što uparivanje predaje: ime i javni ključ
-mreže, članstvo pošiljatelja i, kad pošiljatelj smije primati članove,
-novo članstvo za drugu stranu.
+`payload` u `Confirm` nosi ono što uparivanje predaje. To je JSON objekt,
+a prazna polja izostaju:
+
+| Polje | Tip | Značenje |
+|---|---|---|
+| `network_name` | tekst | ime mreže |
+| `network_key` | tekst | javni ključ mreže (odjeljak 4) |
+| `mine` | članstvo (odjeljak 7) | članstvo pošiljatelja |
+| `for_you` | članstvo (odjeljak 7) | novo članstvo za drugu stranu; samo kad pošiljatelj smije primati članove i aplikacija to dopusti |
+
+Kad je `approved` false, `payload` izostaje. Kad je pošiljatelj potvrdio,
+a nije ni u jednoj mreži, goCOP šalje `"payload":null`. Primatelj mora
+`null` pročitati kao prazan objekt.
 
 Granice: `Hello` 64 KiB, korak koda 4 KiB, `Confirm` 1 MiB.
 
@@ -242,10 +267,23 @@ potpis autora verzije (odjeljak 11, „Potpis autora”).
 onaj koji je dokazan u TLS-u, `network` i `deviceKey` pisani su kanonskim
 tekstom ključa (odjeljak 4), nije opozvano i nije isteklo. Isteklo
 članstvo za razmjenu vrijedi još 30 dana pričuve, da istek sam ne raspadne
-mrežu. Kad za isto ime računala vrijede dva članstva s različitim
-ključem, vrijedi ono koje je prvo izdano.
+mrežu.
+
+Članstvo koje je izdao ovlašteni primatelj ne vrijedi ni kad je opozvana
+ovlast u njegovu polju `primatelj`. To je opoziv vrste `ovlast` za
+`deviceKey` te ovlasti, potpisan ključem mreže, s `issuedAt` jednakim ili
+kasnijim od `issuedAt` ovlasti. Tako opoziv ovlasti poništava i sva
+članstva koja je primatelj s njom izdao, i ona koja još nisu istekla.
+
+Kad za isto ime računala vrijede dva članstva s različitim ključem,
+vrijedi ključ iz onog koje je prvo izdano (najraniji `issuedAt`). Kad su
+izdana u istoj sekundi, prednost ima ono čija verzija ima manju oznaku
+verzije. Od članstava s tim ključem koristi se zadnje izdano.
 
 Potpis se provjerava kad se članstvo koristi, ne kad zapis stigne.
+Računalo gleda sva članstva koja zna, i ona iz obrisanih verzija. Verzija
+koja briše zapis članstva zato ga ne ukida. Članstvo ukidaju samo potpisan
+opoziv i istek.
 
 ### Opoziv
 
@@ -259,20 +297,27 @@ Kanonski bajtovi:
 ```
 
 Opoziv poništava potvrdu tog ključa izdanu u trenutku `issuedAt` i sve
-starije.
+starije. Iznimka je članstvo koje je izdao ovlašteni primatelj. Njega
+poništava svaki opoziv članstva tog ključa koji je potpisao ključ mreže
+ili taj primatelj, bez obzira na `issuedAt`. Inače bi primatelj do kojeg
+opoziv još nije stigao opozvanom računalu izdao novo članstvo s kasnijim
+`issuedAt`.
 
 Članstvo smije opozvati ključ mreže i, kad ga je izdao ovlašteni
 primatelj, taj primatelj. Ovlast smije opozvati samo ključ mreže.
 
-Oznaka opoziva (`id`) mora biti
+Oznaka opoziva (`id`) piše se kao
 `<vrsta>:<publicKey>:<issuedAt>:<prvih 8 bajtova SHA-256 potpisa, heks>`.
-Opoziv pod drugom oznakom ne opoziva ništa.
+Sažetak se računa nad bajtovima potpisa, a ne nad njegovim base64
+tekstom.
 
-Opoziv putuje kao svaki drugi zapis i ne da se povući: verzija koja ga
-briše ne poništava ga. Za razliku od članstva i ovlasti, opoziv se
-provjerava već kad stigne: prima se samo onaj kojem oznaka odgovara
-sadržaju, a potpis navedenom potpisniku. Smije li taj ključ opozivati,
-gleda se pri upotrebi.
+Opoziv putuje i prima se kao svaki drugi zapis i ne da se povući: verzija
+koja ga briše ne poništava ga. Pri upotrebi se gledaju svi opozivi iz
+knjige kojima oznaka zapisa počinje s `<vrsta>:<publicKey>:` i kojima
+sadržaj nosi istu vrstu i isti ključ. Ostatak oznake i polje `id` tada se
+ne gledaju. Opoziv pod oznakom koja tako ne počinje ne opoziva ništa.
+Opoziv vrijedi kad je `potpisnik` ključ koji smije opozivati i kad potpis
+vrijedi za taj ključ.
 
 ### Obnova
 
@@ -286,6 +331,22 @@ Kanonski bajtovi zahtjeva:
 {"v":"obnova/1","nodeId":"…","publicKey":"…","network":"…","kad":1760000000,"ovlast":false}
 ```
 
+Polja zapisa: `nodeId`, `publicKey`, `network`, `kad` (RFC 3339),
+`ovlast` (izostaje kad je `false`) i `potpis` (standardni base64). Oznaka
+zapisa je ime računala.
+
+`ovlast` je `true` kad računalo zna svoju ovlast za primanje koju je
+potpisao ključ mreže i koja nije opozvana, pa i kad je istekla. Tada
+računalo s ključem mreže uz članstvo obnovi i ovlast. Računalo bez ključa
+mreže traži obnovu i kad mu je članstvo u pričuvi, i kad mu ovlast ističe
+za manje od 30 dana ili je istekla. Traži nakon uspješne razmjene,
+najviše jednom na dan.
+
+Zahtjev se uzima u obzir samo kad nije obrisan, kad je za tu mrežu i kad
+ga je potpisao ključ iz `publicKey`. Od više zahtjeva istog računala
+gleda se zadnji. Novo članstvo izdaje se samo kad članstvo koje vrijedi za
+to ime ima isti ključ.
+
 ### Primanje na daljinu
 
 Kad se dva čovjeka ne mogu naći pred zaslonima, novo računalo izradi
@@ -294,8 +355,12 @@ koda od šest znamenki veže ih **kod za primanje**: 8 znakova iz
 `ABCDEFGHJKMNPQRSTUVWXYZ23456789`, koji ljudi prenesu drugim putem.
 
 Zahtjev: `v`, `cvor`, `naziv`, `kljuc`, `izdanje`, `vrijeme`, `sol`,
-`dokaz`, `potpis`. Potpis (ključ novog računala) i dokaz pokrivaju JSON
-zahtjeva u kojem su `potpis` i `dokaz` prazni.
+`dokaz`, `potpis`. Potpis (ključ novog računala) i dokaz pokrivaju zbijeni
+JSON zahtjeva s poljima točno tim redom. `potpis` i `dokaz` su u njemu
+prazan tekst `""`, a `naziv` i `izdanje` izostaju kad su prazni. `vrijeme`
+je RFC 3339 u UTC-u, sa `Z` i u cijelim sekundama. Primatelj te bajtove
+slaže iznova iz pročitanih polja i ne uzima ih iz datoteke. Kod ulazi u
+scrypt kao 8 znakova velikim slovima, bez crtice i razmaka.
 
 - Ključ dokaza: scrypt(kod, `<oznaka primanja>` ‖ sol, N = 65536, r = 8,
   p = 1, 32 bajta). Sol je 16 nasumičnih bajtova.
@@ -303,7 +368,15 @@ zahtjeva u kojem su `potpis` i `dokaz` prazni.
 
 Potvrda: `v`, `mreza`, `kljuc_mreze`, `clanstvo`, `ovlast`, `izdao`,
 `izdano`, `cvorovi`, `sol`, `dokaz`. Dokaz se računa isto, s oznakom
-potvrde, nad JSON-om potvrde bez polja `dokaz`, s ključevima po abecedi.
+potvrde. Bajtovi su zbijeni JSON potvrde bez polja `dokaz`. Po abecedi su
+poredani samo ključevi na vrhu. Vrijednosti ostaju kako su u datoteci,
+samo bez razmaka i sa znakovima `<`, `>`, `&`, U+2028 i U+2029 pisanim kao
+bijeg (odjeljak 9). `ovlast` izostaje kad je nema. `sol` je sol zahtjeva
+na koji potvrda odgovara, a novo računalo prima samo potvrdu za svoj
+zadnji zahtjev. Svaki element `cvorovi` ima `node_id`, `name`,
+`public_key`, `addresses`, `is_bootstrap`, `created_at` i `clanstvo`
+(članstvo tog računala). Računalo bez valjanog članstva iz potvrde se ne
+upisuje.
 
 Tri oznake (zahtjeva, potvrde i primanja) daje aplikacija. Granice:
 zahtjev 64 KiB, potvrda 1 MiB.
@@ -518,15 +591,33 @@ bajtova, najviše 64 KiB. Sadržaj je JSON `{"vrsta": …, "tijelo": …}`.
 
 | `vrsta` | Smjer | `tijelo` |
 |---|---|---|
-| `prijava` | računalo → sastajalište | inačica, oznaka pokretanja, izdanje |
-| `prijavljen` | sastajalište → računalo | potvrda upisa, vrijeme, razmak pulsa u sekundama |
+| `prijava` | računalo → sastajalište | `ver` (1), `proces` (nasumična oznaka ovog pokretanja, ne smije biti prazna), `program` (izdanje, izostaje kad je prazno) |
+| `prijavljen` | sastajalište → računalo | `ver` (1), `oznaka` (uvijek `sastajaliste/1`), `vrijeme` (sat sastajališta u milisekundama), `pulsSek` (razmak pulsa u sekundama) |
 | `odbijeno` | sastajalište → računalo | `kod`, `razlog`, `ponovnoZaSek` |
 | `upozorenje` | sastajalište → računalo | `kod` |
 | `puls` | oba smjera | `odgovori` |
 | `poziv`, `odziv`, `sinkro` | računalo → sastajalište → računalo | potpisana poruka, niže |
-| `nema` | sastajalište → računalo | sesija i razlog zašto poruka nije isporučena |
+| `nema` | sastajalište → računalo | `sesija`, `razlog` |
 
 Nepoznata vrsta se zanemaruje.
+
+Prva poruka računala nakon TLS-a mora biti `prijava`, i to u 3 s. Inače
+sastajalište zatvori vezu. Računalo prihvaća samo `prijavljen` s oznakom
+`sastajaliste/1`.
+
+`kod` u `odbijeno` je `nije-clan` (računalo nije član mreže), `kopija`
+(isti ključ je već prijavljen iz drugog pokretanja) ili `nedostupno`
+(sastajalište je puno ili zauzeto). Uz `kopija` dolazi `ponovnoZaSek` 600:
+računalo se ne javlja ranije. Bez `ponovnoZaSek` vrijedi uobičajena
+odgoda. `razlog` je tekst za ljude. `upozorenje` s kodom `kopija` dobije
+računalo koje ostaje prijavljeno, kad se isti ključ pokuša prijaviti iz
+drugog pokretanja.
+
+`razlog` u `nema` je `nije-prijavljen` (primatelj nije na vezi),
+`previse-poziva` (više od 6 poziva u minuti od istog pošiljatelja) ili
+`previse-sesija` (već 2 sesije u tijeku od istog pošiljatelja prema istom
+primatelju, ili 8 ukupno prema istom primatelju). Sesija je u tijeku do
+odziva primatelja, a najdulje 30 s.
 
 #### Potpisana poruka
 
@@ -544,8 +635,8 @@ Tijelo je JSON:
 | `sastajaliste` | javni ključ sastajališta preko kojeg poruka ide |
 | `izdano` | Unix vrijeme u sekundama |
 | `tajna` | nasumični bajtovi; u pozivu i u odzivu |
-| `kandidati` | popis `{vrsta, adresa}`: adrese na kojima se pošiljatelj može dobiti |
-| `nat` | što pošiljatelj zna o svom usmjerivaču |
+| `kandidati` | popis `{vrsta, adresa}`: adrese na kojima se pošiljatelj može dobiti; `vrsta` je `javna` ili `lokalna`, `adresa` je IPv4 adresa s portom, npr. `203.0.113.5:41641` |
+| `nat` | `{vrsta, udpBlokiran}`: što pošiljatelj zna o svom usmjerivaču; `vrsta` je `lak`, `ovisan`, `nepoznato` ili `blokiran`; polje smije izostati |
 | `odluka`, `razlog` | u odzivu: `probaj`, `odbij` ili `iskljuceno`; razlog izostaje kad ga nema |
 | `obradaMs` | u odzivu: koliko je primatelj radio |
 | `pokusaj`, `rttMs` | u sinkru: redni broj pokušaja (1–3) i izmjereno kašnjenje |
@@ -554,12 +645,25 @@ Tijelo je JSON:
 Prazna polja izostaju. Primatelj prihvaća poruku kad: potpis vrijedi,
 pošiljatelj je član, `za` je njegov ključ, `sastajaliste` je ključ
 njegova sastajališta, `izdano` nije dalje od 10 minuta od njegova sata i
-istu poruku nije već vidio. Tijelo mora imati i ispravan oblik: `ver` je
+nije već primio poruku iste vrste od istog pošiljatelja, s istom sesijom i
+istim `pokusaj`. Bajtovi se ne uspoređuju: poziv ponovljen u istoj sesiji
+odbija se i kad ima novo `izdano`. Novi poziv zato dobiva novu sesiju.
+Tijelo mora imati i ispravan oblik: `ver` je
 najmanje 1 (veće inačice se primaju), sesija je 16 bajtova u heksu, a
 `pokusaj` je od 1 do 3 samo uz sinkro, dok izvan sinkra nije veći od 0.
 
+Primatelj preskače adresu kandidata koja nije IPv4 s portom, port 0,
+petlju, link-local, višeodredišnu adresu, broadcast i nultu adresu, a i
+svoje vlastite adrese. Od ostalih udara prvih 8, redom iz poruke.
+
+Broj pokušaja ovisi o `nat` obiju strana. Kad je kod jedne `blokiran` ili
+`udpBlokiran`, pokušaja nema. Kad su obje `ovisan`, pokušaj je jedan.
+Inače su tri. Kad druga strana nudi `lokalna` kandidata, a prvi valjan
+paket stigne s druge adrese, čeka se do 500 ms paket s lokalne.
+
 Sastajalište poruku prosljeđuje netaknutu i odbaci je kad `od` nije ključ
-veze s koje je stigla.
+veze s koje je stigla. Kad je `za` ključ samog sastajališta, poruka se ne
+prosljeđuje: sastajalište je prima kao primatelj.
 
 #### Udarac
 
@@ -581,8 +685,13 @@ smjer je HKDF-SHA256, bez soli, 32 bajta:
 - ulazna tajna: tajna iz poziva ‖ tajna iz odziva (svaka barem 16 bajtova);
 - `info`: `<protokol>-udarac-v1` ‖ sesija (16 bajtova) ‖ smjer (1 bajt).
 
-Udarac zato vrijedi samo u toj sesiji i samo u jednom smjeru. Primatelj
-pamti zadnja 64 brojača i ponovljen odbacuje. Brojač 0 ne vrijedi.
+Udarac zato vrijedi samo u toj sesiji i samo u jednom smjeru.
+
+Udarci i odgovori jednog smjera dijele isti brojač. Pošiljatelj ga poveća
+za svaki paket, bio to udarac ili odgovor, a prvi paket nosi 1. Primatelj
+za obje vrste ima jedan prozor od zadnja 64 brojača. Odbacuje brojač koji
+je već vidio i brojač stariji od tih 64. Brojač 0 ne vrijedi. Odgovor se
+prima samo s adrese na koju je ovo računalo poslalo udarac.
 
 Odgovara se samo na adresu s koje je stigao valjan udarac, i jednom po
 udarcu. Udara se najviše 8 adresa druge strane.
@@ -605,8 +714,26 @@ Prvi bajt svakog toka kaže čemu tok služi:
 
 Tok s drugim prvim bajtom zatvara se kodom `0x0101`.
 
-Certifikat u ovoj vezi ne nosi vjerodajnice. Članstvo druge strane uzima
-se iz potpisanog poziva ili odziva i provjerava na početku svakog toka
+Kontrolni tok otvori računalo s manjim ključem (A), odmah nakon rukovanja,
+kao prvi tok. Poruke na njemu su okviri kao u signalu (4 bajta duljine,
+najviše 64 KiB), a sadržaj je JSON:
+
+| `vrsta` | Polja |
+|---|---|
+| `pozdrav` | `ver` (1), `sesija` (iz poziva), `znanje` (polja znanja kao u `frontier`: `mogucnosti`, `vrste`, `cekaNadogradnju`, `uloge` i polja aplikacije) |
+| `ping` | `odgovori` (true traži odgovor), `br` (redni broj; odgovor vraća isti) |
+| `zatvaram` | `kod` (kod iz odjeljka 13; 0 je uredan kraj) |
+
+Prazna polja izostaju. A prvo pošalje `pozdrav`. B ga čeka najviše 5 s i
+provjeri da sesija pripada njegovoj pripremi s ključem iz TLS-a. Tek tada
+B odgovori svojim `pozdravom` s istom sesijom. Kad nešto od toga ne valja,
+veza se zatvara kodom `0x0103`. Kontrolni tok je samo jedan: kasniji tok s
+bajtom `0x00` zatvara se kodom `0x0101`. Na `zatvaram` druga strana
+zatvara vezu istim kodom.
+
+Certifikat B-a (poslužitelja) ne nosi vjerodajnice. Certifikat A-a ih nosi
+kao na portu, ali ih B ne čita. Članstvo druge strane obje strane uzimaju
+iz potpisanog poziva ili odziva i provjeravaju na početku svakog toka
 razgovora.
 
 ### 8.5 Redoslijed putova
@@ -623,8 +750,15 @@ uspostavi:
 Cijelo spajanje ima rok 45 s. Jednim putem zove se najviše 8 adresa, jer
 zapis o adresama računala može pisati bilo koji član.
 
-Kad nijedan put ne uspije, a obje strane imaju oznaku `web/1`, WEB sync se
-priprema u pozadini i razmjena ne čeka na njega.
+WEB sync se priprema u pozadini kad lokalna mreža ne odgovori i nema žive
+WEB sync sesije s tim računalom. Ovo računalo mora imati uključen WEB sync
+i oznaku `web/1`. Drugo računalo mora javiti `web/1` u zadnjem razgovoru,
+ili s njim još nije bilo izravnog razgovora. Kad drugo računalo nema javnu adresu u
+zapisu, priprema kreće zajedno s korakom 3, pa i kad korak 3 uspije. Kad
+je ima, priprema kreće ako korak 3 nije uspio preko te javne adrese, na
+primjer kad je uspio preko privatne VPN mreže. Prema računalu s tunelom u
+zapisu priprema ne kreće. Ne kreće ni dok je par u pauzi nakon neuspjelih
+priprema. Razmjena ne čeka na pripremu.
 
 ## 9. Omotnica poruke razgovora
 
@@ -641,16 +775,22 @@ Razgovor je niz JSON objekata, jedan po retku. Svaki je omotnica:
 `deviceId` je obavijest. Identitet je ključ dokazan u TLS-u.
 
 **Nepoznata polja se zanemaruju.** Na tome stoji spojivost starijih i
-novijih izdanja. Jedino `payload` verzije putuje dalje netaknut i kad ga
-primatelj ne razumije.
+novijih izdanja. Jedino `payload` verzije putuje dalje i kad ga primatelj
+ne razumije, i to u obliku opisanom niže.
 
 **Znakovi `<`, `>` i `&` u tekstu pišu se kao `\u003c`, `\u003e` i
 `\u0026`,** kako JSON piše Go. To vrijedi za omotnicu, za kanonske
 bajtove potpisa (odjeljak 7) i za sadržaj verzije: računalo koje verziju
 šalje ili prosljeđuje zapiše `payload` u tom obliku i kad ga je autor
-zadao drukčije. Izvedba zato sadržaj verzije od početka piše tako, inače
-isti zapis na dva računala nema iste bajtove. Isto vrijedi za znakove
-U+2028 i U+2029, koji se pišu kao `\u2028` i `\u2029`.
+zadao drukčije. Isto vrijedi za znakove U+2028 i U+2029, koji se pišu kao
+`\u2028` i `\u2029`.
+
+Sadržaj verzije računalo pri slanju i prosljeđivanju i zbije: između
+dijelova JSON-a izbaci razmake, tabulatore i nove retke. Ostalo ostaje
+bajt po bajt: postojeći bijegovi, zapis brojeva, redoslijed ključeva i
+ponovljeni ključevi. Izvedba zato sadržaj verzije od početka piše tako,
+zbijeno i s bijegom za te znakove, inače isti zapis na dva računala nema
+iste bajtove.
 
 Rok je 60 s za slanje i 120 s za primanje jedne poruke.
 
@@ -665,6 +805,17 @@ Najveća primljena poruka ovisi o vrsti koju razgovor čeka:
 | `done` | 64 KiB |
 
 Veća poruka prekida razgovor.
+
+Primatelj broji i elemente. Nijedan popis ni mapa u sadržaju poruke, do
+dubine 3, ne smije imati više elemenata od ovoga: `sadrzaj` 200; `delta`
+koliko najkraćih ispravnih verzija (199 bajtova) stane u 64 MiB, dakle
+337 230; ostale vrste jedan element na 32 bajta granice iz tablice (npr.
+262 144 u `frontier`). Vanjski objekt sadržaja poruke je dubina 1. Dublje
+se ne broji, jer je tamo sadržaj zapisa. U mapi su ime i vrijednost jedan
+element. Za poruku s previše elemenata primatelj pošalje odbijenicu s
+kodom `0x0108` i prekine razgovor. Iznimka su `zelje`: one se tada uzmu
+kao prazne i razgovor ide dalje. Poruka veća od granice u bajtovima nema
+odbijenicu: veza se samo prekida.
 
 Odbijenica je poruka vrste `odbijeno` s razlogom (odjeljak 13). Smije
 stići umjesto bilo koje poruke. Primatelj je prepoznaje po nepraznom
@@ -712,9 +863,11 @@ done                ─────────────▶
    sam tražio i čemu otisak odgovara bajtovima.
 8. **Kraj.** `done` u oba smjera.
 
-Kad umjesto `zelje` stigne `done`, razgovor je uspješno gotov. Tako
-završava izvedba bez sadržaja i pozivatelj koji nije stigao upisati
-primljeno.
+Kad umjesto `zelje` stigne `done`, primatelj odgovori svojim `done` i
+razgovor je uspješno gotov. Tako završava izvedba bez sadržaja i
+pozivatelj koji nije stigao upisati primljeno. Tko je poslao `done`
+umjesto `zelje`, pročita taj odgovor prije nego što zatvori vezu.
+Razgovor je uspješan i kad odgovor ne stigne.
 
 Poruka koja nije ona koju razgovor čeka je greška razgovora.
 
@@ -775,6 +928,11 @@ i prazna. Najviše 4096 ključeva; ključ do 256 znakova, oznaka do 64.
 | `zelje` | `otisci` | popis teksta | otisci sadržaja koje pošiljatelj traži |
 | `sadrzaj` | `stavke` | popis `{otisak, vrsta, kanal, bajtova, podaci}` | sadržaj; `podaci` su base64, `kanal` izostaje kad je prazan |
 
+Prazan popis ili mapa može stići kao `null`. goCOP prazne `versions`,
+`otisci` i `stavke` obično šalje kao `null`. Isto može stići u mapama
+`frontier`, `granica` i `trazim`. Primatelj `null` čita kao prazan popis
+ili praznu mapu, a `[]` i `{}` jednako.
+
 ### `done`
 
 | Polje | Tip | Značenje |
@@ -806,7 +964,8 @@ Primatelj ne prima verziju:
 
 - bez `version_id`, `entity` ili `entity_id`;
 - čija oznaka nije UUIDv7 u kanonskom obliku: 36 znakova, mala slova,
-  crtice na mjestu, inačica 7;
+  crtice na mjestu, inačica 7 i varijanta RFC 9562 (prvi znak četvrte
+  skupine je 8, 9, a ili b);
 - sa znakom `|` u `node_id` ili `channel`;
 - čije je vrijeme u oznaci više od 5 minuta ispred sata primatelja;
 - koja nosi ime primatelja kao autora, a vrijeme joj je ispred njegova
@@ -832,10 +991,14 @@ Promijenjena oznaka u knjizi jednog računala ne stiže na ostala, a potpis
 autora takvu izmjenu ionako ne dopušta. Zapis bi tada na dva računala
 imao dvije oznake.
 
-goCOP od toga zasad odstupa: pri pokretanju neke letve i veze prebacuje
-na stalnu oznaku i pritom prepisuje svoje nepotpisane verzije. Potpisane
-verzije i ono što je već otišlo drugim računalima ostaju kakve jesu. To
-odstupanje uklanja se zasebnim zadatkom.
+goCOP od toga zasad odstupa. Pri pokretanju neke letve i veze prebacuje
+na stalnu oznaku. Za letve pritom u knjizi prepiše sve nepotpisane
+verzije koje nose staru oznaku, i svoje i tuđe. Veze prebacuje samo na
+površini. Pri pokretanju prepisuje nepotpisane verzije i na druge načine:
+starima dodaje kanal i mijenja im sadržaj, a bajtove PDF-a u sadržaju
+zamijeni otiskom. To zadnje radi i na potpisanoj verziji, kojoj tada skine
+potpis. Ono što je već otišlo drugim računalima kod njih ostaje kakvo
+jest. To odstupanje uklanja se zasebnim zadatkom.
 
 > **Record identifier.** `entity_id` is created once, together with the
 > record, and never changes on any computer. When a record has a natural
@@ -849,10 +1012,15 @@ odstupanje uklanja se zasebnim zadatkom.
 > and the author's signature does not allow it anyway. The record would
 > then have two identifiers on two computers.
 >
-> goCOP does not follow this yet: at startup it moves some gauges and
-> links to a stable identifier and rewrites its own unsigned versions
-> while doing so. Signed versions, and anything already sent to other
-> computers, stay as they are. A separate task removes this exception.
+> goCOP does not follow this yet. At startup it moves some gauges and
+> links to a stable identifier. For gauges it rewrites every unsigned
+> version in the ledger that carries the old identifier, its own and
+> other computers' alike. Links are moved only on the surface. At startup
+> it also rewrites unsigned versions in other ways: it adds a channel to
+> old ones and changes their content, and it replaces PDF bytes in the
+> content with a fingerprint. It does the last one to signed versions as
+> well, and removes their signature. Anything already sent to other
+> computers stays as it is there. A separate task removes this exception.
 
 ### Potpis autora
 
@@ -883,9 +1051,9 @@ bijeg, kao u odjeljku 9.
   zapisu istog ključa vidi niže.
 - `sadrzaj` je SHA-256 bajtova polja `payload` u obliku u kojem ide
   žicom, kao 64 mala heksadecimalna znaka. To nije otisak sadržaja iz
-  odjeljka 16. Oblik sa žice nastaje ovako: izbace se razmaci i novi
-  redovi između dijelova JSON-a, a znakovi `<`, `>`, `&`, U+2028 i U+2029
-  u tekstu pišu se kao u odjeljku 9. Sve ostalo ostaje bajt po bajt:
+  odjeljka 16. Oblik sa žice nastaje ovako: između dijelova JSON-a
+  izbace se sve JSON bjeline, dakle razmak, tabulator, CR i LF. Znakovi
+  `<`, `>`, `&`, U+2028 i U+2029 u tekstu pišu se kao u odjeljku 9. Sve ostalo ostaje bajt po bajt:
   postojeći bijegovi, zapis brojeva (`1.0`, `1e2`), redoslijed ključeva i
   ponovljeni ključevi. Sadržaj se zato ne smije pročitati u strukturu pa
   ponovno zapisati. Isti zapis tako daje isti otisak i kad ga je računalo
@@ -1089,7 +1257,10 @@ Oznaka je `ime/N`. Ime su mala slova, znamenke i `-`, najviše 32 znaka.
 - Novo neobavezno polje ne treba oznaku. Iznimka je novo polje verzije u
   razgovoru (odjeljak 19, pravilo 7). Nova vrsta poruke ili novo
   značenje smiju se koristiti samo kad obje strane imaju oznaku.
-- Oznake ne sadrže ime protokola.
+- Oznaka smije sadržavati ime protokola i zbog toga nije neispravna. Na
+  žici to ne smeta: ime protokola u potpisima i sažecima uvijek stoji uz
+  nastavak koji završava znakom `|`, npr. `<protokol>-<vrsta>-v1|`, a
+  oznaka tako ne može izgledati.
 
 | Oznaka | Što uključuje |
 |---|---|
@@ -1100,6 +1271,21 @@ Oznaka je `ime/N`. Ime su mala slova, znamenke i `-`, najviše 32 znaka.
 | `potpis-verzije/1` | polja `potpis` i `kljuc_autora` u verziji (odjeljak 11); računalo s oznakom primljeni potpis provjerava, sprema i šalje dalje |
 
 Aplikacija smije prijaviti i svoje oznake uz svoje dodatne korake.
+
+Imena `razmjena`, `granica-odbijenih`, `rupe`, `potpis-verzije`, `web` i
+`sadrzaj` pripadaju protokolu. Aplikacija ih ne smije uzeti za svoje
+oznake. `sadrzaj` je zasad samo rezerviran. Mogućnost oznake `ime/N` radi
+samo kad je dogovoreni `N` baš taj `N`, a ne veći.
+
+Dodatni korak nema svoju poruku. Radi samo kad je najviši zajednički `N`
+za ime njegove oznake baš `N` iz te oznake. Njegovi otisci idu u `zelje`
+iza otisaka iz spremišta, a njegove stavke u `sadrzaj` iza stavki iz
+spremišta. Stavka koraka nosi vrstu koju je aplikacija prijavila uz
+korak. Nema kanala, a `bajtova` je broj bajtova podataka. Korak dobije
+samo ono što od ograde od 200 stavki i 48 MiB ostane iza spremišta. Za
+njega nema iznimke za jednu veću stavku. Primljena stavka te vrste nikad
+ne ide u spremište sadržaja, nego koraku, i on sam provjeri otisak i
+duljinu.
 
 Od druge strane pamti se najviše 32 oznake i 1024 vrste zapisa.
 
@@ -1118,10 +1304,20 @@ znači isto na svakom putu.
 | `0x0105` | 261 | zauzet; ne koristi se i ne daje se drugom razlogu |
 | `0x0106` | 262 | pozvani nije stigao upisati primljeno; ostatak razgovora otpada |
 | `0x0107` | 263 | veza je stigla putem koji je računalu isključen |
+| `0x0108` | 264 | poruka razgovora ima popis ili mapu s više elemenata nego što ih ispravan pošiljatelj šalje (odjeljak 9); razgovor se prekida |
 
 - Popis je stalan. Kod se ne mijenja i ne daje drugom razlogu.
 - 0 znači da koda nema.
 - Uz kod uvijek ide i razlog.
+
+U razgovoru iz odjeljka 10 kod uvijek ide u odbijenici, na svakom putu,
+pa i u toku WEB synca. WEB sync sesija kod šalje još i kao kod greške
+QUIC toka ili veze. Tok s nepoznatim prvim bajtom zatvara se kodom
+`0x0101`, a tok na kojem razgovor pukne zbog unutarnje greške kodom
+`0x0100`. Kad se zatvara cijela sesija, kod ide prvo u poruci `zatvaram`
+na kontrolnom toku, u polju `kod`, a zatim kao kod zatvaranja QUIC veze.
+Nečlan dobije `0x0104` samo tako, zatvaranjem sesije. Na portu i kroz
+tunel veza s nečlanom zatvara se bez poruke.
 
 Certifikat s drugim imenom protokola nema kod: veza se zatvara bez poruke.
 
@@ -1148,7 +1344,15 @@ knjige ne pomakne, pa bi mu je pošiljatelj slao svaki put.
 
 Zato računalo za svakog pošiljatelja, po njegovu ključu, pamti najveću
 oznaku koju je od njega odbilo. Uz oznaku `granica-odbijenih/1` to mu
-javi, a pošiljatelj deltu slaže od većega od dvoga.
+javi.
+
+Pošiljatelj tu granicu poštuje samo do onoga što je tom računalu sam
+poslao, a ono mu porukom `zelje` potvrdilo da je primljeno upisalo.
+Računa se samo ono poslano otkad je pošiljatelj zadnji put pokrenut,
+nešto uvezao, upisao verziju koja popunjava rupu u nizu, obrisao kanal ili
+na drugi način obrisao verzije iz knjige. Ključ u kojem mu otada nije
+poslao ništa šalje od granice knjige. Inače bi preskočio verziju koju je
+dobio poslije, a primatelj je nikad nije ni vidio ni odbio.
 
 Granica odbijenih je samo između dva računala. Ne ide u knjigu ni
 trećima. Pamti se u memoriji, najdulje 24 sata, i zaboravlja se kad se
@@ -1174,8 +1378,13 @@ samo odbilo (za to drugima ne jamči) i što možda nema, a treba.
 Uz oznaku `rupe/1`:
 
 - svaka strana u poruci `rupe` javi što traži;
-- pošiljatelj koji ima početak tuđe rupe pošalje ključ od početka rupe, na
-  kraju delte, i to javi u `popuna`;
+- pošiljatelj koji jamči za verzije tik iza početka tuđe rupe pošalje
+  ključ od početka rupe, na kraju delte. Šalje samo kanal koji druga
+  strana želi, najviše 5000 verzija, i samo do manjeg od tri: kraja rupe,
+  granice druge strane po kojoj slaže deltu i svoje granice. U `popuna`
+  javi raspon kojem je `od` točno traženi `od`, a `do` dokle je ključ
+  stvarno pročitao. Primatelj popunu kojoj `od` nije traženi `od` ili joj
+  je `do` iza traženog `do` zanemari;
 - uz deltu javi u `rupe` dio poslanoga za koji ne jamči.
 
 Vlastiti ključ nikad nema rupu.
@@ -1204,6 +1413,12 @@ znači, zna aplikacija.
 - `{"all": true}`: sve kanale;
 - inače `rules`: pravila koja tumači aplikacija.
 
+Računalo koje u tuđoj granici dobije pravila koja aplikacija ne zna
+pročitati prekine razgovor odmah, bez odbijenice. Kad je to pozvani, svoju
+granicu ni ne pošalje. Kad je to pozivatelj, obje granice su već poslane i
+razgovor stane prije idućeg koraka. Računalo kojem aplikacija nije dala tumač
+pravila tuđa pravila uzima kao da traže samo prazan kanal.
+
 Filtrira se na obje strane. Pošiljatelj ne šalje kanal koji druga strana
 ne želi, a primatelj ne upisuje kanal koji sam ne želi. Kanal koji
 računalo ne drži inače bi mu se vraćao svakim razgovorom.
@@ -1224,9 +1439,11 @@ zasebno, u koraku sadržaja.
 - Što se traži, odlučuje primatelj, ne pošiljatelj.
 - Po razgovoru se traži i šalje najviše 200 stavki i 48 MiB. Jedna stavka
   veća od toga smije sama. Stavka veća od 64 MiB ne šalje se.
-- Primatelj upisuje samo ono čemu otisak odgovara bajtovima i što je u
-  tom razgovoru sam tražio. Vrstu sadržaja uzima iz vlastite želje, a od
-  pošiljatelja samo kad je želja nema.
+- Primatelj upisuje samo ono što je u tom razgovoru sam tražio, čemu
+  otisak odgovara bajtovima i kojem je `bajtova` točno broj bajtova
+  podataka nakon base64. Ostalo odbaci bez greške razgovora. Isti otisak
+  upiše jednom. Vrstu sadržaja uzima iz vlastite želje, a od pošiljatelja
+  samo kad je želja nema. Kanal uvijek uzima iz vlastite želje.
 
 ## 17. Paket za prijenos datotekom
 
@@ -1240,10 +1457,14 @@ vrste stavki:
 | `sadrzaji.json` | popis sadržaja: otisak, vrsta, veličina, kanal, je li uključen |
 | `sadrzaj/<otisak>` | bajtovi uključenog sadržaja |
 
-Paket potpisuje ključ računala koje ga je izdalo. Uvoz odbija paket novije
-inačice, s krivim otiskom ili potpisom, od izdavača koji nije član iste
-mreže, starije izdanje istog izdavača i isto izdanje s drugim sadržajem.
-Zapise uvoz uzima kao razmjena: samo ono što računalo želi.
+Paket potpisuje ključ računala koje ga je izdalo. Uvoz odbija paket bez
+potpisa, paket novije inačice, s krivim otiskom ili potpisom, starije
+izdanje istog izdavača i isto izdanje s drugim otiskom. Ključ iz potpisa
+mora biti ključ iz članstva računala čije je ime u `izdao`. Paket koji je
+član mreže potpisao pod tuđim imenom se odbija, jer bi inače višim
+izdanjem zauzeo mjesto tog računala. Računalo koje još nije u mreži uvozi
+samo paket potpisan vlastitim ključem. Zapise uvoz uzima kao razmjena:
+samo ono što računalo želi.
 
 Redak u `zapisi.jsonl` nosi `potpis` i `kljuc_autora` kad ih verzija
 ima, bez obzira na oznake mogućnosti. Polja su neobavezna i stariji
@@ -1251,8 +1472,35 @@ program ih zanemari, pa paket zbog njih nema novu inačicu. Uvoz potpis
 provjerava po pravilima iz odjeljka 11. Verzija s krivim potpisom se
 preskoči, a strože pravilo za verzije bez potpisa pri uvozu ne vrijedi.
 
-Nepoznata stavka u paketu je greška. Novi dio paketa zato uvijek traži
-novu inačicu.
+Nepoznata stavka u paketu je greška. Poznate su samo `manifest.json`,
+`zapisi.jsonl`, `sadrzaji.json` i `sadrzaj/<otisak>`, gdje je otisak 64
+mala heks znaka. Novi dio paketa zato uvijek traži novu inačicu.
+
+Uvoz odbija i paket:
+
+- u kojem se ime stavke ponavlja;
+- u kojem `zapisa` nije broj nepraznih redaka u `zapisi.jsonl`;
+- u kojem `sadrzaja` nije broj stavki popisa ili je veći od `zapisa`;
+- s retkom zapisa kraćim od 120 bajtova (prazan redak se preskoči);
+- sa stavkom `sadrzaj/<otisak>` koja nije na popisu s `ukljucen` `true`;
+- u kojem stavka popisa s `ukljucen` `true` nema svoj `sadrzaj/<otisak>`
+  ili mu bajtovi ne daju taj otisak.
+
+`ukljuceno` u manifestu se pri uvozu ne provjerava.
+
+`sadrzaji.json` je JSON niz. Stavka ima polja `otisak` (64 mala heks
+znaka), `vrsta`, `bajtova` (cijeli broj), `kanal` (izostaje kad je prazan)
+i `ukljucen` (bool). Paket bez sadržaja ima `null`, a prima se i prazan
+niz. Iza niza ne smije biti ništa. Isti otisak smije biti na popisu samo
+jednom.
+
+Na popisu smije biti samo sadržaj koji navodi neka verzija iz paketa.
+Danas je to verzija vrste koja završava na `_izvornici`, s `archived`
+`false`, koja u `payload` ima `otisak`. `bajtova` i `vrsta` u `payload`
+smiju izostati. Bez `vrsta` vrijedi `application/pdf`. Paket s drugim
+sadržajem na popisu uvoz odbija. Vrstu, veličinu i kanal za upis uvoz
+uzima iz te verzije, a ne s popisa, i to samo za verzije koje računalo
+prima.
 
 ### Manifest i potpis
 
@@ -1260,13 +1508,19 @@ Polja manifesta: `inacica`, `obuhvat`, `kanali`, `izdanje`, `prethodno`,
 `izdao`, `nastalo`, `otisak`, `zapisa`, `sadrzaja`, `ukljuceno`, `potpis`,
 `rupe`. `potpis` je `{"kljuc": …, "potpis": …}`, oba base64.
 
+Paket bez rupa ima `inacica` 3, a paket s rupama 4. Uvoz čita pakete do
+inačice 4, a noviji odbija. `rupe` je mapa ključ granice →
+`{"od": …, "do": …}`: raspon oznaka (od, do] tog ključa za koji izdavač
+ne jamči da ga ima cijelog, istog oblika kao `rupe` u delti (odjeljak
+11). Prazan `od` znači od početka niza. Bez rupa polje izostaje.
+
 Potpisuje se tekst, jedan redak po podatku: ime, tabulator, vrijednost,
 novi red. Redom:
 
 ```text
 inacica     <broj>
 obuhvat     <tekst obuhvata>
-kanali      <kanali poredani po abecedi, odvojeni zarezom>
+kanali      <kanali poredani po bajtovima, odvojeni zarezom>
 izdanje     <broj>
 prethodno   <otisak prethodnog izdanja; redak postoji i kad je prazan>
 izdao       <ime računala>
@@ -1276,22 +1530,43 @@ sadrzaja    <broj>
 rupe        <samo kad paket nosi rupe>
 ```
 
-Redak `rupe` za svaki ključ po abecedi nosi `"ključ"="od","do";`. Paket
-bez rupa tog retka nema, pa mu je potpis isti kao u starijoj inačici.
+Kanali se slažu po bajtovima UTF-8 zapisa, ne po abecedi. Prazan kanal
+ostaje u popisu kao prazan tekst, pa redak tada počinje zarezom, na
+primjer `kanali\t,primjer/7/2026`.
+
+Redak `rupe` za svaki ključ, poredano po bajtovima, nosi
+`"ključ"="od","do";`. Ključ, `od` i `do` pišu se pod navodnicima kao u Go
+`strconv.Quote` (`%q`). `"` i `\` dobivaju kosu crtu ispred. Znak koji se
+ne ispisuje (po Go `unicode.IsPrint`) piše se kao `\a`, `\b`, `\f`, `\n`,
+`\r`, `\t`, `\v`, `\xNN`, `\uNNNN` ili `\UNNNNNNNN`. Bajt koji nije
+ispravan UTF-8 piše se kao `\xNN`. Ostali znakovi, i č, ć, đ, š, ž, ostaju
+kakvi jesu. Paket bez rupa tog retka nema, pa mu je potpis isti kao u
+starijoj inačici.
 
 `nastalo`, `ukljuceno` i sam potpis nisu potpisani.
 
-**Obuhvat** je u potpisu samo tekst. Što taj tekst znači i kako ga složiti,
-zna aplikacija; biblioteka ga uspoređuje kao cjelinu. Po njemu uvoz
-prepoznaje novije i starije izdanje istog paketa.
+**Obuhvat** je u manifestu objekt s poljima `vrsta`, `sektor`, `area_id`,
+`od` i `do`. Prazno polje i nula izostaju. U potpis ide kao tekst
+`<vrsta>/<gdje>/<kad>`:
+
+- vrsta je `vrsta`, a kad je prazna, `sve`;
+- gdje je `bp<area_id>` kad je `area_id` veći od 0, inače
+  `sektor-<sektor malim slovima>` kad sektor nije prazan, inače `sva`;
+- kad je `<od>-<do>` kad su oba veća od 0 i različita, inače `<od>` kad je
+  `od` veći od 0, inače `do<do>` kad je `do` veći od 0, inače `sve`.
+
+Primjer: `{"vrsta":"primjer","area_id":7,"od":2026}` daje
+`primjer/bp7/2026`. Po tom tekstu i po izdavaču uvoz prepoznaje novije i
+starije izdanje istog paketa.
 
 **Otisak izdanja** je SHA-256 nad bajtovima `zapisi.jsonl`, iza kojih za
 svaki sadržaj, poredano po otisku, ide redak
 `<otisak> <vrsta> <bajtova>` s novim redom. Bajtovi sadržaja ne ulaze u
 otisak, pa su paket samo s popisom i paket sa svim sadržajem isto izdanje.
 
-Granice pri čitanju: manifest 1 MiB, zapisi 512 MiB, popis sadržaja
-64 MiB, jedan sadržaj 256 MiB, najviše 262 144 stavke ZIP-a.
+Granice pri čitanju: manifest 1 MiB, zapisi 512 MiB, jedan redak zapisa
+64 MiB, popis sadržaja 64 MiB, jedan sadržaj 256 MiB, svi dijelovi
+zajedno 2 GiB kad se raspakiraju, najviše 262 144 stavke ZIP-a.
 
 ## 18. Ograničenja
 
@@ -1359,6 +1634,10 @@ gdje se to vidi na žici. Rješavaju se prije objave:
   VPN mrežu u syncnetu je dodatak koji aplikacija može, ali ne mora dati.
 - Jedna oznaka mogućnosti i jedna vrsta stavke u `sadrzaj` služe samo toj
   aplikaciji. U syncnetu ih prijavljuje aplikacija.
+- Obuhvat paketa (odjeljak 17) ima polja te aplikacije, a tekst za potpis
+  slaže se po njezinu pravilu. U syncnetu obuhvat daje aplikacija.
+- Koja vrsta zapisa u paketu navodi sadržaj i u kojim poljima `payload`,
+  stalno je u kodu. U syncnetu to daje aplikacija.
 - Putovi `/razmjena/tunel` i `/razmjena/signal`, imena polja i vrste
   poruka su na hrvatskom. Dio su žice i ne mijenjaju se bez nove oznake.
 
