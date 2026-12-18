@@ -349,10 +349,14 @@ dijeli.
 - `doseg` ima dva popisa, `kanali` i `prefiksi`. Kanal je u dosegu kad je
   jednak nekom kanalu s popisa ili kad počinje nekim prefiksom. Prefiks
   završava znakom `/`: prefiks `rijeka/a/` pokriva kanal `rijeka/a/2026`,
-  a ne `rijeka/ab/2026`. Prazan kanal je u dosegu samo kad je izrijekom
-  na popisu `kanali` kao `""`. Oba popisa su poredana i bez dvojnika, a
+  a ne `rijeka/ab/2026`. Oba popisa su poredana i bez dvojnika, a
   zajedno imaju barem jednu stavku. Doseg se tumači samo po tekstu
   kanala, bez pravila aplikacije, pa ga svako računalo tumači isto.
+- Prazan kanal nikad nije u dosegu. Zapis koji na popisu `kanali` ima
+  `""`, ili na popisu `prefiksi` prazan prefiks ili samo `/`, ne vrijedi.
+  Prazan kanal drže svi članovi i nosi ono što je zajedničko cijeloj
+  mreži: popise ljudi, članstva i opozive. Ako dijeljenje praznog kanala
+  ikad zatreba, dolazi kao nova inačica zapisa.
 - `nacin` je zasad samo `citanje`. Zapis s drugim načinom ne vrijedi.
 - `expiresAt` je obavezan. Nulto vrijeme „bez isteka” ovdje ne vrijedi,
   a nema ni pričuve od 30 dana kakvu ima članstvo.
@@ -396,7 +400,9 @@ za svaku poruku razgovora, ne samo za deltu:
 - granica odbijenih i rupe nose samo ključeve u dosegu;
 - sadržaj nosi samo otiske koje spominje verzija u dosegu;
 - ne idu adrese drugih računala ni polja koja opisuju mrežu (npr.
-  `tailscale` u delti).
+  `tailscale` u delti);
+- iz praznog kanala ide najviše ono što provjera potpisa autora traži
+  (odjeljak 21, pitanje 2).
 
 Primatelj filtrira i svojim željama, kao i inače. Na to se pošiljatelj ne
 oslanja.
@@ -1341,10 +1347,16 @@ u nacrt prije prve izvedbe.
    mreže. Ako zatreba, potpis primatelja dolazi kao nova inačica zapisa,
    kao što članstvo ima inačicu 2.
 2. **Kako računalo s dopuštenjem provjerava potpis autora?** Za to treba
-   članstva autora (odjeljak 11), a ona su u praznom kanalu, koji obično
-   nije u dosegu. Preporuka: pošiljatelj uz doseg šalje članstva i
-   opozive autora čijih verzija u dosegu ima, i ništa drugo iz praznog
-   kanala.
+   članstva autora (odjeljak 11), a ona su u praznom kanalu, koji nikad
+   nije u dosegu. Preporuka: pošiljatelj sam, mimo dosega, šalje samo ono
+   što provjera potpisa traži: članstva i opozive autora čijih verzija u
+   dosegu ima. Ništa drugo iz praznog kanala ne ide, ni adrese ni zapisi
+   o računalima.
+
+   Posljedica: računalo izvan mreže tako dozna imena i javne ključeve
+   računala koja su pisala u dosegu, te kad su im članstva izdana i kad
+   ističu. Za računala koja u dosegu nisu pisala ne dozna ništa. Vlasnik
+   to treba znati prije nego što dijeli.
 3. **Tko koga zove?** Preporuka: za početak zove samo računalo s
    dopuštenjem, a članovi ga ne zovu sami. Mreža tada ne mora znati
    njegove adrese, a opoziv se provjerava na vratima člana.
