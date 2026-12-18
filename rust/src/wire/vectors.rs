@@ -18,7 +18,6 @@ mod tests {
     use crate::tls::{alpn_proba, alpn_sig, alpn_web};
     use crate::transport::discovery::{Beacon, probe_text};
     use crate::transport::punch::{KIND_PUNCH, KIND_REPLY, PunchKeys};
-    use crate::trust::SignedVersionEnvelope;
     use crate::wire::capabilities::{library_capabilities, negotiate, our_capabilities, parse_tag};
     use crate::wire::conversation::RefusalCode;
     use crate::wire::conversation_v1::EnvelopeV1;
@@ -565,37 +564,5 @@ mod tests {
                 "{side}"
             );
         }
-    }
-
-    /// `SignedVersionEnvelope` is an older shape of the Rust implementation only
-    /// (`<protocol>-ver-v1|[...]`); the shared vectors have no entry for it, so the expected
-    /// bytes here only pin it against accidental change. The shape both implementations
-    /// share is in `wire::version_signature` and is checked against the vectors there.
-    #[test]
-    fn version_signature_binds_all_version_fields() {
-        const KEY_A: &str = "iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w=";
-        let seed = SigningKey::from_bytes(&[0x01; 32]);
-        let v = SignedVersionEnvelope {
-            version_id: "0199c82c-0000-7000-8000-000000000001".into(),
-            entity: "shopping_lists".into(),
-            entity_id: "list-1".into(),
-            node_id: KEY_A.into(),
-            supersedes: String::new(),
-            archived: false,
-            channel: "list:list-1".into(),
-            created_at: "2025-10-09T08:53:20Z".into(),
-            created_at_unix: 1760000000,
-            schema_version: 1,
-            author_pub_key: KEY_A.into(),
-            grant_ref: "grant-1".into(),
-            payload: r#"{"name":"Subota"}"#.into(),
-            signature: "+SiCX03oxCKskTFykV1Xt2QcprHLYYRhrmvU0LdvBA8yPwVTG0I9ONbN6h2LsW9sOqyFU1rwVQzfK9GwWUyGBA==".into(),
-        };
-        assert_eq!(
-            std::str::from_utf8(&v.canonical_signing_bytes("list2cart")).unwrap(),
-            r#"list2cart-ver-v1|[1,"shopping_lists","list-1","0199c82c-0000-7000-8000-000000000001","iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w=","",false,"list:list-1","2025-10-09T08:53:20Z",1760000000,"iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w=","grant-1","{\"name\":\"Subota\"}"]"#
-        );
-        v.verify_signature("list2cart").expect("verify");
-        assert_eq!(v.clone().sign("list2cart", &seed).signature, v.signature);
     }
 }

@@ -69,7 +69,7 @@ može držati u memoriji.
 | `uparivanje_poruke` | `PairHello`, `SasWireMessage`, `PairConfirm`, `verify_sas_commit` | napisano, pročitano pa napisano je isto |
 | `uparivanje_tijek` | koraci uparivanja nakon TLS-a (`fuzz_pairing_after_tls`), u okvirima i u retcima, kao pozivatelj i kao slušalica, pa `PendingPairing::finish` | druga strana ima isti protokol, SAS je šest znamenki, odbijeno uparivanje nema sadržaja |
 | `bundle_v2` | `ProtectedBundleV2` iz JSON-a i `open` | zapečaćeni paket se otvara samo primatelju; promjena bilo kojeg polja ruši otvaranje |
-| `povjerenje` | `Membership`, `Ovlast`, `Revocation` (`go_text::from_slice`), `SignedVersionEnvelope`, njihove provjere i `verify_admitter_chain` | zapis napisan pa pročitan je isti, potpisuje iste bajtove i jednako prolazi provjeru |
+| `povjerenje` | `Membership`, `Ovlast`, `Revocation` (`go_text::from_slice`), njihove provjere i `verify_admitter_chain` | zapis napisan pa pročitan je isti, potpisuje iste bajtove i jednako prolazi provjeru |
 | `certifikat` | `identity::verify_peer_cert_der`, `parse_public_key_bytes`, `parse_public_key` | dobar certifikat daje ključ i vjerodajnice; pod drugim protokolom je tuđi |
 | `tls_rukovanje` | `tls::accept_exchange_on`, `handshake_pairing_server`, `dial_exchange_on`, `handshake_pairing_client`, i pravi ClientHello s promjenama | samo da nema panike |
 | `go_json` | `go_json::go_raw_json_vec`, `go_text::utf8`, `go_text::from_slice::<RawJson>` | pisanje je stalno; pročitani sirovi JSON zna se i napisati |
