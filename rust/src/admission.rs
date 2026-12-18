@@ -268,6 +268,13 @@ impl ProofKey {
         &self.0
     }
 
+    /// For the fuzz targets only (`fuzz/`): the key from its bytes, without scrypt, which
+    /// takes tenths of a second for each input.
+    #[cfg(feature = "fuzzing")]
+    pub fn fuzz_from_bytes(bytes: [u8; PROOF_KEY_LEN]) -> Self {
+        Self(bytes)
+    }
+
     /// base64(HMAC-SHA256(key, label ‖ `|` ‖ bytes)).
     pub fn proof(&self, label: &str, bytes: &[u8]) -> String {
         let mut mac = Hmac::<Sha256>::new_from_slice(&self.0).expect("HMAC takes any key");
@@ -869,6 +876,30 @@ impl Confirmation {
         pending_request: &[u8],
         code: &str,
     ) -> Result<Self, AdmissionError> {
+        Self::read_with(raw, labels, pending_request, |salt| {
+            ProofKey::derive(code, salt, labels)
+        })
+    }
+
+    /// For the fuzz targets only (`fuzz/`): [`Confirmation::read`] with the proof key given,
+    /// so that no input waits for scrypt.
+    #[cfg(feature = "fuzzing")]
+    pub fn fuzz_read_with_key(
+        raw: &[u8],
+        labels: &AdmissionLabels,
+        pending_request: &[u8],
+        key: &ProofKey,
+    ) -> Result<Self, AdmissionError> {
+        Self::read_with(raw, labels, pending_request, |_| Ok(key.clone()))
+    }
+
+    /// [`Confirmation::read`] with the proof key from the request's salt by `key_for`.
+    fn read_with(
+        raw: &[u8],
+        labels: &AdmissionLabels,
+        pending_request: &[u8],
+        key_for: impl FnOnce(&[u8]) -> Result<ProofKey, AdmissionError>,
+    ) -> Result<Self, AdmissionError> {
         if raw.len() > MAX_CONFIRMATION_BYTES {
             return Err(AdmissionError::ConfirmationTooLarge);
         }
@@ -887,7 +918,7 @@ impl Confirmation {
             return Err(AdmissionError::OtherRequest);
         }
         let salt = decode_std(&request.salt).unwrap_or_default();
-        let key = ProofKey::derive(code, &salt, labels)?;
+        let key = key_for(&salt)?;
         let holds = canonical(raw).is_ok_and(|bytes| {
             key.proof_matches(&labels.confirmation, &bytes, &confirmation.proof)
         });

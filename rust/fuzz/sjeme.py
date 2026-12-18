@@ -11,8 +11,11 @@ bajt ispred poruke.
 """
 
 import base64
+import hashlib
+import io
 import json
 import struct
+import zipfile
 from pathlib import Path
 
 FUZZ = Path(__file__).resolve().parent
@@ -334,5 +337,102 @@ for i, rub in enumerate(zice["potpisVerzije"]["rubovi"]):
     u["kljuc_autora"] = rub["kljuc_autora"]
     tekst = json.dumps(u, ensure_ascii=False)[:-1] + ',"payload":' + payload + "}"
     pisi("potpis_verzije", f"rub{i:02}-{rub['opis']}", b"\x00" + b(tekst))
+
+# paket: 0 = ZIP kako je došao, 1 = zapisi koje cilj zapiše (drugi bajt su zastavice),
+# 2 = promjene paketa vektora (po tri bajta), 3 = dijelovi s duljinom od dva bajta.
+cop = razgovor["cop"]
+
+
+def zip_paket(dijelovi, sazmi=True):
+    buf = io.BytesIO()
+    nacin = zipfile.ZIP_DEFLATED if sazmi else zipfile.ZIP_STORED
+    with zipfile.ZipFile(buf, "w", nacin) as z:
+        for ime, podaci in dijelovi:
+            z.writestr(ime, podaci)
+    return buf.getvalue()
+
+
+def dio(podaci):
+    return struct.pack(">H", len(podaci)) + podaci
+
+
+hello = hashlib.sha256(b"hello").hexdigest()
+for ime, manifest in (("vektori", cop["manifest"]), ("vektori-rupe", cop["manifestRupe"])):
+    dijelovi = [
+        ("sadrzaj/" + hello, b"hello"),
+        ("zapisi.jsonl", cop["zapisi"]),
+        ("sadrzaji.json", cop["sadrzaji"]),
+        ("manifest.json", manifest),
+    ]
+    pisi("paket", ime, b"\x00" + zip_paket(dijelovi))
+    pisi("paket", ime + "-bez-sazimanja", b"\x00" + zip_paket(dijelovi, False))
+pisi("paket", "zapisi", b"\x01\x00" + b(cop["zapisi"]))
+pisi("paket", "zapisi-sadrzaj-rupe", b"\x01\x07" + b(cop["zapisi"]) + b("prilog\nkljuc \"rupe\"\u2028\n"))
+pisi("paket", "vektori-bez-promjena", b"\x02\x00")
+pisi("paket", "vektori-promjena", b"\x02\x01" + bytes([0, 40, 1, 1, 0, 0x20]))
+for zastavice in (0, 2, 3, 6):
+    dijelovi = dio(b(cop["zapisi"])) + dio(b(cop["sadrzaji"])) + b"hello"
+    pisi("paket", f"dijelovi{zastavice}", b"\x03" + bytes([zastavice]) + dijelovi)
+
+# go_navodnici: ključevi rupa i znakovi koje Go piše drukčije.
+rupe = json.loads(cop["manifestRupe"])["rupe"]
+for i, (kljuc, raspon) in enumerate(rupe.items()):
+    pisi("go_navodnici", f"rupa{i}", kljuc)
+    pisi("go_navodnici", f"rupa{i}-do", raspon["do"])
+for ime, tekst in {
+    "kose-crte": 'a"b\\c',
+    "kontrolni": "\x07\x08\x0c\n\r\t\x0b\x00\x1f\x7f",
+    "latin1": "\u00a0\u00ad\u010d\u0107\u017e",
+    "razdjelnici": "kanal\u2028x\u2029",
+    "izvan-bmp": "\U0001F600\U000E0001\U0010FFFF",
+    "nedodijeljen": "\u0378\ufeff\u3000",
+}.items():
+    pisi("go_navodnici", ime, tekst)
+pisi("go_navodnici", "nevaljan-utf8", b"a\xff\xe2\x80b")
+
+# signal_puls: 0 = okvir, 1 = poruka, 2 = tijelo pulsa.
+sig = zice["signal"]
+pisi("signal_puls", "okvir", b"\x00" + bytes.fromhex(sig["okvir"]))
+pisi("signal_puls", "okvir-pulsa", b"\x00" + bytes.fromhex(sig["okvirPulsa"]))
+pisi("signal_puls", "poruka", b"\x01" + b(sig["poruka"]))
+okvir_pulsa = bytes.fromhex(sig["okvirPulsa"])[4:]
+pisi("signal_puls", "puls", b"\x01" + okvir_pulsa)
+for ime, tekst in {
+    "puls-bez-tijela": '{"vrsta":"puls"}',
+    "puls-null": '{"vrsta":"puls","tijelo":null}',
+    "puls-velika-slova": '{"VRSTA":"puls","Tijelo":{"ODGOVORI":true}}',
+    "nepoznata-vrsta": '{"vrsta":"nova","tijelo":[1,"<a>"]}',
+}.items():
+    pisi("signal_puls", ime, b"\x01" + b(tekst))
+for ime, tekst in {
+    "odgovori": '{"odgovori":true}',
+    "odgovori-dvaput": '{"ODGOVORI":true,"odgovori":false}',
+    "null": "null",
+    "prazno": "{}",
+    "razmak": ' { "odgovori" : true } ',
+}.items():
+    pisi("signal_puls", "tijelo-" + ime, b"\x02" + b(tekst))
+
+# oznake: dijelovi odvojeni nultim bajtom, retci s \n.
+nase = "\n".join(zice["mogucnosti"])
+njihove = "\n".join(zice["mogucnosti"] + ["razmjena/2", "web/1", "nepoznata/3", "Razmjena/1", "razmjena/01"])
+pisi(
+    "oznake",
+    "popisi",
+    b"\x00" + b("\x00".join([nase, njihove, "posrednik\nrelej", "relej\nnepoznata", "biljeske=1\nslike_v2=3\nLOS=1\nnula=0", "5"])),
+)
+frontier = json.loads(razgovor["frontier"])["payload"]
+pisi("oznake", "frontier", b"\x01\x00" + b(json.dumps(frontier)))
+pisi("oznake", "frontier-bez-znanja", b"\x01\x00" + b(json.dumps(json.loads(razgovor["frontierBezZnanja"])["payload"])))
+pisi("oznake", "vektori", b"\x02" + b(njihove))
+
+# primanje: 0 = zahtjev, 1 = potvrda, 2 = zahtjev koji cilj zapečati, 3 = kod.
+prim = razgovor["primanje"]
+pisi("primanje", "zahtjev", b"\x00" + b(prim["zahtjev"]))
+pisi("primanje", "potvrda", b"\x01" + b(prim["potvrda"]))
+pisi("primanje", "zahtjev-za-pecat", b"\x02" + b(prim["zahtjevBajtovi"]))
+kod = prim["kod"]
+for ime, tekst in {"kod": kod, "kod-malim": " " + kod.lower().replace("-", " ") + " ", "kod-dugo-s": "\u017f\u017fSS-ss\u017f\u017f"}.items():
+    pisi("primanje", ime, b"\x03" + b(tekst))
 
 print(f"sjeme: {broj} datoteka u {KORPUS}")
