@@ -34,7 +34,7 @@ Kako prijaviti ranjivost i što biblioteka štiti: [SECURITY.md](SECURITY.md).
 | [docs](docs/PROTOKOL.md) | Nacrt opisa protokola: što putuje među računalima, kojim redom i u kojem obliku. |
 | [vektori](vektori/README.md) | Ispitni vektori. Izvedba koja iz istog ulaza dobije iste bajtove govori istu žicu. |
 | [rust](rust/README.md) | Izvedba u Rustu. |
-| `go` | Izvedba u Gou. Još je nema. |
+| [go](go/README.md) | Izvedba u Gou, izvučena iz goCOP-a. Alfa je, a imena javnog sučelja još nisu konačna. |
 
 Izvedbe su odvojene: svaka je u svojoj mapi i gradi se zasebno. Opis
 protokola i vektori su zajednički.

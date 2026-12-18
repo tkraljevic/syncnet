@@ -1,0 +1,42 @@
+# syncnet za Go
+
+English: [README.en.md](README.en.md)
+
+Izvedba syncneta u Gou. Modul je `github.com/tkraljevic/syncnet/go`.
+
+> **Alfa.** Imena javnog sučelja još nisu konačna i mijenjat će se.
+> Izdanja nema.
+
+## Odakle
+
+Kod je izvučen iz programa [goCOP](https://github.com/tkraljevic/goCOP) na
+commitu `2808ad84`, bez preimenovanja. Imena funkcija i tipova ostala su
+kakva su bila u goCOP-u (npr. `PostaviProtokol`, `Ograda`), da se u istom
+koraku ne mijenjaju i ponašanje i imena. Promijenjeni su samo putanje
+uvoza, imena paketa i ono što je trebalo da modul stoji sam.
+
+| Paket | Što je u njemu | U goCOP-u |
+|---|---|---|
+| `.` (`syncnet`) | prijenos: ključevi, uparivanje, TLS, QUIC, signal, tunel | `internal/razmjena` |
+| `ledger` | knjiga verzija | `internal/ledger` |
+| `sync` | servis: razgovor, pretplate, rupe, članstvo | `internal/peers` |
+| `blobs` | sadržaj po otisku | `internal/sadrzaj` |
+| `nettest` | veze u memoriji za testove | `internal/mrezatest` |
+| `nettest/natsim` | oponašanje NAT-a za testove | `internal/natsim` |
+| `internal/adresabaze`, `internal/tailscale` | pomoćni paketi | isto ime |
+
+Paket `sync` za sada još treba tablice iz goCOP-ove sheme baze. Većina
+njegovih testova zato je ostala u goCOP-u; popis i ono što time ostaje bez
+pokrića su u [IZOSTAVLJENI-TESTOVI.md](IZOSTAVLJENI-TESTOVI.md).
+
+## Testovi
+
+```sh
+cd go
+go build ./...
+go vet ./...
+go test -race ./...
+```
+
+Test vektora žice čita `../vektori/vektori-zice.json` iz korijena
+repozitorija.

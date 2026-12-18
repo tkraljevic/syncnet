@@ -1,0 +1,45 @@
+# syncnet for Go
+
+Hrvatski: [README.md](README.md)
+
+The Go implementation of syncnet. The module is
+`github.com/tkraljevic/syncnet/go`.
+
+> **Alpha.** The names in the public interface are not final and will
+> change. There are no releases.
+
+## Origin
+
+The code was extracted from the program
+[goCOP](https://github.com/tkraljevic/goCOP) at commit `2808ad84`, without
+renaming. Function and type names are the same as in goCOP (for example
+`PostaviProtokol`, `Ograda`), so that behaviour and names do not change in
+the same step. Only import paths, package names and what the module needed
+to stand on its own were changed. Names and comments are in Croatian.
+
+| Package | What it holds | In goCOP |
+|---|---|---|
+| `.` (`syncnet`) | transport: keys, pairing, TLS, QUIC, signal, tunnel | `internal/razmjena` |
+| `ledger` | ledger of versions | `internal/ledger` |
+| `sync` | service: conversation, subscriptions, gaps, membership | `internal/peers` |
+| `blobs` | content by hash | `internal/sadrzaj` |
+| `nettest` | in-memory connections for tests | `internal/mrezatest` |
+| `nettest/natsim` | NAT simulation for tests | `internal/natsim` |
+| `internal/adresabaze`, `internal/tailscale` | helper packages | same name |
+
+For now the `sync` package still needs tables from goCOP's database schema.
+Most of its tests therefore stayed in goCOP. The list, and what is left
+without coverage, is in [IZOSTAVLJENI-TESTOVI.md](IZOSTAVLJENI-TESTOVI.md)
+(in Croatian).
+
+## Tests
+
+```sh
+cd go
+go build ./...
+go vet ./...
+go test -race ./...
+```
+
+The wire vector test reads `../vektori/vektori-zice.json` from the
+repository root.
