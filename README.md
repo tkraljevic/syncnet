@@ -25,6 +25,8 @@ išta odavde uzmete:
 - kad biblioteka bude gotova, bit će namijenjena malim skupinama računala
   čiji si vlasnici vjeruju.
 
+Kako prijaviti ranjivost i što biblioteka štiti: [SECURITY.md](SECURITY.md).
+
 ## Što je ovdje
 
 | Mapa | Što je u njoj |

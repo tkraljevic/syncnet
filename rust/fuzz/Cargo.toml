@@ -1,0 +1,165 @@
+[package]
+name = "syncnet-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+license = "MIT"
+
+[package.metadata]
+cargo-fuzz = true
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+libfuzzer-sys = "0.4"
+syncnet = { path = "..", features = ["fuzzing"] }
+base64 = "0.22"
+ed25519-dalek = "2"
+hex = "0.4"
+serde = "1"
+serde_json = "1"
+tokio = { version = "1", features = ["rt", "time", "io-util"] }
+
+# Its own workspace, so the library's `cargo test` does not build it.
+[workspace]
+
+[[bin]]
+name = "okvir"
+path = "fuzz_targets/okvir.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "razgovor_v1_redak"
+path = "fuzz_targets/razgovor_v1_redak.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "razgovor_v1_poruke"
+path = "fuzz_targets/razgovor_v1_poruke.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "razgovor_v2"
+path = "fuzz_targets/razgovor_v2.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "signal"
+path = "fuzz_targets/signal.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "udarac"
+path = "fuzz_targets/udarac.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "stun"
+path = "fuzz_targets/stun.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "udp_razvrstavanje"
+path = "fuzz_targets/udp_razvrstavanje.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pronalazenje"
+path = "fuzz_targets/pronalazenje.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "uparivanje_poruke"
+path = "fuzz_targets/uparivanje_poruke.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "uparivanje_tijek"
+path = "fuzz_targets/uparivanje_tijek.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "bundle_v2"
+path = "fuzz_targets/bundle_v2.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "povjerenje"
+path = "fuzz_targets/povjerenje.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "certifikat"
+path = "fuzz_targets/certifikat.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "tls_rukovanje"
+path = "fuzz_targets/tls_rukovanje.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "go_json"
+path = "fuzz_targets/go_json.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "go_objekt"
+path = "fuzz_targets/go_objekt.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "go_base64"
+path = "fuzz_targets/go_base64.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "go_vrijeme"
+path = "fuzz_targets/go_vrijeme.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "potpis_verzije"
+path = "fuzz_targets/potpis_verzije.rs"
+test = false
+doc = false
+bench = false
