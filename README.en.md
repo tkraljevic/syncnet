@@ -29,7 +29,7 @@ anything from here:
 | [docs](docs/PROTOCOL.md) | Draft protocol description: what travels between computers, in what order and in what form. |
 | [vektori](vektori/README.en.md) | Test vectors. An implementation that gets the same bytes from the same input speaks the same wire. |
 | [rust](rust/README.md) | Implementation in Rust. |
-| `go` | Implementation in Go. It does not exist yet. |
+| [go](go/README.en.md) | Implementation in Go, extracted from goCOP. It is alpha, and the names in its public interface are not final. |
 
 The implementations are separate: each one is in its own folder and builds
 on its own. The protocol description and the vectors are common to all of

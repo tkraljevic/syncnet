@@ -1,0 +1,234 @@
+package ledger
+
+import (
+	"context"
+	"encoding/json"
+	"testing"
+	"time"
+)
+
+// Sažimanje ostavlja zadnju verziju svakog zapisa i spomenike obrisanih;
+// starije verzije istog zapisa nestaju, granica razmjene ostaje ista.
+func TestSazimanjeOstavljaZadnjuVerzijuISpomenike(t *testing.T) {
+	db := openTestDB(t)
+	rec := New(db, "ured")
+	ctx := context.Background()
+
+	for _, prag := range []int{11, 12, 13} {
+		if _, err := rec.Record(ctx, db, "stations", "st-1", probni{"Postaja A", prag}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := rec.Record(ctx, db, "stations", "st-2", probni{"Dalj", 500}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rec.Archive(ctx, db, "stations", "st-2", probni{"Dalj", 500}); err != nil {
+		t.Fatal(err)
+	}
+	// sve je "staro": pomakni nastanak u prošlost
+	if _, err := db.Exec(`UPDATE record_versions SET created_at = ?`, time.Now().AddDate(0, 0, -200)); err != nil {
+		t.Fatal(err)
+	}
+
+	before, _ := rec.Frontier(ctx)
+	if n, err := rec.Compactable(ctx, time.Now().AddDate(0, 0, -90)); err != nil || n != 3 {
+		t.Fatalf("za brisanje bi trebale biti 3 verzije, javljeno %d (%v)", n, err)
+	}
+	n, err := rec.Compact(ctx, time.Now().AddDate(0, 0, -90))
+	if err != nil || n != 3 {
+		t.Fatalf("sažimanje: obrisano %d, %v", n, err)
+	}
+
+	latest, _ := rec.Latest(ctx, "stations", "st-1")
+	if latest == nil || latest.Payload == nil {
+		t.Fatal("zadnja verzija st-1 mora ostati")
+	}
+	var p probni
+	if err := json.Unmarshal(latest.Payload, &p); err != nil || p.Prag != 13 {
+		t.Errorf("zadnja verzija st-1 = %+v", p)
+	}
+	tomb, _ := rec.Latest(ctx, "stations", "st-2")
+	if tomb == nil || !tomb.Archived {
+		t.Error("spomenik obrisanog zapisa mora ostati")
+	}
+	hist, _ := rec.History(ctx, "stations", "st-1")
+	if len(hist) != 1 {
+		t.Errorf("povijest st-1 nakon sažimanja: %d verzija, očekivana 1", len(hist))
+	}
+	after, _ := rec.Frontier(ctx)
+	if before["ured"] != after["ured"] {
+		t.Errorf("granica se sažimanjem ne smije pomaknuti: %s → %s", before["ured"], after["ured"])
+	}
+	st, _ := rec.Stats(ctx)
+	if st.Versions != 2 || st.Records != 2 || st.Tombstones != 1 {
+		t.Errorf("brojke nakon sažimanja: %+v", st)
+	}
+}
+
+// Prorjeđivanje briše stara izdanja cijela, a zadnju verziju autora ostavlja
+// da se granica razmjene ne pomakne.
+func TestProrjedjivanjeCuvaGranicu(t *testing.T) {
+	db := openTestDB(t)
+	rec := New(db, "ured")
+	ctx := context.Background()
+	for _, sat := range []string{"1", "2", "3"} {
+		if _, err := rec.Record(ctx, db, "prognoza_izdanje", sat, probni{"izdanje", 1}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := rec.Record(ctx, db, "stations", "st-1", probni{"Postaja B", 21}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE record_versions SET created_at = ?`, time.Now().AddDate(0, 0, -30)); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := rec.Frontier(ctx)
+	n, err := rec.Prorijedi(ctx, "prognoza_izdanje", time.Now().AddDate(0, 0, -14))
+	if err != nil || n != 3 {
+		t.Fatalf("prorjeđivanje: obrisano %d, %v", n, err)
+	}
+	if st, _ := rec.Latest(ctx, "stations", "st-1"); st == nil {
+		t.Error("ostali entiteti moraju ostati")
+	}
+	if after, _ := rec.Frontier(ctx); before["ured"] != after["ured"] {
+		t.Errorf("granica se pomaknula: %s → %s", before["ured"], after["ured"])
+	}
+	// kad je izdanje zadnje što je autor zapisao, ono ostaje
+	if _, err := rec.Record(ctx, db, "prognoza_izdanje", "4", probni{"izdanje", 1}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE record_versions SET created_at = ?`, time.Now().AddDate(0, 0, -30)); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := rec.Prorijedi(ctx, "prognoza_izdanje", time.Now().AddDate(0, 0, -14)); n != 0 {
+		t.Errorf("zadnja verzija autora obrisana (%d)", n)
+	}
+}
+
+// Zamijenjene verzije kazala nestaju odmah, zadnja svakog zapisa ostaje, a
+// granica razmjene se ne pomiče.
+func TestProrijediZamijenjene(t *testing.T) {
+	db := openTestDB(t)
+	rec := New(db, "ured")
+	ctx := context.Background()
+	for i := 0; i < 5; i++ {
+		if _, err := rec.Record(ctx, db, "arhiva_paket", "botovo", probni{"botovo", i}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := rec.Record(ctx, db, "arhiva_paket", "paket-a", probni{"paket-a", 1}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rec.Record(ctx, db, "stations", "st-1", probni{"Postaja B", 21}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rec.Record(ctx, db, "stations", "st-1", probni{"Postaja B", 22}); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := rec.Frontier(ctx)
+	n, err := rec.ProrijediZamijenjene(ctx, "arhiva_paket")
+	if err != nil || n != 4 {
+		t.Fatalf("obrisano %d (%v), očekivano 4", n, err)
+	}
+	if h, _ := rec.History(ctx, "arhiva_paket", "botovo"); len(h) != 1 {
+		t.Errorf("botovo: %d verzija", len(h))
+	}
+	if h, _ := rec.History(ctx, "stations", "st-1"); len(h) != 2 {
+		t.Errorf("drugi entitet dirnut: %d verzija", len(h))
+	}
+	if after, _ := rec.Frontier(ctx); before["ured"] != after["ured"] {
+		t.Error("granica se pomaknula")
+	}
+}
+
+// Sažimanje s popisom zapisa koje čuva: njihove starije verzije ostaju, a
+// ostali zapisi se sažimaju kao i inače
+func TestSazimanjeCuvaNavedeneZapise(t *testing.T) {
+	db := openTestDB(t)
+	rec := New(db, "ured")
+	ctx := context.Background()
+	for _, id := range []string{"st-1", "st-2", "st-3"} {
+		for _, prag := range []int{11, 12} {
+			if _, err := rec.Record(ctx, db, "stations", id, probni{"Postaja A", prag}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if _, err := db.Exec(`UPDATE record_versions SET created_at = ?`, time.Now().AddDate(0, 0, -200)); err != nil {
+		t.Fatal(err)
+	}
+	n, err := rec.CompactOsim(ctx, time.Now().AddDate(0, 0, -90), []string{"st-1", "st-3"})
+	if err != nil || n != 1 {
+		t.Fatalf("sažimanje: obrisano %d, %v", n, err)
+	}
+	for id, ocekivano := range map[string]int{"st-1": 2, "st-2": 1, "st-3": 2} {
+		if hist, _ := rec.History(ctx, "stations", id); len(hist) != ocekivano {
+			t.Errorf("povijest %s: %d verzija, očekivano %d", id, len(hist), ocekivano)
+		}
+	}
+	db.Close()
+	if _, err := rec.CompactOsim(ctx, time.Now(), nil); err == nil {
+		t.Error("sažimanje zatvorene baze nije javilo grešku")
+	}
+}
+
+// Pravilo ZadrziPo: entitet zadržava i zadnju verziju svake vrijednosti
+// ključa u sadržaju (npr. svake ovjere akta), a ne samo zadnju verziju
+// zapisa; starije verzije iste vrijednosti i dalje nestaju, a ostali
+// entiteti sažimaju se kao prije.
+func TestSazimanjeZadrzavaZadnjuVerzijuPoKljucu(t *testing.T) {
+	db := openTestDB(t)
+	rec := New(db, "ured")
+	ctx := context.Background()
+	var akt []string
+	for _, sadrzaj := range []map[string]any{
+		{"status": "NACRT"},
+		{"status": "OVJEREN", "ovjera_kod": "K1"},
+		{"status": "OVJEREN", "ovjera_kod": "K1", "storno": true},
+		{"status": "OVJEREN", "ovjera_kod": "K2"},
+		{"status": "NACRT"},
+	} {
+		id, err := rec.Record(ctx, db, "akti", "a-1", sadrzaj)
+		if err != nil {
+			t.Fatal(err)
+		}
+		akt = append(akt, id)
+	}
+	for _, x := range []struct {
+		id   string
+		prag int
+	}{{"st-1", 11}, {"st-1", 12}, {"st-2", 51}} {
+		if _, err := rec.Record(ctx, db, "stations", x.id, probni{"Postaja A", x.prag}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.Exec(`UPDATE record_versions SET created_at = ?`, time.Now().AddDate(0, 0, -200)); err != nil {
+		t.Fatal(err)
+	}
+	rok := time.Now().AddDate(0, 0, -90)
+	pravila := []ZadrziPo{{Entity: "akti", Kljuc: "$.ovjera_kod"}}
+
+	if n, err := rec.Compactable(ctx, rok); err != nil || n != 5 {
+		t.Fatalf("bez pravila za brisanje su 4 verzije akta i 1 vodomjera, javljeno %d (%v)", n, err)
+	}
+	if n, err := rec.Compactable(ctx, rok, pravila...); err != nil || n != 3 {
+		t.Fatalf("uz pravilo za brisanje su prvi nacrt, prva verzija ovjere K1 i stari vodomjer, javljeno %d (%v)", n, err)
+	}
+	if n, err := rec.Compact(ctx, rok, pravila...); err != nil || n != 3 {
+		t.Fatalf("sažimanje uz pravilo: obrisano %d, %v", n, err)
+	}
+	hist, err := rec.History(ctx, "akti", "a-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ostale []string
+	for _, v := range hist {
+		ostale = append(ostale, v.VersionID)
+	}
+	if len(ostale) != 3 || ostale[0] != akt[4] || ostale[1] != akt[3] || ostale[2] != akt[2] {
+		t.Errorf("akt zadržava zadnji nacrt i zadnju verziju ovjera K2 i K1: %v (verzije %v)", ostale, akt)
+	}
+	if h, _ := rec.History(ctx, "stations", "st-1"); len(h) != 1 {
+		t.Errorf("ostali entiteti sažimaju se kao prije: %d verzija", len(h))
+	}
+}
