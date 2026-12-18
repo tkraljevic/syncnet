@@ -134,8 +134,8 @@ Od 26. 11. 2026. tu su i:
 
 Rust provjerava sve vektore koje može izraditi. Ostalo je popisano
 poimence, s razlogom, u `rust/src/wire/vectors.rs`. Danas su to: vanjska
-poruka signala i puls, dogovor oznaka mogućnosti, paket za prijenos
-datotekom i primanje na daljinu.
+poruka signala i puls, paket za prijenos datotekom i primanje na
+daljinu.
 
 Svi redovi tablice rubova potpisa verzije u Rustu daju ishod iz Goa.
 
