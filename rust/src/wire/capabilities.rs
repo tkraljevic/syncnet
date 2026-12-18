@@ -55,8 +55,30 @@ pub const MAX_KIND_NAME_LEN: usize = 64;
 /// Most record kinds kept from a peer.
 pub const MAX_PEER_KINDS: usize = 1024;
 
-/// The tags the library itself announces, sorted and without repeats. Tags the
-/// application adds are not here; see [`our_capabilities`]. Each call gives a new list.
+/// Name reserved for content sync; the library may use it later, so an application tag
+/// may not take it.
+pub const NAME_CONTENT: &str = "sadrzaj";
+
+/// Names of the tags the library gives or keeps: the names in [`library_capabilities`],
+/// `web` and `sadrzaj`. An application tag with one of these names is refused by
+/// [`our_capabilities`]. Go: `imenaBiblioteke` in `peers/korak_razgovora.go`.
+pub const LIBRARY_TAG_NAMES: [&str; 6] = [
+    NAME_EXCHANGE,
+    NAME_REFUSED_FRONTIER,
+    NAME_GAPS,
+    NAME_VERSION_SIGNATURE,
+    NAME_WEB,
+    NAME_CONTENT,
+];
+
+/// The tags the library itself announces, sorted and without repeats, as Go announces
+/// them. Tags the application adds are not here; see [`our_capabilities`]. Each call
+/// gives a new list.
+///
+/// This crate does not yet carry out the steps behind `granica-odbijenih/1`, `rupe/1`
+/// and `potpis-verzije/1`; it only reads and writes their messages and fields. A device
+/// that announces this list promises those steps, so the application must carry them out
+/// itself before it puts the list in its frontier.
 pub fn library_capabilities() -> Vec<String> {
     [
         TAG_REFUSED_FRONTIER,
@@ -69,9 +91,12 @@ pub fn library_capabilities() -> Vec<String> {
 }
 
 /// The tags this device announces: the library's tags and the ones the application adds,
-/// sorted and without repeats. An application tag that is not of the form `name/N` is
-/// refused, so a bad tag is caught before any conversation.
-pub fn our_capabilities<I>(app_tags: I) -> Result<Vec<String>, InvalidCapabilityTag>
+/// sorted and without repeats. An application tag that is not of the form `name/N`, or
+/// whose name is in [`LIBRARY_TAG_NAMES`], is refused, so a bad tag is caught before any
+/// conversation. Go: the tag checks of `Service.provjeriPrijavu`.
+///
+/// What [`library_capabilities`] says about the steps the list promises holds here too.
+pub fn our_capabilities<I>(app_tags: I) -> Result<Vec<String>, ApplicationTagError>
 where
     I: IntoIterator,
     I::Item: AsRef<str>,
@@ -79,10 +104,51 @@ where
     let mut out: BTreeSet<String> = library_capabilities().into_iter().collect();
     for tag in app_tags {
         let tag = tag.as_ref();
-        parse_tag(tag)?;
+        let (name, _) = parse_tag(tag)?;
+        if LIBRARY_TAG_NAMES.contains(&name) {
+            return Err(ApplicationTagError::LibraryName {
+                tag: tag.to_owned(),
+            });
+        }
         out.insert(tag.to_owned());
     }
     Ok(out.into_iter().collect())
+}
+
+/// Why [`our_capabilities`] refused an application tag.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ApplicationTagError {
+    /// The tag is not of the form `name/N`.
+    Invalid(InvalidCapabilityTag),
+    /// The tag's name belongs to the library ([`LIBRARY_TAG_NAMES`]). Go:
+    /// `ErrOznakaBiblioteke`.
+    LibraryName { tag: String },
+}
+
+impl From<InvalidCapabilityTag> for ApplicationTagError {
+    fn from(err: InvalidCapabilityTag) -> Self {
+        Self::Invalid(err)
+    }
+}
+
+impl fmt::Display for ApplicationTagError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Invalid(err) => err.fmt(f),
+            Self::LibraryName { tag } => {
+                write!(f, "application tag has the name of a library tag: {tag:?}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for ApplicationTagError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Invalid(err) => Some(err),
+            Self::LibraryName { .. } => None,
+        }
+    }
 }
 
 /// A capability tag that is not of the form `name/N`.
@@ -380,7 +446,7 @@ mod tests {
     fn application_tags_join_the_library_list() {
         assert_eq!(our_capabilities(NONE), Ok(library_capabilities()));
         assert_eq!(
-            our_capabilities(["probni-korak/1", "a-korak/2", "probni-korak/1", "rupe/1"]),
+            our_capabilities(["probni-korak/1", "a-korak/2", "probni-korak/1"]),
             Ok(strings(&[
                 "a-korak/2",
                 "granica-odbijenih/1",
@@ -390,16 +456,69 @@ mod tests {
                 "rupe/1"
             ]))
         );
+        // the name of the protocol in a tag is not an error, as in Go
+        assert!(our_capabilities(["gocop-veza/1", "proba-n04-korak/1"]).is_ok());
         assert_eq!(
             our_capabilities(vec!["probni-korak/1".to_string(), "Losa/1".to_string()]),
-            Err(InvalidCapabilityTag {
+            Err(ApplicationTagError::Invalid(InvalidCapabilityTag {
                 tag: "Losa/1".into()
-            })
+            }))
         );
+        for bad in ["probni-korak", "probni-korak/0", "Probni/1", ""] {
+            assert!(
+                matches!(
+                    our_capabilities([bad]),
+                    Err(ApplicationTagError::Invalid(_))
+                ),
+                "{bad:?}"
+            );
+        }
         assert_eq!(
             InvalidCapabilityTag { tag: "x".into() }.to_string(),
             "capability tag is not of the form name/N: \"x\""
         );
+        assert_eq!(
+            ApplicationTagError::from(InvalidCapabilityTag { tag: "x".into() }).to_string(),
+            "capability tag is not of the form name/N: \"x\""
+        );
+    }
+
+    #[test]
+    fn application_tags_may_not_take_library_names() {
+        // the cases of Go's TestPrijaviKorakOdbija
+        for tag in [
+            "razmjena/2",
+            TAG_REFUSED_FRONTIER,
+            "rupe/2",
+            TAG_VERSION_SIGNATURE,
+            TAG_WEB,
+            "sadrzaj/1",
+            // also a version the library already announces
+            TAG_EXCHANGE,
+            TAG_GAPS,
+        ] {
+            assert_eq!(
+                our_capabilities(["probni-korak/1", tag]),
+                Err(ApplicationTagError::LibraryName { tag: tag.into() }),
+                "{tag}"
+            );
+        }
+        assert_eq!(
+            ApplicationTagError::LibraryName {
+                tag: "rupe/2".into()
+            }
+            .to_string(),
+            "application tag has the name of a library tag: \"rupe/2\""
+        );
+        // the list keeps up with the library's own tags
+        for tag in library_capabilities() {
+            let (name, _) = parse_tag(&tag).unwrap();
+            assert!(LIBRARY_TAG_NAMES.contains(&name), "{tag}");
+        }
+        assert!(LIBRARY_TAG_NAMES.contains(&NAME_WEB));
+        assert!(LIBRARY_TAG_NAMES.contains(&NAME_CONTENT));
+        // a name close to a library name is not one
+        assert!(our_capabilities(["razmjena-karte/1", "web2/1", "rupe-x/1"]).is_ok());
     }
 
     #[test]
