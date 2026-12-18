@@ -77,3 +77,29 @@ nađeno. Kratka provjera da cilj radi ne upisuje se.
 
 | Cilj | Datum | Sekundi | Izvršenja | Nalazi |
 |---|---|---|---|---|
+| `bundle_v2` | 18. 12. 2026. | 181 | 590761 | nema |
+| `certifikat` | 18. 12. 2026. | 181 | 1860587 | nema |
+| `go_base64` | 18. 12. 2026. | 181 | 1718993 | nema |
+| `go_json` | 18. 12. 2026. | 181 | 1842901 | nema |
+| `go_objekt` | 18. 12. 2026. | 181 | 1472165 | nema |
+| `go_vrijeme` | 18. 12. 2026. | 181 | 1896827 | nema |
+| `okvir` | 18. 12. 2026. | 181 | 1755987 | nema |
+| `potpis_verzije` | 18. 12. 2026. | 181 | 1183393 | nema |
+| `povjerenje` | 18. 12. 2026. | 181 | 954144 | nema |
+| `pronalazenje` | 18. 12. 2026. | 181 | 1086180 | nema |
+| `razgovor_v1_poruke` | 18. 12. 2026. | 181 | 1009112 | nema |
+| `razgovor_v1_redak` | 18. 12. 2026. | 181 | 322914 | nema |
+| `razgovor_v2` | 18. 12. 2026. | 181 | 1618123 | nema |
+| `signal` | 18. 12. 2026. | 181 | 539287 | nema |
+| `stun` | 18. 12. 2026. | 181 | 1853948 | nema |
+| `tls_rukovanje` | 18. 12. 2026. | 181 | 318655 | nema |
+| `udarac` | 18. 12. 2026. | 121 | 845485 | nema |
+| `udp_razvrstavanje` | 18. 12. 2026. | 121 | 1266930 | nema |
+| `uparivanje_poruke` | 18. 12. 2026. | 121 | 643297 | nema |
+| `uparivanje_tijek` | 18. 12. 2026. | 121 | 407570 | nema |
+
+Pokretanje 18. 12. 2026.: svih 20 ciljeva išlo je jedan za drugim, bez
+`-jobs` i `-workers`, s `-max_total_time=180` i `-timeout=10`, a ostalo kako
+libFuzzer postavlja sam. Zadnja četiri cilja išla su 120 s jer je računalo bilo
+zauzeto drugim poslom. Nije nađen nijedan pad, timeout ni oom, pa drugog kruga
+nakon popravaka nije bilo.
