@@ -21,7 +21,7 @@ func potpisaniManifest(t *testing.T) (CopManifest, ed25519.PrivateKey) {
 	m := CopManifest{
 		Inacica: 1, Obuhvat: CopObuhvat{Vrsta: "prijave", AreaID: 16, Od: 2026, Do: 2026},
 		Kanali: []string{"prijave/16/2026", "prijave/16/2025"}, Izdanje: 3, Prethodno: "a1b2",
-		Izdao: "cop-osijek", Nastalo: time.Date(2026, 10, 12, 8, 0, 0, 0, time.UTC),
+		Izdao: "cvor-a", Nastalo: time.Date(2026, 10, 12, 8, 0, 0, 0, time.UTC),
 		Otisak: "c3d4", Zapisa: 12, Sadrzaja: 2, Ukljuceno: 1,
 	}
 	m.Potpis = &CopPotpis{
@@ -67,7 +67,7 @@ func TestPotpisCopaOdbija(t *testing.T) {
 			m.Potpis.Kljuc = base64.StdEncoding.EncodeToString(tudji.Public().(ed25519.PublicKey))
 		},
 		"izmijenjeno izdanje":    func(m *CopManifest) { m.Izdanje++ },
-		"izmijenjen izdavač":     func(m *CopManifest) { m.Izdao = "ured-vukovar" },
+		"izmijenjen izdavač":     func(m *CopManifest) { m.Izdao = "ured-b" },
 		"izmijenjen obuhvat":     func(m *CopManifest) { m.Obuhvat.AreaID = 3 },
 		"dodan kanal":            func(m *CopManifest) { m.Kanali = append(m.Kanali, "prijave/3/2026") },
 		"izmijenjen otisak":      func(m *CopManifest) { m.Otisak = "e5f6" },

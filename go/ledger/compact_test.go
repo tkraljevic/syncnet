@@ -14,8 +14,8 @@ func TestSazimanjeOstavljaZadnjuVerzijuISpomenike(t *testing.T) {
 	rec := New(db, "ured")
 	ctx := context.Background()
 
-	for _, prag := range []int{600, 610, 620} {
-		if _, err := rec.Record(ctx, db, "stations", "st-1", probni{"Županja", prag}); err != nil {
+	for _, prag := range []int{11, 12, 13} {
+		if _, err := rec.Record(ctx, db, "stations", "st-1", probni{"Postaja A", prag}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -44,7 +44,7 @@ func TestSazimanjeOstavljaZadnjuVerzijuISpomenike(t *testing.T) {
 		t.Fatal("zadnja verzija st-1 mora ostati")
 	}
 	var p probni
-	if err := json.Unmarshal(latest.Payload, &p); err != nil || p.Prag != 620 {
+	if err := json.Unmarshal(latest.Payload, &p); err != nil || p.Prag != 13 {
 		t.Errorf("zadnja verzija st-1 = %+v", p)
 	}
 	tomb, _ := rec.Latest(ctx, "stations", "st-2")
@@ -76,7 +76,7 @@ func TestProrjedjivanjeCuvaGranicu(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := rec.Record(ctx, db, "stations", "st-1", probni{"Batina", 600}); err != nil {
+	if _, err := rec.Record(ctx, db, "stations", "st-1", probni{"Postaja B", 21}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(`UPDATE record_versions SET created_at = ?`, time.Now().AddDate(0, 0, -30)); err != nil {
@@ -116,13 +116,13 @@ func TestProrijediZamijenjene(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := rec.Record(ctx, db, "arhiva_paket", "osijek", probni{"osijek", 1}); err != nil {
+	if _, err := rec.Record(ctx, db, "arhiva_paket", "paket-a", probni{"paket-a", 1}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := rec.Record(ctx, db, "stations", "st-1", probni{"Batina", 600}); err != nil {
+	if _, err := rec.Record(ctx, db, "stations", "st-1", probni{"Postaja B", 21}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := rec.Record(ctx, db, "stations", "st-1", probni{"Batina", 610}); err != nil {
+	if _, err := rec.Record(ctx, db, "stations", "st-1", probni{"Postaja B", 22}); err != nil {
 		t.Fatal(err)
 	}
 	before, _ := rec.Frontier(ctx)
@@ -148,8 +148,8 @@ func TestSazimanjeCuvaNavedeneZapise(t *testing.T) {
 	rec := New(db, "ured")
 	ctx := context.Background()
 	for _, id := range []string{"st-1", "st-2", "st-3"} {
-		for _, prag := range []int{600, 610} {
-			if _, err := rec.Record(ctx, db, "stations", id, probni{"Županja", prag}); err != nil {
+		for _, prag := range []int{11, 12} {
+			if _, err := rec.Record(ctx, db, "stations", id, probni{"Postaja A", prag}); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -197,8 +197,8 @@ func TestSazimanjeZadrzavaZadnjuVerzijuPoKljucu(t *testing.T) {
 	for _, x := range []struct {
 		id   string
 		prag int
-	}{{"st-1", 600}, {"st-1", 610}, {"st-2", 500}} {
-		if _, err := rec.Record(ctx, db, "stations", x.id, probni{"Županja", x.prag}); err != nil {
+	}{{"st-1", 11}, {"st-1", 12}, {"st-2", 51}} {
+		if _, err := rec.Record(ctx, db, "stations", x.id, probni{"Postaja A", x.prag}); err != nil {
 			t.Fatal(err)
 		}
 	}

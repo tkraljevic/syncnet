@@ -14,7 +14,7 @@ import (
 func TestPotpisnikKnjige(t *testing.T) {
 	ctx := context.Background()
 	db := openTestDB(t)
-	rec := New(db, "cop-osijek")
+	rec := New(db, "cvor-a")
 	var potpisana Version
 	rec.PostaviPotpisnika(func(v Version) (string, string, error) {
 		potpisana = v

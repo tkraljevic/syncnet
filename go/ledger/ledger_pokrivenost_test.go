@@ -42,7 +42,7 @@ func TestCvor(t *testing.T) {
 	if r.Cvor() != "" {
 		t.Error("prazan zapisivač ima čvor")
 	}
-	if c := New(nil, "cop-vukovar").Cvor(); c != "cop-vukovar" {
+	if c := New(nil, "cvor-c").Cvor(); c != "cvor-c" {
 		t.Errorf("čvor %q", c)
 	}
 }
@@ -59,15 +59,15 @@ var pocetak = time.Date(2026, 3, 10, 8, 0, 0, 0, time.UTC)
 func probnaKnjiga(t *testing.T) (*sql.DB, *Recorder) {
 	t.Helper()
 	db := openTestDB(t)
-	rec := New(db, "cop-osijek")
+	rec := New(db, "cvor-a")
 	vv := []Version{
-		fiksna("01950000-0000-7000-8000-000000000001", "stations", "st-1", "cop-osijek", "", pocetak),
+		fiksna("01950000-0000-7000-8000-000000000001", "stations", "st-1", "cvor-a", "", pocetak),
 		fiksna("01950000-0000-7000-8000-000000000002", "stations", "st-1", "laptop-a", "", pocetak.Add(time.Hour)),
-		fiksna("01950000-0000-7000-8000-000000000003", "sections", "dn-1", "cop-osijek", "", pocetak.Add(2*time.Hour)),
+		fiksna("01950000-0000-7000-8000-000000000003", "sections", "dn-1", "cvor-a", "", pocetak.Add(2*time.Hour)),
 		fiksna("01950000-0000-7000-8000-000000000004", "readings", "r-1", "laptop-a", "ocitanja/16/2026", pocetak.Add(3*time.Hour)),
 		fiksna("01950000-0000-7000-8000-000000000005", "readings", "r-2", "laptop-a", "ocitanja/16/2026", pocetak.Add(4*time.Hour)),
-		fiksna("01950000-0000-7000-8000-000000000006", "readings", "r-3", "cop-osijek", "ocitanja/17/2026", pocetak.Add(5*time.Hour)),
-		fiksna("01950000-0000-7000-8000-000000000007", "stations", "st-2", "cop-osijek", "", pocetak.Add(6*time.Hour)),
+		fiksna("01950000-0000-7000-8000-000000000006", "readings", "r-3", "cvor-a", "ocitanja/17/2026", pocetak.Add(5*time.Hour)),
+		fiksna("01950000-0000-7000-8000-000000000007", "stations", "st-2", "cvor-a", "", pocetak.Add(6*time.Hour)),
 	}
 	vv[6].Archived = true
 	if n, err := rec.Apply(context.Background(), vv); err != nil || n != len(vv) {
@@ -125,7 +125,7 @@ func TestSinceByNode(t *testing.T) {
 	if got := oznake(vv); got != "5" {
 		t.Errorf("nakon 4: %s", got)
 	}
-	vv, _ = rec.SinceByNode(ctx, "cop-osijek", "", "", 1) // probni podaci su ispravni; kvar bi pokazala provjera niže
+	vv, _ = rec.SinceByNode(ctx, "cvor-a", "", "", 1) // probni podaci su ispravni; kvar bi pokazala provjera niže
 	if got := oznake(vv); got != "1" {
 		t.Errorf("jedna zajednička: %s", got)
 	}
@@ -194,9 +194,9 @@ func TestStatsSaSpomenikom(t *testing.T) {
 	_, rec := probnaKnjiga(t)
 	// st-3 je obrisan pa vraćen: ranija verzija je brisanje, zadnja je živa,
 	// pa se ne broji kao spomenik
-	obrisan := fiksna("01950000-0000-7000-8000-000000000008", "stations", "st-3", "cop-osijek", "", pocetak.Add(7*time.Hour))
+	obrisan := fiksna("01950000-0000-7000-8000-000000000008", "stations", "st-3", "cvor-a", "", pocetak.Add(7*time.Hour))
 	obrisan.Archived = true
-	vracen := fiksna("01950000-0000-7000-8000-000000000009", "stations", "st-3", "cop-osijek", "", pocetak.Add(8*time.Hour))
+	vracen := fiksna("01950000-0000-7000-8000-000000000009", "stations", "st-3", "cvor-a", "", pocetak.Add(8*time.Hour))
 	if n, err := rec.Apply(context.Background(), []Version{obrisan, vracen}); err != nil || n != 2 {
 		t.Fatalf("primljeno %d: %v", n, err)
 	}
@@ -247,7 +247,7 @@ func TestZatvorenaKnjiga(t *testing.T) {
 	_, provjere["Apply"] = rec.Apply(ctx, []Version{primljena("01950000-0000-7000-8000-0000000000ff", "stations", "st-9")})
 	provjere["UcitajNovosti"] = rec.UcitajNovosti(ctx)
 	provjere["DeleteVersion"] = rec.DeleteVersion(ctx, "01950000-0000-7000-8000-000000000001")
-	_, provjere["Record"] = rec.Record(ctx, db, "stations", "st-1", probni{"Osijek", 1})
+	_, provjere["Record"] = rec.Record(ctx, db, "stations", "st-1", probni{"Postaja A", 1})
 	for ime, err := range provjere {
 		if err == nil {
 			t.Errorf("%s nad zatvorenom bazom bez greške", ime)
@@ -270,7 +270,7 @@ func TestOdbijenUpis(t *testing.T) {
 	db, rec := probnaKnjiga(t)
 	zabraniUpis(t, db)
 	ctx := context.Background()
-	if _, err := rec.Record(ctx, db, "stations", "st-1", probni{"Osijek", 1}); err == nil ||
+	if _, err := rec.Record(ctx, db, "stations", "st-1", probni{"Postaja A", 1}); err == nil ||
 		!strings.Contains(err.Error(), "upisu verzije stations/st-1") {
 		t.Errorf("lokalni upis: %v", err)
 	}

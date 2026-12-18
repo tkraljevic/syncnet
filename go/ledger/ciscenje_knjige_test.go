@@ -10,7 +10,7 @@ import (
 // i one malo ispred sata, ostaju
 func TestObrisiNeispravne(t *testing.T) {
 	db := openTestDB(t)
-	rec := New(db, "laptop-baranja")
+	rec := New(db, "laptop-a")
 	ctx := context.Background()
 	sada := time.Now()
 	ubaci := func(id, autor string) {
@@ -24,11 +24,11 @@ func TestObrisiNeispravne(t *testing.T) {
 		t.Fatalf("prazna knjiga: %d %v", n, err)
 	}
 	dobra := oznakaU(sada.Add(-time.Hour), "000000000001")
-	ubaci(dobra, "cop-osijek")
-	ubaci(oznakaU(sada.Add(NajviseUnaprijed-time.Second), "000000000002"), "cop-osijek")
-	ubaci("~", "cop-osijek")
-	ubaci("ffffffff-ffff-7fff-bfff-ffffffffffff", "cop-osijek")
-	ubaci(oznakaU(sada.Add(-2*time.Hour), "000000000003"), "cop|osijek")
+	ubaci(dobra, "cvor-a")
+	ubaci(oznakaU(sada.Add(NajviseUnaprijed-time.Second), "000000000002"), "cvor-a")
+	ubaci("~", "cvor-a")
+	ubaci("ffffffff-ffff-7fff-bfff-ffffffffffff", "cvor-a")
+	ubaci(oznakaU(sada.Add(-2*time.Hour), "000000000003"), "cvor|a")
 	n, err := rec.ObrisiNeispravne(ctx, sada)
 	if err != nil || n != 3 {
 		t.Fatalf("obrisano %d, %v; očekivano 3", n, err)
@@ -53,9 +53,9 @@ func TestObrisiNeispravne(t *testing.T) {
 // Kad brisanje ne prođe, knjiga ostaje kakva je bila
 func TestObrisiNeispravneKadBrisanjeNeProde(t *testing.T) {
 	db := openTestDB(t)
-	rec := New(db, "laptop-baranja")
+	rec := New(db, "laptop-a")
 	if _, err := db.Exec(`INSERT INTO record_versions (version_id, entity, entity_id, node_id, supersedes, archived, payload, created_at, schema_version, channel)
-		VALUES ('~', 'stations', 's1', 'cop-osijek', '', 0, '{}', ?, 1, '')`, time.Now().UTC()); err != nil {
+		VALUES ('~', 'stations', 's1', 'cvor-a', '', 0, '{}', ?, 1, '')`, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(`CREATE TRIGGER bez_brisanja BEFORE DELETE ON record_versions BEGIN SELECT RAISE(ABORT, 'zabranjeno'); END`); err != nil {

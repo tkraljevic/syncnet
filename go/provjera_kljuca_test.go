@@ -66,7 +66,7 @@ func TestProvjeraKljucaNeOtvaraRazmjenu(t *testing.T) {
 // ni do obrade. Drugi ključ javlja se rečenicom tunela, a kriva adresa i
 // tunel koji se ne javlja greškom s adresom.
 func TestProvjeraKljucaKrozTunel(t *testing.T) {
-	const adresa = "https://cop.primjer.hr"
+	const adresa = "https://cop.example.test"
 	uMjehuru(t, func(t *testing.T) {
 		kljucA, kljucB := newKey(t), newKey(t)
 		tu := noviTunelUMemoriji(t, kljucB, "gocop-test", kljucA.Public().(ed25519.PublicKey))
@@ -81,8 +81,8 @@ func TestProvjeraKljucaKrozTunel(t *testing.T) {
 		if _, err := tu.klijent.ProvjeriTunel(t.Context(), kljucA, "gocop-test", "https://", kljucB.Public().(ed25519.PublicKey)); err == nil {
 			t.Error("adresa tunela bez domene")
 		}
-		if _, err := tu.klijent.ProvjeriTunel(t.Context(), kljucA, "gocop-test", "https://nepoznat.primjer.hr", kljucB.Public().(ed25519.PublicKey)); err == nil ||
-			!strings.Contains(err.Error(), "tunel https://nepoznat.primjer.hr") {
+		if _, err := tu.klijent.ProvjeriTunel(t.Context(), kljucA, "gocop-test", "https://nepoznat.example.test", kljucB.Public().(ed25519.PublicKey)); err == nil ||
+			!strings.Contains(err.Error(), "tunel https://nepoznat.example.test") {
 			t.Errorf("tunel koji se ne javlja: %v", err)
 		}
 		synctest.Wait()

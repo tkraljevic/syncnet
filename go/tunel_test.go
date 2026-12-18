@@ -79,9 +79,9 @@ func TestRazmjenaKrozTunel(t *testing.T) {
 
 func TestAdresaTunela(t *testing.T) {
 	for ulaz, ocekivano := range map[string]string{
-		"https://cop.primjer.hr":                 "https://cop.primjer.hr",
-		"https://COP.Primjer.hr/razmjena/tunel/": "https://cop.primjer.hr",
-		"wss://cop.primjer.hr:8443":              "https://cop.primjer.hr:8443",
+		"https://cop.example.test":                 "https://cop.example.test",
+		"https://COP.Example.Test/razmjena/tunel/": "https://cop.example.test",
+		"wss://cop.example.test:8443":              "https://cop.example.test:8443",
 	} {
 		if !JeAdresaTunela(ulaz) {
 			t.Errorf("%s nije prepoznata kao tunel", ulaz)
@@ -90,7 +90,7 @@ func TestAdresaTunela(t *testing.T) {
 			t.Errorf("%s → %q (%v), očekivano %q", ulaz, n, err, ocekivano)
 		}
 	}
-	if JeAdresaTunela("cop.primjer.hr:4710") {
+	if JeAdresaTunela("cop.example.test:4710") {
 		t.Error("obična adresa prepoznata kao tunel")
 	}
 }

@@ -24,18 +24,18 @@ func TestMrezaPoAdresi(t *testing.T) {
 		t.Errorf("nepoznata adresa: %v", err)
 	}
 
-	s, err := m.Slusaj("cop.primjer.hr:443")
+	s, err := m.Slusaj("cop.example.test:443")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.Slusaj("cop.primjer.hr:443"); !errors.Is(err, syscall.EADDRINUSE) {
+	if _, err := m.Slusaj("cop.example.test:443"); !errors.Is(err, syscall.EADDRINUSE) {
 		t.Errorf("zauzeta adresa: %v", err)
 	}
-	k1, err := m.DialContext(context.Background(), "tcp", "cop.primjer.hr:443")
+	k1, err := m.DialContext(context.Background(), "tcp", "cop.example.test:443")
 	if err != nil {
 		t.Fatal(err)
 	}
-	k2, err := m.DialContext(context.Background(), "tcp", "cop.primjer.hr:443")
+	k2, err := m.DialContext(context.Background(), "tcp", "cop.example.test:443")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,17 +43,17 @@ func TestMrezaPoAdresi(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if k1.RemoteAddr().String() != "cop.primjer.hr:443" || p1.RemoteAddr() != k1.LocalAddr() || k1.LocalAddr() == k2.LocalAddr() {
+	if k1.RemoteAddr().String() != "cop.example.test:443" || p1.RemoteAddr() != k1.LocalAddr() || k1.LocalAddr() == k2.LocalAddr() {
 		t.Errorf("adrese: %v→%v, %v, poslužitelj vidi %v", k1.LocalAddr(), k1.RemoteAddr(), k2.LocalAddr(), p1.RemoteAddr())
 	}
 
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.DialContext(context.Background(), "tcp", "cop.primjer.hr:443"); !errors.Is(err, syscall.ECONNREFUSED) {
+	if _, err := m.DialContext(context.Background(), "tcp", "cop.example.test:443"); !errors.Is(err, syscall.ECONNREFUSED) {
 		t.Errorf("poziv zatvorene slušalice: %v", err)
 	}
-	if _, err := m.Slusaj("cop.primjer.hr:443"); err != nil {
+	if _, err := m.Slusaj("cop.example.test:443"); err != nil {
 		t.Errorf("adresa zatvorene slušalice: %v", err)
 	}
 }

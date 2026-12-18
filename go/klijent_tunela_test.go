@@ -64,7 +64,7 @@ func webCertifikat(t *testing.T, imena ...string) (tls.Certificate, *x509.CertPo
 }
 
 // tunelUMemoriji je mreža u memoriji s web poslužiteljem tunela čvora B na
-// https://cop.primjer.hr (kao Cloudflare ispred čvora) i klijent tunela koji
+// https://cop.example.test (kao Cloudflare ispred čvora) i klijent tunela koji
 // vjeruje testnom CA-u. Sve nastaje u mjehuru i staje s testom.
 type tunelUMemoriji struct {
 	m       *nettest.Mreza
@@ -80,8 +80,8 @@ type tunelUMemoriji struct {
 // uparenom ključu
 func noviTunelUMemoriji(t *testing.T, kljucB ed25519.PrivateKey, protokolB string, upareni ed25519.PublicKey) *tunelUMemoriji {
 	t.Helper()
-	cert, korijeni := webCertifikat(t, "cop.primjer.hr", "sutljivi.primjer.hr", "gluhi.primjer.hr", "prazan.primjer.hr",
-		"puno.primjer.hr", "dugi.primjer.hr", "velik.primjer.hr")
+	cert, korijeni := webCertifikat(t, "cop.example.test", "sutljivi.example.test", "gluhi.example.test", "prazan.example.test",
+		"puno.example.test", "dugi.example.test", "velik.example.test")
 	m := nettest.NovaMreza()
 	m.Kasnjenje = kasnjenjeTunela
 	// klijent ne zadaje ime poslužitelja (ServerName): zadaje ga sam iz
@@ -91,7 +91,7 @@ func noviTunelUMemoriji(t *testing.T, kljucB ed25519.PrivateKey, protokolB strin
 	tu.tunel = tunel
 	mux := http.NewServeMux()
 	mux.Handle("GET "+PutTunela, tunel.Handler())
-	tu.web(t, "cop.primjer.hr:443", mux)
+	tu.web(t, "cop.example.test:443", mux)
 	ctx := t.Context()
 	vjeruje := func(k ed25519.PublicKey, _ []byte) bool {
 		tu.pitan.Add(1)
@@ -183,7 +183,7 @@ func (tu *tunelUMemoriji) odgovori(c *Conn) {
 // vanjski TLS s rokom od 15 s. Web bez
 // puta tunela i certifikat za drugo ime ne daju vezu.
 func TestRazmjenaKrozTunelUMemoriji(t *testing.T) {
-	const adresa = "https://cop.primjer.hr"
+	const adresa = "https://cop.example.test"
 	t.Run("upareni ključ", func(t *testing.T) {
 		uMjehuru(t, func(t *testing.T) {
 			kljucA, kljucB := newKey(t), newKey(t)
@@ -196,7 +196,7 @@ func TestRazmjenaKrozTunelUMemoriji(t *testing.T) {
 			if c.RTT != 2*kasnjenjeTunela {
 				t.Errorf("RTT kroz tunel je %v, a ne %v", c.RTT, 2*kasnjenjeTunela)
 			}
-			// goli WebSocket klijenta javio bi wss://cop.primjer.hr/…, iz
+			// goli WebSocket klijenta javio bi wss://cop.example.test/…, iz
 			// čega bi peers pročitao računalo „wss”
 			if a := c.RemoteAddr().String(); a != "tunel"+PutTunela {
 				t.Errorf("adresa druge strane kroz tunel: %q", a)
@@ -238,7 +238,7 @@ func TestRazmjenaKrozTunelUMemoriji(t *testing.T) {
 			if !errors.Is(err, ErrDrugiKljuc) {
 				t.Fatalf("kriv ključ druge strane: %v", err)
 			}
-			if ocekivano := "čvor na https://cop.primjer.hr dokazao je drugi ključ od uparenog — razmjena odbijena"; err.Error() != ocekivano {
+			if ocekivano := "čvor na https://cop.example.test dokazao je drugi ključ od uparenog — razmjena odbijena"; err.Error() != ocekivano {
 				t.Errorf("poruka %q, a ne %q", err, ocekivano)
 			}
 		})
@@ -247,12 +247,12 @@ func TestRazmjenaKrozTunelUMemoriji(t *testing.T) {
 		uMjehuru(t, func(t *testing.T) {
 			kljucA, kljucB := newKey(t), newKey(t)
 			tu := noviTunelUMemoriji(t, kljucB, "gocop-test", kljucA.Public().(ed25519.PublicKey))
-			tu.sutljivi(t, "sutljivi.primjer.hr:443")
+			tu.sutljivi(t, "sutljivi.example.test:443")
 			ctx, otkazi := context.WithTimeout(t.Context(), 20*time.Second)
 			defer otkazi()
 			pocetak := time.Now()
-			_, err := tu.klijent.DialTunel(ctx, kljucA, "gocop-test", nil, "https://sutljivi.primjer.hr", kljucB.Public().(ed25519.PublicKey))
-			if !errors.Is(err, context.DeadlineExceeded) || !strings.HasPrefix(err.Error(), "tunel https://sutljivi.primjer.hr: ") {
+			_, err := tu.klijent.DialTunel(ctx, kljucA, "gocop-test", nil, "https://sutljivi.example.test", kljucB.Public().(ed25519.PublicKey))
+			if !errors.Is(err, context.DeadlineExceeded) || !strings.HasPrefix(err.Error(), "tunel https://sutljivi.example.test: ") {
 				t.Fatalf("nadogradnja bez odgovora: %v", err)
 			}
 			if d := time.Since(pocetak); d < rokNadogradnje || d > rokNadogradnje+time.Second {
@@ -264,12 +264,12 @@ func TestRazmjenaKrozTunelUMemoriji(t *testing.T) {
 		uMjehuru(t, func(t *testing.T) {
 			kljucA, kljucB := newKey(t), newKey(t)
 			tu := noviTunelUMemoriji(t, kljucB, "gocop-test", kljucA.Public().(ed25519.PublicKey))
-			tu.gluhi(t, "gluhi.primjer.hr:443")
+			tu.gluhi(t, "gluhi.example.test:443")
 			ctx, otkazi := context.WithTimeout(t.Context(), time.Minute)
 			defer otkazi()
 			pocetak := time.Now()
-			_, err := tu.klijent.DialTunel(ctx, kljucA, "gocop-test", nil, "https://gluhi.primjer.hr", kljucB.Public().(ed25519.PublicKey))
-			if !errors.Is(err, context.DeadlineExceeded) || !strings.HasPrefix(err.Error(), "tunel https://gluhi.primjer.hr: ") {
+			_, err := tu.klijent.DialTunel(ctx, kljucA, "gocop-test", nil, "https://gluhi.example.test", kljucB.Public().(ed25519.PublicKey))
+			if !errors.Is(err, context.DeadlineExceeded) || !strings.HasPrefix(err.Error(), "tunel https://gluhi.example.test: ") {
 				t.Fatalf("vanjski TLS bez odgovora: %v", err)
 			}
 			if d := time.Since(pocetak); d != rokVanjske {
@@ -281,9 +281,9 @@ func TestRazmjenaKrozTunelUMemoriji(t *testing.T) {
 		uMjehuru(t, func(t *testing.T) {
 			kljucA, kljucB := newKey(t), newKey(t)
 			tu := noviTunelUMemoriji(t, kljucB, "gocop-test", kljucA.Public().(ed25519.PublicKey))
-			tu.web(t, "prazan.primjer.hr:443", http.NewServeMux())
-			_, err := tu.klijent.DialTunel(t.Context(), kljucA, "gocop-test", nil, "https://prazan.primjer.hr", kljucB.Public().(ed25519.PublicKey))
-			if err == nil || !strings.HasPrefix(err.Error(), "tunel https://prazan.primjer.hr: ") || !strings.Contains(err.Error(), "bad status") {
+			tu.web(t, "prazan.example.test:443", http.NewServeMux())
+			_, err := tu.klijent.DialTunel(t.Context(), kljucA, "gocop-test", nil, "https://prazan.example.test", kljucB.Public().(ed25519.PublicKey))
+			if err == nil || !strings.HasPrefix(err.Error(), "tunel https://prazan.example.test: ") || !strings.Contains(err.Error(), "bad status") {
 				t.Fatalf("web bez puta tunela: %v", err)
 			}
 		})
@@ -292,10 +292,10 @@ func TestRazmjenaKrozTunelUMemoriji(t *testing.T) {
 		uMjehuru(t, func(t *testing.T) {
 			kljucA, kljucB := newKey(t), newKey(t)
 			tu := noviTunelUMemoriji(t, kljucB, "gocop-test", kljucA.Public().(ed25519.PublicKey))
-			tu.sutljivi(t, "krivo.primjer.hr:443")
-			_, err := tu.klijent.DialTunel(t.Context(), kljucA, "gocop-test", nil, "https://krivo.primjer.hr", kljucB.Public().(ed25519.PublicKey))
+			tu.sutljivi(t, "krivo.example.test:443")
+			_, err := tu.klijent.DialTunel(t.Context(), kljucA, "gocop-test", nil, "https://krivo.example.test", kljucB.Public().(ed25519.PublicKey))
 			var ime x509.HostnameError
-			if !errors.As(err, &ime) || !strings.HasPrefix(err.Error(), "tunel https://krivo.primjer.hr: ") {
+			if !errors.As(err, &ime) || !strings.HasPrefix(err.Error(), "tunel https://krivo.example.test: ") {
 				t.Fatalf("certifikat za drugo ime: %v", err)
 			}
 		})
@@ -311,9 +311,9 @@ func TestRazmjenaKrozTunelUMemoriji(t *testing.T) {
 // UTF-8. Ime za vanjski TLS (SNI) je domena tunela.
 func TestNadogradnjaTunelaKaoDoSada(t *testing.T) {
 	uMjehuru(t, func(t *testing.T) {
-		cert, korijeni := webCertifikat(t, "cop.primjer.hr")
+		cert, korijeni := webCertifikat(t, "cop.example.test")
 		m := nettest.NovaMreza()
-		s, err := m.Slusaj("cop.primjer.hr:443")
+		s, err := m.Slusaj("cop.example.test:443")
 		bezGreske(t, err)
 		sni := make(chan string, 1)
 		ln := tls.NewListener(s, &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS13,
@@ -327,18 +327,18 @@ func TestNadogradnjaTunelaKaoDoSada(t *testing.T) {
 
 		k := &KlijentTunela{TLS: &tls.Config{RootCAs: korijeni}, Dial: m.DialContext}
 		kljuc := newKey(t)
-		if _, err := k.DialTunel(t.Context(), kljuc, "gocop-test", nil, "https://cop.primjer.hr", kljuc.Public().(ed25519.PublicKey)); err == nil || !strings.HasPrefix(err.Error(), "tunel https://cop.primjer.hr: ") {
+		if _, err := k.DialTunel(t.Context(), kljuc, "gocop-test", nil, "https://cop.example.test", kljuc.Public().(ed25519.PublicKey)); err == nil || !strings.HasPrefix(err.Error(), "tunel https://cop.example.test: ") {
 			t.Errorf("poslužitelj je zatvorio vezu nakon prvog okvira: %v", err)
 		}
-		if ime := <-sni; ime != "cop.primjer.hr" {
+		if ime := <-sni; ime != "cop.example.test" {
 			t.Errorf("SNI vanjskog TLS-a: %q", ime)
 		}
 		ocekivano := "GET /razmjena/tunel HTTP/1.1\r\n" +
-			"Host: cop.primjer.hr\r\n" +
+			"Host: cop.example.test\r\n" +
 			"Upgrade: websocket\r\n" +
 			"Connection: Upgrade\r\n" +
 			"Sec-WebSocket-Key: <16 bajtova>\r\n" +
-			"Origin: https://cop.primjer.hr\r\n" +
+			"Origin: https://cop.example.test\r\n" +
 			"Sec-WebSocket-Version: 13\r\n" +
 			"\r\n" +
 			"prvi okvir: 0x82, maskiran\n"
@@ -400,7 +400,7 @@ func snimiNadogradnju(ln net.Listener, snimka chan<- string) {
 // Zahtjev za nadogradnju isti je kakav je stari DialTunel gradio s
 // websocket.NewConfig, za adresu tunela bez porta (Cloudflare) i s portom.
 func TestNadogradnjaKaoStariDialTunel(t *testing.T) {
-	for _, baza := range []string{"https://cop.primjer.hr", "https://cop.primjer.hr:8443", "https://127.0.0.1", "https://[::1]:8443", "https://[::1]"} {
+	for _, baza := range []string{"https://cop.example.test", "https://cop.example.test:8443", "https://127.0.0.1", "https://[::1]:8443", "https://[::1]"} {
 		host := strings.TrimPrefix(baza, "https://")
 		stari, err := websocket.NewConfig("wss://"+host+PutTunela, baza)
 		bezGreske(t, err)
@@ -414,8 +414,8 @@ func TestNadogradnjaKaoStariDialTunel(t *testing.T) {
 // provjeru certifikata je bez porta i uglatih zagrada.
 func TestVanjskaAdresa(t *testing.T) {
 	for _, s := range []struct{ baza, adresa, ime string }{
-		{"https://cop.primjer.hr", "cop.primjer.hr:443", "cop.primjer.hr"},
-		{"https://cop.primjer.hr:8443", "cop.primjer.hr:8443", "cop.primjer.hr"},
+		{"https://cop.example.test", "cop.example.test:443", "cop.example.test"},
+		{"https://cop.example.test:8443", "cop.example.test:8443", "cop.example.test"},
 		{"https://[::1]:8443", "[::1]:8443", "::1"},
 		{"https://[::1]", "[::1]:443", "::1"},
 	} {
@@ -429,16 +429,16 @@ func TestVanjskaAdresa(t *testing.T) {
 // poslužitelja uzima iz adrese kad ga postavka nema, kao tls.Dialer. Zadana
 // postavka se pri tome ne mijenja.
 func TestVanjskiTLSKlijentaTunela(t *testing.T) {
-	if cfg := (&KlijentTunela{}).vanjskiTLS("cop.primjer.hr"); cfg.ServerName != "cop.primjer.hr" || cfg.RootCAs != nil || cfg.InsecureSkipVerify {
+	if cfg := (&KlijentTunela{}).vanjskiTLS("cop.example.test"); cfg.ServerName != "cop.example.test" || cfg.RootCAs != nil || cfg.InsecureSkipVerify {
 		t.Errorf("zadani vanjski TLS: ime %q, korijeni %v, bez provjere %v", cfg.ServerName, cfg.RootCAs, cfg.InsecureSkipVerify)
 	}
 	korijeni := x509.NewCertPool()
 	zadan := &tls.Config{RootCAs: korijeni}
-	if cfg := (&KlijentTunela{TLS: zadan}).vanjskiTLS("cop.primjer.hr"); cfg == zadan || cfg.ServerName != "cop.primjer.hr" || cfg.RootCAs != korijeni || zadan.ServerName != "" {
+	if cfg := (&KlijentTunela{TLS: zadan}).vanjskiTLS("cop.example.test"); cfg == zadan || cfg.ServerName != "cop.example.test" || cfg.RootCAs != korijeni || zadan.ServerName != "" {
 		t.Errorf("vanjski TLS iz postavke: ime %q, zadano ime %q", cfg.ServerName, zadan.ServerName)
 	}
-	sImenom := &tls.Config{ServerName: "drugi.primjer.hr"}
-	if cfg := (&KlijentTunela{TLS: sImenom}).vanjskiTLS("cop.primjer.hr"); cfg.ServerName != "drugi.primjer.hr" {
+	sImenom := &tls.Config{ServerName: "drugi.example.test"}
+	if cfg := (&KlijentTunela{TLS: sImenom}).vanjskiTLS("cop.example.test"); cfg.ServerName != "drugi.example.test" {
 		t.Errorf("ime iz postavke: %q", cfg.ServerName)
 	}
 }

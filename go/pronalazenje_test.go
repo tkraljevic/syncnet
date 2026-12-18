@@ -105,10 +105,10 @@ func simnetPronalazenja(t *testing.T) (a, b net.PacketConn) {
 func TestProbaUTriNavrata(t *testing.T) {
 	uMjehuru(t, func(t *testing.T) {
 		a, b := simnetPronalazenja(t)
-		odgovornik(t, b, Beacon{Protocol: "gocop-proba", DeviceID: "laptop-baranja", ExchangePort: 4711}, 1)
+		odgovornik(t, b, Beacon{Protocol: "gocop-proba", DeviceID: "laptop-a", ExchangePort: 4711}, 1)
 		ciljevi := []net.Addr{b.LocalAddr()}
 		pocetak := time.Now()
-		nadjeni := pronadjiNa(a, "gocop-proba", 700*time.Millisecond, ciljevi, []string{"laptop-baranja"})
+		nadjeni := pronadjiNa(a, "gocop-proba", 700*time.Millisecond, ciljevi, []string{"laptop-a"})
 		trajalo := time.Since(pocetak)
 		if len(nadjeni) != 1 || nadjeni[0].Addr != "10.0.0.2" || nadjeni[0].ExchangePort != 4711 {
 			t.Fatalf("nađeni %+v", nadjeni)
@@ -133,18 +133,18 @@ func (adresaBezPorta) String() string  { return "nije-adresa" }
 // Zbirka uzima svako računalo jednom, samo valjan beacon istog protokola, s
 // adresom s koje je odgovor stigao.
 func TestZbirkaOdgovora(t *testing.T) {
-	z := novaZbirka("gocop-proba", []string{"laptop-baranja", "ured-vukovar"})
+	z := novaZbirka("gocop-proba", []string{"laptop-a", "ured-b"})
 	s := &net.UDPAddr{IP: net.IPv4(10, 0, 0, 2), Port: 4712}
 	z.dodaj([]byte("nije beacon"), s)
-	z.dodaj(beacon(t, Beacon{Protocol: "drugi-program", DeviceID: "laptop-baranja"}), s)
+	z.dodaj(beacon(t, Beacon{Protocol: "drugi-program", DeviceID: "laptop-a"}), s)
 	z.dodaj(beacon(t, Beacon{Protocol: "gocop-proba"}), s)
-	z.dodaj(beacon(t, Beacon{Protocol: "gocop-proba", DeviceID: "ured-vukovar"}), adresaBezPorta{})
-	z.dodaj(beacon(t, Beacon{Protocol: "gocop-proba", DeviceID: "laptop-baranja", Name: "prvi"}), s)
-	z.dodaj(beacon(t, Beacon{Protocol: "gocop-proba", DeviceID: "laptop-baranja", Name: "drugi"}), s)
+	z.dodaj(beacon(t, Beacon{Protocol: "gocop-proba", DeviceID: "ured-b"}), adresaBezPorta{})
+	z.dodaj(beacon(t, Beacon{Protocol: "gocop-proba", DeviceID: "laptop-a", Name: "prvi"}), s)
+	z.dodaj(beacon(t, Beacon{Protocol: "gocop-proba", DeviceID: "laptop-a", Name: "drugi"}), s)
 	if len(z.nadjeni) != 1 || z.nadjeni[0].Name != "prvi" || z.sviNadjeni() {
 		t.Fatalf("nađeni %+v, svi %v", z.nadjeni, z.sviNadjeni())
 	}
-	z.dodaj(beacon(t, Beacon{Protocol: "gocop-proba", DeviceID: "ured-vukovar"}), s)
+	z.dodaj(beacon(t, Beacon{Protocol: "gocop-proba", DeviceID: "ured-b"}), s)
 	if !z.sviNadjeni() || novaZbirka("gocop-proba", nil).sviNadjeni() {
 		t.Error("svi traženi su se javili, a bez traženih pronalaženje ide do roka")
 	}
@@ -163,9 +163,9 @@ func TestGlasnikSamoVlastitojPodmrezi(t *testing.T) {
 			kraj := make(chan error, 1)
 			mreze := func() []*net.IPNet { return []*net.IPNet{ipMreza(t, sl.mreza)} }
 			go func() {
-				kraj <- glasnik(ctx, b, "gocop-proba", func() Beacon { return Beacon{DeviceID: "ured-vukovar"} }, novaOgradaGlasnika(mreze))
+				kraj <- glasnik(ctx, b, "gocop-proba", func() Beacon { return Beacon{DeviceID: "ured-b"} }, novaOgradaGlasnika(mreze))
 			}()
-			nadjeni := pronadjiNa(a, "gocop-proba", 700*time.Millisecond, []net.Addr{b.LocalAddr()}, []string{"ured-vukovar"})
+			nadjeni := pronadjiNa(a, "gocop-proba", 700*time.Millisecond, []net.Addr{b.LocalAddr()}, []string{"ured-b"})
 			if (len(nadjeni) == 1) != sl.odgovori || (sl.odgovori && nadjeni[0].Protocol != "gocop-proba") {
 				t.Errorf("podmreža %s: nađeni %+v", sl.mreza, nadjeni)
 			}
@@ -199,7 +199,7 @@ func (l *lazniPaketi) Close() error                          { return nil }
 
 // Greška čitanja i greška slanja završe glasnika i vrate se pozivatelju.
 func TestGlasnikVracaGresku(t *testing.T) {
-	info := func() Beacon { return Beacon{DeviceID: "ured-vukovar"} }
+	info := func() Beacon { return Beacon{DeviceID: "ured-b"} }
 	o := novaOgradaGlasnika(func() []*net.IPNet { return nil })
 	if err := glasnik(t.Context(), &lazniPaketi{paketi: []string{"tuđa proba"}}, "gocop-proba", info, o); err == nil || !strings.Contains(err.Error(), "čitanje") {
 		t.Errorf("greška čitanja: %v", err)
@@ -268,7 +268,7 @@ func TestProbaBezUticnice(t *testing.T) {
 	if _, err := Discover("gocop-proba", time.Second, 4712); err == nil {
 		t.Error("pronalaženje bez utičnice bez greške")
 	}
-	if _, ok := FindDevice("gocop-proba", "laptop-baranja", time.Second, 4712); ok {
+	if _, ok := FindDevice("gocop-proba", "laptop-a", time.Second, 4712); ok {
 		t.Error("nađeno bez utičnice")
 	}
 }

@@ -180,7 +180,7 @@ func potpisiUArhivi(ctx context.Context, in *sql.DB) string {
 	return `potpis, kljuc_autora`
 }
 
-// ArchiveFileName je naziv datoteke za izvoz: gocop-ocitanja-bp16-2024.db
+// ArchiveFileName je naziv datoteke za izvoz: gocop-ocitanja-bp7-2024.db
 func ArchiveFileName(kind string, areaID, year int) string {
 	if kind == "" {
 		kind = "sve"

@@ -10,8 +10,8 @@ import (
 	"time"
 )
 
-// Stariji program zna samo naziv i prag; noviji je dodao vodotok i
-// opomenu. Kad stariji izmijeni zapis, polja novijeg ostaju.
+// Stariji program zna samo naziv i prag; noviji je dodao skupinu i
+// dodatak. Kad stariji izmijeni zapis, polja novijeg ostaju.
 type stariZapis struct {
 	Naziv string `json:"naziv"`
 	Prag  int    `json:"prag,omitempty"`
@@ -48,36 +48,36 @@ func TestStarijiProgramCuvaNepoznataPolja(t *testing.T) {
 	rec := New(db, "stari")
 	ctx := context.Background()
 
-	novijaVerzija(t, rec, "polja_a", "st-1", `{"naziv":"Županja","prag":600,"vodotok":"Sava","opomena":{"cm":650}}`, 1)
-	if _, err := rec.Record(ctx, db, "polja_a", "st-1", stariZapis{Naziv: "Županja (Sava)", Prag: 610}); err != nil {
+	novijaVerzija(t, rec, "polja_a", "st-1", `{"naziv":"Postaja A","prag":11,"skupina":"S1","dodatak":{"broj":13}}`, 1)
+	if _, err := rec.Record(ctx, db, "polja_a", "st-1", stariZapis{Naziv: "Postaja A (S1)", Prag: 12}); err != nil {
 		t.Fatal(err)
 	}
 	m := payloadMapa(t, rec, "polja_a", "st-1")
-	if m["naziv"] != "Županja (Sava)" || m["prag"] != float64(610) {
+	if m["naziv"] != "Postaja A (S1)" || m["prag"] != float64(12) {
 		t.Errorf("poznata polja nisu iz nove verzije: %v", m)
 	}
-	if m["vodotok"] != "Sava" || m["opomena"] == nil {
+	if m["skupina"] != "S1" || m["dodatak"] == nil {
 		t.Errorf("nepoznata polja novijeg programa izgubljena: %v", m)
 	}
 
 	// Ispražnjeno poznato polje (omitempty ga izbaci iz tijela) ne smije
 	// oživjeti iz prethodne verzije
-	if _, err := rec.Record(ctx, db, "polja_a", "st-1", stariZapis{Naziv: "Županja"}); err != nil {
+	if _, err := rec.Record(ctx, db, "polja_a", "st-1", stariZapis{Naziv: "Postaja A"}); err != nil {
 		t.Fatal(err)
 	}
 	m = payloadMapa(t, rec, "polja_a", "st-1")
 	if _, ima := m["prag"]; ima {
 		t.Errorf("ispražnjeni prag je oživio: %v", m)
 	}
-	if m["vodotok"] != "Sava" {
+	if m["skupina"] != "S1" {
 		t.Errorf("nepoznato polje se izgubilo pri drugoj izmjeni: %v", m)
 	}
 
 	// Arhiviranje također čuva nepoznato
-	if _, err := rec.Archive(ctx, db, "polja_a", "st-1", stariZapis{Naziv: "Županja"}); err != nil {
+	if _, err := rec.Archive(ctx, db, "polja_a", "st-1", stariZapis{Naziv: "Postaja A"}); err != nil {
 		t.Fatal(err)
 	}
-	if m = payloadMapa(t, rec, "polja_a", "st-1"); m["vodotok"] != "Sava" {
+	if m = payloadMapa(t, rec, "polja_a", "st-1"); m["skupina"] != "S1" {
 		t.Errorf("spomenik je izgubio nepoznato polje: %v", m)
 	}
 }

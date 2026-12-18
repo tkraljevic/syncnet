@@ -136,7 +136,7 @@ func TestUparivanjePrekoOtvoreneVezePokvarenimKljucem(t *testing.T) {
 	}
 	defer ln.Close()
 	v := otvori(t, ln.Addr().String())
-	if _, err := DialOn(v, pokvarenKljuc(t), Identity{Protocol: "testproto", DeviceID: "laptop-baranja"}); err == nil || !v.zatvorena {
+	if _, err := DialOn(v, pokvarenKljuc(t), Identity{Protocol: "testproto", DeviceID: "laptop-a"}); err == nil || !v.zatvorena {
 		t.Errorf("pokvaren ključ: %v, veza zatvorena %v", err, v.zatvorena)
 	}
 }

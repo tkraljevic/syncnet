@@ -12,7 +12,7 @@ func opozivProbe() (Opoziv, ed25519.PrivateKey) {
 	priv := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{5}, ed25519.SeedSize))
 	op := Opoziv{Vrsta: "clanstvo", NodeID: "pperic-thinkpad", PublicKey: "kljuc-clana",
 		IssuedAt: time.Date(2026, 10, 1, 8, 0, 0, 0, time.UTC), OpozvanoAt: time.Date(2026, 10, 30, 12, 0, 0, 0, time.UTC),
-		Opozvao: "cop-osijek"}
+		Opozvao: "cvor-a"}
 	return op.Potpisi(priv), priv
 }
 
@@ -21,13 +21,13 @@ func opozivProbe() (Opoziv, ed25519.PrivateKey) {
 // opozive
 func TestOpozivStalnogOblika(t *testing.T) {
 	op, _ := opozivProbe()
-	if got := string(op.signedBytes()); got != `{"v":"opoziv/1","vrsta":"clanstvo","nodeId":"pperic-thinkpad","publicKey":"kljuc-clana","issuedAt":1790841600,"opozvanoAt":1793361600,"opozvao":"cop-osijek","potpisnik":"bnoc3Smwt4/ROvTFWY/v9O8qlxZuPKby5Pv8zYBQW/E="}` {
+	if got := string(op.signedBytes()); got != `{"v":"opoziv/1","vrsta":"clanstvo","nodeId":"pperic-thinkpad","publicKey":"kljuc-clana","issuedAt":1790841600,"opozvanoAt":1793361600,"opozvao":"cvor-a","potpisnik":"bnoc3Smwt4/ROvTFWY/v9O8qlxZuPKby5Pv8zYBQW/E="}` {
 		t.Errorf("oblik za potpis: %s", got)
 	}
-	if op.ID != "clanstvo:kljuc-clana:1790841600:345e09d5f1a96cca" {
+	if op.ID != "clanstvo:kljuc-clana:1790841600:d2c9a78121aa8234" {
 		t.Errorf("oznaka: %s", op.ID)
 	}
-	if op.Potpis != "r9BIfQN3ZlikZa8hHmsXLrUzXy02bBqRKF/oMS73NM5rZ5nQ8Zie6sfSgyrccwSC5xEWFwMH3HWAQzKAppHnBA==" {
+	if op.Potpis != "AfR1/9enz+YTMka0WOgmO132U2RPfQlfpg5uaBJW9KGCOkfPxQy/ujSU+mBHrqw6kccIoFvoMptDvaFDaahVDg==" {
 		t.Errorf("potpis: %s", op.Potpis)
 	}
 }

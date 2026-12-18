@@ -47,8 +47,8 @@ func TestAdresa(t *testing.T) {
 	if a.Network() != "tcp" || a.String() != "192.0.2.7:4710" {
 		t.Errorf("TCP adresa: %q %q", a.Network(), a.String())
 	}
-	var tunel net.Addr = Adresa{Mreza: "websocket", Tekst: "https://cop.primjer.hr"}
-	if tunel.Network() != "websocket" || tunel.String() != "https://cop.primjer.hr" {
+	var tunel net.Addr = Adresa{Mreza: "websocket", Tekst: "https://cop.example.test"}
+	if tunel.Network() != "websocket" || tunel.String() != "https://cop.example.test" {
 		t.Errorf("adresa tunela: %q %q", tunel.Network(), tunel.String())
 	}
 }

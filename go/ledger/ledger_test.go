@@ -33,14 +33,14 @@ type probni struct {
 
 func TestSvakaIzmjenaJeNovaVerzijaIznadPrethodne(t *testing.T) {
 	db := openTestDB(t)
-	rec := New(db, "cop-osijek")
+	rec := New(db, "cvor-a")
 	ctx := context.Background()
 
-	v1, err := rec.Record(ctx, db, "stations", "st-1", probni{"Županja", 600})
+	v1, err := rec.Record(ctx, db, "stations", "st-1", probni{"Postaja A", 11})
 	if err != nil {
 		t.Fatal(err)
 	}
-	v2, err := rec.Record(ctx, db, "stations", "st-1", probni{"Županja", 610})
+	v2, err := rec.Record(ctx, db, "stations", "st-1", probni{"Postaja A", 12})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,18 +64,18 @@ func TestSvakaIzmjenaJeNovaVerzijaIznadPrethodne(t *testing.T) {
 		t.Fatalf("povijest ima %d verzija, očekivano 2", len(history))
 	}
 	var first probni
-	if err := json.Unmarshal(history[1].Payload, &first); err != nil || first.Prag != 600 {
+	if err := json.Unmarshal(history[1].Payload, &first); err != nil || first.Prag != 11 {
 		t.Errorf("starija verzija mora čuvati stari sadržaj, dobiveno %+v", first)
 	}
 }
 
 func TestVracanjeStarijeVerzijeJeNovaVerzija(t *testing.T) {
 	db := openTestDB(t)
-	rec := New(db, "cop-osijek")
+	rec := New(db, "cvor-a")
 	ctx := context.Background()
 
-	rec.Record(ctx, db, "stations", "st-1", probni{"Županja", 600})
-	rec.Record(ctx, db, "stations", "st-1", probni{"Županja", 610})
+	rec.Record(ctx, db, "stations", "st-1", probni{"Postaja A", 11})
+	rec.Record(ctx, db, "stations", "st-1", probni{"Postaja A", 12})
 
 	// vraćanje = starija verzija se ponovno upiše na vrh
 	history, _ := rec.History(ctx, "stations", "st-1")
@@ -91,18 +91,18 @@ func TestVracanjeStarijeVerzijeJeNovaVerzija(t *testing.T) {
 	}
 	var top probni
 	json.Unmarshal(history[0].Payload, &top)
-	if top.Prag != 600 {
-		t.Errorf("na površini mora biti vraćeni sadržaj (600), dobiveno %d", top.Prag)
+	if top.Prag != 11 {
+		t.Errorf("na površini mora biti vraćeni sadržaj (11), dobiveno %d", top.Prag)
 	}
 }
 
 func TestArhiviranjeCuvaSadrzaj(t *testing.T) {
 	db := openTestDB(t)
-	rec := New(db, "cop-osijek")
+	rec := New(db, "cvor-a")
 	ctx := context.Background()
 
-	rec.Record(ctx, db, "stations", "st-1", probni{"Županja", 600})
-	if _, err := rec.Archive(ctx, db, "stations", "st-1", probni{"Županja", 600}); err != nil {
+	rec.Record(ctx, db, "stations", "st-1", probni{"Postaja A", 11})
+	if _, err := rec.Archive(ctx, db, "stations", "st-1", probni{"Postaja A", 11}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -111,7 +111,7 @@ func TestArhiviranjeCuvaSadrzaj(t *testing.T) {
 		t.Error("najnovija verzija mora biti arhivirana")
 	}
 	var p probni
-	if err := json.Unmarshal(latest.Payload, &p); err != nil || p.Naziv != "Županja" {
+	if err := json.Unmarshal(latest.Payload, &p); err != nil || p.Naziv != "Postaja A" {
 		t.Error("arhivirana verzija mora čuvati sadržaj")
 	}
 }
@@ -124,12 +124,12 @@ func TestRazmjenaJeIdempotentnaINeOvisiORedoslijedu(t *testing.T) {
 
 	dbA := openTestDB(t)
 	dbB := openTestDB(t)
-	a := New(dbA, "cop-osijek")
-	b := New(dbB, "laptop-vinkovci")
+	a := New(dbA, "cvor-a")
+	b := New(dbB, "laptop-c")
 
 	// oba čvora rade na istom zapisu bez mreže
-	a.Record(ctx, dbA, "stations", "st-1", probni{"Županja", 600})
-	b.Record(ctx, dbB, "stations", "st-1", probni{"Županja", 650})
+	a.Record(ctx, dbA, "stations", "st-1", probni{"Postaja A", 11})
+	b.Record(ctx, dbB, "stations", "st-1", probni{"Postaja A", 13})
 
 	fromA, _ := a.Since(ctx, "", 0)
 	fromB, _ := b.Since(ctx, "", 0)
@@ -160,7 +160,7 @@ func TestRazmjenaJeIdempotentnaINeOvisiORedoslijedu(t *testing.T) {
 
 func TestSinceVracaSamoNovije(t *testing.T) {
 	db := openTestDB(t)
-	rec := New(db, "cop-osijek")
+	rec := New(db, "cvor-a")
 	ctx := context.Background()
 
 	v1, _ := rec.Record(ctx, db, "stations", "st-1", probni{"A", 1})
@@ -188,7 +188,7 @@ func TestSinceVracaSamoNovije(t *testing.T) {
 
 func TestVerzijaBezIdentifikatoraSeOdbija(t *testing.T) {
 	db := openTestDB(t)
-	rec := New(db, "cop-osijek")
+	rec := New(db, "cvor-a")
 	if _, err := rec.Record(context.Background(), db, "stations", "", probni{}); err == nil {
 		t.Error("verzija bez identifikatora zapisa morala je biti odbijena")
 	}
@@ -201,7 +201,7 @@ func TestVerzijaBezIdentifikatoraSeOdbija(t *testing.T) {
 // preskače
 func TestVerzijePoIdentitetu(t *testing.T) {
 	db := openTestDB(t)
-	rec := New(db, "cop-osijek")
+	rec := New(db, "cvor-a")
 	ctx := context.Background()
 	var ids []string
 	for i, naziv := range []string{"A", "B", "C"} {
@@ -227,7 +227,7 @@ func TestVerzijePoIdentitetu(t *testing.T) {
 
 // primljena je verzija kakva stiže s drugog čvora
 func primljena(id, entitet, zapis string) Version {
-	return Version{VersionID: id, Entity: entitet, EntityID: zapis, NodeID: "cop-osijek",
+	return Version{VersionID: id, Entity: entitet, EntityID: zapis, NodeID: "cvor-a",
 		Payload: json.RawMessage(`{}`), CreatedAt: time.Date(2026, 10, 15, 8, 0, 0, 0, time.UTC), SchemaVersion: 1}
 }
 
@@ -255,7 +255,7 @@ func brojVerzija(t *testing.T, db *sql.DB) int {
 // (plan WEB synca, §3) jedna takva odbila je cijeli paket.
 func TestApplyPreskaceNeispravne(t *testing.T) {
 	db := openTestDB(t)
-	rec := New(db, "laptop-baranja")
+	rec := New(db, "laptop-a")
 	ctx := context.Background()
 	prva := primljena("0190a000-0000-7000-8000-000000000001", "stations", "st-1")
 	druga := primljena("0190a000-0000-7000-8000-000000000005", "stations", "st-5")
@@ -284,7 +284,7 @@ func TestApplyPreskaceNeispravne(t *testing.T) {
 // samo neispravne verzije, nikad verzije koje baza nije primila.
 func TestApplyGreskaBazeVracaCijeliPaket(t *testing.T) {
 	db := openTestDB(t)
-	rec := New(db, "laptop-baranja")
+	rec := New(db, "laptop-a")
 	if _, err := db.Exec(`CREATE TRIGGER kvar BEFORE INSERT ON record_versions WHEN NEW.entity_id = 'st-2'
 		BEGIN SELECT RAISE(ABORT, 'namjerni kvar'); END`); err != nil {
 		t.Fatal(err)

@@ -90,8 +90,8 @@ func TestDokazaniKljuc(t *testing.T) {
 		t.Errorf("dugo ime s novim redom: %v", err)
 	}
 	tudji := certifikatCvora(t, k, "testproto", nil)
-	tudji.Subject.CommonName = "web.primjer.hr"
-	ocekivano = "Razmjena odbijena: drugo računalo radi pod imenom protokola „web.primjer.hr”, a ovo pod „testproto”. Prava mreža i testna simulacija ne razmjenjuju podatke."
+	tudji.Subject.CommonName = "web.example.test"
+	ocekivano = "Razmjena odbijena: drugo računalo radi pod imenom protokola „web.example.test”, a ovo pod „testproto”. Prava mreža i testna simulacija ne razmjenjuju podatke."
 	if _, _, err := dokazaniKljuc([]*x509.Certificate{tudji}, "testproto"); err == nil || err.Error() != ocekivano {
 		t.Errorf("ime certifikata bez nastavka: %v", err)
 	}
@@ -247,8 +247,8 @@ func TestKrivCNOdbijen(t *testing.T) {
 		uMjehuru(t, func(t *testing.T) {
 			kljucA, kljucB := newKey(t), newKey(t)
 			tu := noviTunelUMemoriji(t, kljucB, "drugi", kljucA.Public().(ed25519.PublicKey))
-			_, err := tu.klijent.DialTunel(t.Context(), kljucA, "testproto", nil, "https://cop.primjer.hr", kljucB.Public().(ed25519.PublicKey))
-			if err == nil || err.Error() != "tunel https://cop.primjer.hr: "+ocekivano {
+			_, err := tu.klijent.DialTunel(t.Context(), kljucA, "testproto", nil, "https://cop.example.test", kljucB.Public().(ed25519.PublicKey))
+			if err == nil || err.Error() != "tunel https://cop.example.test: "+ocekivano {
 				t.Fatalf("čvor s drugim imenom protokola kroz tunel: %v", err)
 			}
 			synctest.Wait()
@@ -261,7 +261,7 @@ func TestKrivCNOdbijen(t *testing.T) {
 		uMjehuru(t, func(t *testing.T) {
 			kljucA, kljucB := newKey(t), newKey(t)
 			tu := noviTunelUMemoriji(t, kljucB, "testproto", kljucA.Public().(ed25519.PublicKey))
-			nc, err := tu.klijent.otvoriWebSocket(t.Context(), "https://cop.primjer.hr", PutTunela)
+			nc, err := tu.klijent.otvoriWebSocket(t.Context(), "https://cop.example.test", PutTunela)
 			bezGreske(t, err)
 			cfg, err := tlsConfig(kljucA, "drugi")
 			bezGreske(t, err)

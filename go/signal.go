@@ -69,7 +69,7 @@ type KlijentSignala struct {
 	Priv     ed25519.PrivateKey
 	Protokol string
 	Vj       func() []byte
-	Adresa   string                                           // https://cop.primjer.hr
+	Adresa   string                                           // https://cop.example.test
 	Kljuc    func(context.Context) (ed25519.PublicKey, error) // ključ sastajališta iz članstva
 	Tunel    *KlijentTunela                                   // WebSocket; nulta vrijednost je zadano
 	Program  string                                           // izdanje programa, za prijavu

@@ -35,7 +35,7 @@ type Mreza struct {
 // NovaMreza je mreža bez ijedne slušalice
 func NovaMreza() *Mreza { return &Mreza{} }
 
-// Slusaj otvara slušalicu na adresi, npr. "cop.primjer.hr:443". Zauzeta
+// Slusaj otvara slušalicu na adresi, npr. "cop.example.test:443". Zauzeta
 // adresa vraća grešku kao kod TCP-a (address already in use).
 func (m *Mreza) Slusaj(adresa string) (*Slusalica, error) {
 	m.mu.Lock()

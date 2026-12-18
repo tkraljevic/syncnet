@@ -75,7 +75,7 @@ const (
 )
 
 // ChannelFor slaže kanal iz vrste, područja i godine; bez područja nema
-// kanala, jer se takav zapis tiče svih (npr. uzvodna postaja na Dunavu)
+// kanala, jer se takav zapis tiče svih (npr. postaja koju gledaju sva područja)
 func ChannelFor(kind string, areaID, year int) string {
 	if areaID <= 0 || year <= 0 {
 		return ""

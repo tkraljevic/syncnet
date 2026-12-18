@@ -80,7 +80,7 @@ func TestVezeSirocadIZelje(t *testing.T) {
 	if len(z) != 1 || z[0].Otisak != o || z[0].Razlog != "pretplata" || z[0].Kanal != "prijave/16/2026" {
 		t.Fatalf("željeni: %+v", z)
 	}
-	if err := s.UpisiProvjereno(ctx, o, "image/jpeg", b, "cvor:osijek", Veza{"prijave", "p2", "slika", ""}); err != nil {
+	if err := s.UpisiProvjereno(ctx, o, "image/jpeg", b, "cvor:a", Veza{"prijave", "p2", "slika", ""}); err != nil {
 		t.Fatal(err)
 	}
 	if z, _ := s.Zeljeni(ctx, 10); len(z) != 0 {

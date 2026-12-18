@@ -10,14 +10,14 @@ import (
 // granica mora uključiti i poslano u istoj razmjeni, inače server pokazuje
 // „šalje se još 101 verzija” odmah nakon što ih je poslao.
 func TestGranicaUkljucujePoslano(t *testing.T) {
-	stara := map[string]string{"server": "0001", "server|letva/osijek": "0005"}
+	stara := map[string]string{"server": "0001", "server|kanal/a": "0005"}
 	nova := pomakniGranicu(stara, []ledger.Version{
 		{VersionID: "0003", NodeID: "server"},
 		{VersionID: "0002", NodeID: "server"},
-		{VersionID: "0004", NodeID: "server", Channel: "letva/osijek"},
+		{VersionID: "0004", NodeID: "server", Channel: "kanal/a"},
 		{VersionID: "0009", NodeID: "server", Channel: "arhiva"},
 	})
-	for k, ocekivano := range map[string]string{"server": "0003", "server|letva/osijek": "0005", "server|arhiva": "0009"} {
+	for k, ocekivano := range map[string]string{"server": "0003", "server|kanal/a": "0005", "server|arhiva": "0009"} {
 		if nova[k] != ocekivano {
 			t.Errorf("%s: %q, očekivano %q", k, nova[k], ocekivano)
 		}

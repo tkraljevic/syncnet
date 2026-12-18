@@ -14,8 +14,8 @@ func TestBrisanjeVerzijeISpomenika(t *testing.T) {
 	db := openTestDB(t)
 	rec := New(db, "ured")
 	ctx := context.Background()
-	prva, _ := rec.Record(ctx, db, "stations", "st-1", probni{"Županja", 600})
-	druga, _ := rec.Record(ctx, db, "stations", "st-1", probni{"Županja", 610})
+	prva, _ := rec.Record(ctx, db, "stations", "st-1", probni{"Postaja A", 11})
+	druga, _ := rec.Record(ctx, db, "stations", "st-1", probni{"Postaja A", 12})
 	if _, err := rec.Record(ctx, db, "stations", "st-2", probni{"Dalj", 500}); err != nil {
 		t.Fatal(err)
 	}
@@ -68,11 +68,11 @@ func TestBrisanjeSpomenikaNeVracaZapis(t *testing.T) {
 	if _, err := ured.Archive(ctx, db, "stations", "st-2", probni{"Dalj", 500}); err != nil {
 		t.Fatal(err)
 	}
-	stara, err := ured.Record(ctx, db, "stations", "st-3", probni{"Vukovar", 400})
+	stara, err := ured.Record(ctx, db, "stations", "st-3", probni{"Postaja C", 31})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ured.Archive(ctx, db, "stations", "st-3", probni{"Vukovar", 400}); err != nil {
+	if _, err := ured.Archive(ctx, db, "stations", "st-3", probni{"Postaja C", 31}); err != nil {
 		t.Fatal(err)
 	}
 	staraTeren, err := teren.Record(ctx, db, "stations", "st-4", probni{"Ilok", 300})
@@ -82,7 +82,7 @@ func TestBrisanjeSpomenikaNeVracaZapis(t *testing.T) {
 	if _, err := teren.Archive(ctx, db, "stations", "st-4", probni{"Ilok", 300}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ured.Record(ctx, db, "stations", "st-1", probni{"Županja", 600}); err != nil {
+	if _, err := ured.Record(ctx, db, "stations", "st-1", probni{"Postaja A", 11}); err != nil {
 		t.Fatal(err)
 	}
 	// sažimanje bi isto: od st-3 i st-4 ostaje samo spomenik
@@ -128,7 +128,7 @@ func TestBrisanjeNeDiraZadnjiUpisCvoraUKanalu(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := teren.RecordIn(ctx, dbT, ChannelFor(ChannelReadings, 34, 2026), "readings", "r-1", probni{"Donji Miholjac", 120}); err != nil {
+	if _, err := teren.RecordIn(ctx, dbT, ChannelFor(ChannelReadings, 34, 2026), "readings", "r-1", probni{"Postaja D", 41}); err != nil {
 		t.Fatal(err)
 	}
 	if n := razmijeni(t, teren, ured); n != 3 {
@@ -159,14 +159,14 @@ func TestBrisanjeNeDiraZadnjiZajednickiUpisCvora(t *testing.T) {
 	ctx := context.Background()
 	dbT, dbU := openTestDB(t), openTestDB(t)
 	teren, ured := New(dbT, "teren"), New(dbU, "ured")
-	prva, err := teren.Record(ctx, dbT, "stations", "st-1", probni{"Donji Miholjac", 300})
+	prva, err := teren.Record(ctx, dbT, "stations", "st-1", probni{"Postaja D", 42})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if n := razmijeni(t, teren, ured); n != 1 {
 		t.Fatalf("ured je primio %d verzija, očekivana 1", n)
 	}
-	if _, err := ured.Record(ctx, dbU, "stations", "st-1", probni{"Donji Miholjac", 310}); err != nil {
+	if _, err := ured.Record(ctx, dbU, "stations", "st-1", probni{"Postaja D", 43}); err != nil {
 		t.Fatal(err)
 	}
 	if err := ured.DeleteVersion(ctx, prva); !errors.Is(err, ErrZadnjiZajednickiUpisCvora) {
@@ -205,7 +205,7 @@ func TestBrisanjeVerzijeKadSeKnjigaNeDaProcitati(t *testing.T) {
 	db := openTestDB(t)
 	rec := New(db, "ured")
 	ctx := context.Background()
-	v, err := rec.Record(ctx, db, "stations", "st-1", probni{"Županja", 600})
+	v, err := rec.Record(ctx, db, "stations", "st-1", probni{"Postaja A", 11})
 	if err != nil {
 		t.Fatal(err)
 	}

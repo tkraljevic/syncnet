@@ -377,8 +377,8 @@ func TestTunelBezMjestaClanaOdbijaUKratkomRoku(t *testing.T) {
 	uMjehuru(t, func(t *testing.T) {
 		kljucA, kljucB := newKey(t), newKey(t)
 		tu := noviTunelUMemoriji(t, kljucB, "gocop-test", kljucA.Public().(ed25519.PublicKey))
-		tu.web(t, "puno.primjer.hr:443", saMjestom(bezMjesta{}, tu.tunel.Handler()))
-		c, err := tu.klijent.DialTunel(t.Context(), kljucA, "gocop-test", nil, "https://puno.primjer.hr", kljucB.Public().(ed25519.PublicKey))
+		tu.web(t, "puno.example.test:443", saMjestom(bezMjesta{}, tu.tunel.Handler()))
+		c, err := tu.klijent.DialTunel(t.Context(), kljucA, "gocop-test", nil, "https://puno.example.test", kljucB.Public().(ed25519.PublicKey))
 		bezGreske(t, err)
 		defer c.Close()
 		pocetak := time.Now()
@@ -423,8 +423,8 @@ func TestTunelBezMjestaClanaOdbija(t *testing.T) {
 	uMjehuru(t, func(t *testing.T) {
 		kljucA, kljucB := newKey(t), newKey(t)
 		tu := noviTunelUMemoriji(t, kljucB, "gocop-test", kljucA.Public().(ed25519.PublicKey))
-		tu.web(t, "puno.primjer.hr:443", saMjestom(bezMjesta{}, tu.tunel.Handler()))
-		c, err := tu.klijent.DialTunel(t.Context(), kljucA, "gocop-test", nil, "https://puno.primjer.hr", kljucB.Public().(ed25519.PublicKey))
+		tu.web(t, "puno.example.test:443", saMjestom(bezMjesta{}, tu.tunel.Handler()))
+		c, err := tu.klijent.DialTunel(t.Context(), kljucA, "gocop-test", nil, "https://puno.example.test", kljucB.Public().(ed25519.PublicKey))
 		bezGreske(t, err)
 		defer c.Close()
 		e, err := razgovaraj(c)
@@ -453,10 +453,10 @@ func saMjestom(m MjestoVeze, next http.Handler) http.Handler {
 func TestNadogradnjaTunelaOgranicenaVelicinom(t *testing.T) {
 	uMjehuru(t, func(t *testing.T) {
 		tu := noviTunelUMemoriji(t, newKey(t), "gocop-test", nil)
-		tu.web(t, "dugi.primjer.hr:443", http.HandlerFunc(beskonacnoZaglavlje))
+		tu.web(t, "dugi.example.test:443", http.HandlerFunc(beskonacnoZaglavlje))
 		pocetak := time.Now()
-		_, _, err := tu.klijent.uTunel(t.Context(), "https://dugi.primjer.hr", PutTunela)
-		if !errors.Is(err, errOdgovorNadogradnje) || !strings.HasPrefix(err.Error(), "tunel https://dugi.primjer.hr: ") {
+		_, _, err := tu.klijent.uTunel(t.Context(), "https://dugi.example.test", PutTunela)
+		if !errors.Is(err, errOdgovorNadogradnje) || !strings.HasPrefix(err.Error(), "tunel https://dugi.example.test: ") {
 			t.Fatalf("beskonačno zaglavlje: %v", err)
 		}
 		if d := time.Since(pocetak); d > time.Second {
@@ -496,8 +496,8 @@ func TestNadogradnjaSVelikimZaglavljem(t *testing.T) {
 			},
 			Handler: tu.tunel.Handler().(websocket.Server).Handler,
 		}
-		tu.web(t, "velik.primjer.hr:443", ws)
-		c, err := tu.klijent.DialTunel(t.Context(), kljucA, "gocop-test", nil, "https://velik.primjer.hr", kljucB.Public().(ed25519.PublicKey))
+		tu.web(t, "velik.example.test:443", ws)
+		c, err := tu.klijent.DialTunel(t.Context(), kljucA, "gocop-test", nil, "https://velik.example.test", kljucB.Public().(ed25519.PublicKey))
 		bezGreske(t, err)
 		defer c.Close()
 		if e, err := razgovaraj(c); err != nil || e.Kind != "odgovor" {

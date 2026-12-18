@@ -16,7 +16,7 @@ func potvrdaProbe(t *testing.T) (PotvrdaPrava, NetworkKey) {
 	n := LoadNetworkKey("Izmišljena mreža", ed25519.NewKeyFromSeed(bytes.Repeat([]byte{7}, ed25519.SeedSize)))
 	p, err := n.PotpisiPotvrdu(PotvrdaPrava{Odluka: OdlukaPotvrdeno, VersionID: "01a18e02-83a4-7065-9f14-2f3a2fbe1f75",
 		Entitet: "users", Zapis: "racun-1", Otisak: "otisak", Prava: `{"zastavica":true}`, Nacin: NacinOdluka, Potvrdio: "Marko Markić (mmarkic)",
-		Racunalo: "cop-osijek"})
+		Racunalo: "cvor-a"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +36,7 @@ func potpisiSVremenom(n NetworkKey, p PotvrdaPrava) PotvrdaPrava {
 func TestPotvrdaPravaStalnogOblika(t *testing.T) {
 	p, n := potvrdaProbe(t)
 	if got := string(p.signedBytes()); got != `{"v":"potvrda-prava/1","mreza":"`+PublicKeyString(n.Public)+
-		`","odluka":"potvrdeno","versionId":"01a18e02-83a4-7065-9f14-2f3a2fbe1f75","entitet":"users","zapis":"racun-1","otisak":"otisak","prava":"{\"zastavica\":true}","nacin":"odluka","potvrdio":"Marko Markić (mmarkic)","racunalo":"cop-osijek","kad":1793361600}` {
+		`","odluka":"potvrdeno","versionId":"01a18e02-83a4-7065-9f14-2f3a2fbe1f75","entitet":"users","zapis":"racun-1","otisak":"otisak","prava":"{\"zastavica\":true}","nacin":"odluka","potvrdio":"Marko Markić (mmarkic)","racunalo":"cvor-a","kad":1793361600}` {
 		t.Errorf("oblik za potpis: %s", got)
 	}
 	if p.ID != "users:racun-1:01a18e02-83a4-7065-9f14-2f3a2fbe1f75:potvrdeno" || PrefiksPotvrda("users", "racun-1") != "users:racun-1:" {

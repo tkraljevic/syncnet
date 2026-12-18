@@ -73,21 +73,21 @@ func TestProvjeriPrimljenu(t *testing.T) {
 		v      Version
 		razlog error
 	}{
-		{"sada", verzija(sada, "cop-osijek"), nil},
-		{"jučer", verzija(sada.Add(-24*time.Hour), "cop-osijek"), nil},
-		{"na granici", verzija(sada.Add(NajviseUnaprijed), "cop-osijek"), nil},
-		{"iza granice", verzija(sada.Add(NajviseUnaprijed+time.Second), "cop-osijek"), ErrIzBuducnosti},
+		{"sada", verzija(sada, "cvor-a"), nil},
+		{"jučer", verzija(sada.Add(-24*time.Hour), "cvor-a"), nil},
+		{"na granici", verzija(sada.Add(NajviseUnaprijed), "cvor-a"), nil},
+		{"iza granice", verzija(sada.Add(NajviseUnaprijed+time.Second), "cvor-a"), ErrIzBuducnosti},
 		{"najkasnije moguće", Version{VersionID: "ffffffff-ffff-7fff-bfff-ffffffffffff", Entity: "stations", EntityID: "s1"}, ErrIzBuducnosti},
-		{"vlastita iz prošlosti", verzija(sada.Add(-time.Hour), "laptop-baranja"), nil},
-		{"vlastita sada", verzija(sada, "laptop-baranja"), nil},
-		{"vlastita ispred sata", verzija(sada.Add(time.Second), "laptop-baranja"), ErrVlastitaUnaprijed},
+		{"vlastita iz prošlosti", verzija(sada.Add(-time.Hour), "laptop-a"), nil},
+		{"vlastita sada", verzija(sada, "laptop-a"), nil},
+		{"vlastita ispred sata", verzija(sada.Add(time.Second), "laptop-a"), ErrVlastitaUnaprijed},
 		{"bez oznake", Version{Entity: "stations", EntityID: "s1"}, ErrBezOznake},
 		{"krivi oblik", Version{VersionID: "~", Entity: "stations", EntityID: "s1"}, ErrOblikOznake},
-		{"znak | u autoru", verzija(sada.Add(-time.Hour), "cop-osijek|ocitanja/16/2026"), ErrOblikAutora},
-		{"znak | u kanalu", Version{VersionID: oznakaU(sada, "000000000001"), Entity: "stations", EntityID: "s1", NodeID: "cop-osijek", Channel: "ocitanja/16|2026"}, ErrOblikAutora},
-		{"kanal očitanja", Version{VersionID: oznakaU(sada, "000000000001"), Entity: "stations", EntityID: "s1", NodeID: "cop-osijek", Channel: "ocitanja/16/2026"}, nil},
+		{"znak | u autoru", verzija(sada.Add(-time.Hour), "cvor-a|ocitanja/16/2026"), ErrOblikAutora},
+		{"znak | u kanalu", Version{VersionID: oznakaU(sada, "000000000001"), Entity: "stations", EntityID: "s1", NodeID: "cvor-a", Channel: "ocitanja/16|2026"}, ErrOblikAutora},
+		{"kanal očitanja", Version{VersionID: oznakaU(sada, "000000000001"), Entity: "stations", EntityID: "s1", NodeID: "cvor-a", Channel: "ocitanja/16/2026"}, nil},
 	} {
-		if err := ProvjeriPrimljenu(p.v, "laptop-baranja", sada); !errors.Is(err, p.razlog) {
+		if err := ProvjeriPrimljenu(p.v, "laptop-a", sada); !errors.Is(err, p.razlog) {
 			t.Errorf("%s: %v, očekivano %v", p.ime, err, p.razlog)
 		}
 	}
@@ -140,13 +140,13 @@ func TestOznakaIzaNajkasnije(t *testing.T) {
 // Knjigu ne mijenja.
 func TestNeispravneUKnjizi(t *testing.T) {
 	db := openTestDB(t)
-	rec := New(db, "laptop-baranja")
+	rec := New(db, "laptop-a")
 	ctx := context.Background()
 	sada := time.Now()
 	ubaci := func(id string) {
 		t.Helper()
 		if _, err := db.Exec(`INSERT INTO record_versions (version_id, entity, entity_id, node_id, supersedes, archived, payload, created_at, schema_version, channel)
-			VALUES (?, 'stations', 's1', 'cop-osijek', '', 0, '{}', ?, 1, '')`, id, sada.UTC()); err != nil {
+			VALUES (?, 'stations', 's1', 'cvor-a', '', 0, '{}', ?, 1, '')`, id, sada.UTC()); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -200,15 +200,15 @@ func TestGranicaSamoIzIspravnih(t *testing.T) {
 	r1, r2 := oznakaU(sada.Add(-4*time.Hour), "000000000001"), oznakaU(sada.Add(-3*time.Hour), "000000000002")
 	r3 := oznakaU(sada.Add(-2*time.Hour), "000000000003")
 	db := openTestDB(t)
-	p := New(db, "laptop-baranja")
-	if _, err := p.Apply(ctx, []Version{ver(r1, "cop-osijek", kanal), ver(r2, "cop-osijek", kanal), ver(r1[:35]+"9", "ured", "")}); err != nil {
+	p := New(db, "laptop-a")
+	if _, err := p.Apply(ctx, []Version{ver(r1, "cvor-a", kanal), ver(r2, "cvor-a", kanal), ver(r1[:35]+"9", "ured", "")}); err != nil {
 		t.Fatal(err)
 	}
 	for _, v := range []Version{
-		ver(oznakaU(sada.Add(-5*time.Hour), "00000000000f"), "cop-osijek|"+kanal, ""),
-		ver("~", "cop-osijek", kanal),
+		ver(oznakaU(sada.Add(-5*time.Hour), "00000000000f"), "cvor-a|"+kanal, ""),
+		ver("~", "cvor-a", kanal),
 		ver("ffffffff-ffff-7fff-bfff-ffffffffffff", "ured", ""),
-		ver(oznakaU(sada.Add(NajviseUnaprijed+time.Minute), "000000000004"), "cop-osijek", kanal),
+		ver(oznakaU(sada.Add(NajviseUnaprijed+time.Minute), "000000000004"), "cvor-a", kanal),
 	} {
 		ubaciMimoProvjere(t, db, v)
 	}
@@ -216,7 +216,7 @@ func TestGranicaSamoIzIspravnih(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := granica[FrontierKey("cop-osijek", kanal)]; got != r2 {
+	if got := granica[FrontierKey("cvor-a", kanal)]; got != r2 {
 		t.Errorf("granica autora u kanalu %q, očekivano %q", got, r2)
 	}
 	if got := granica["ured"]; got != r1[:35]+"9" {
@@ -227,8 +227,8 @@ func TestGranicaSamoIzIspravnih(t *testing.T) {
 	}
 
 	// autor ima r3, i to drugoj strani pošalje
-	a := New(openTestDB(t), "cop-osijek")
-	if _, err := a.Apply(ctx, []Version{ver(r1, "cop-osijek", kanal), ver(r2, "cop-osijek", kanal), ver(r3, "cop-osijek", kanal)}); err != nil {
+	a := New(openTestDB(t), "cvor-a")
+	if _, err := a.Apply(ctx, []Version{ver(r1, "cvor-a", kanal), ver(r2, "cvor-a", kanal), ver(r3, "cvor-a", kanal)}); err != nil {
 		t.Fatal(err)
 	}
 	delta, err := a.Delta(ctx, granica, nil, 5000)
@@ -249,15 +249,15 @@ func TestSazimanjeCuvaVerzijuGranice(t *testing.T) {
 		func(r *Recorder) error { _, err := r.ProrijediZamijenjene(ctx, "readings"); return err },
 	} {
 		db := openTestDB(t)
-		r := New(db, "laptop-baranja")
+		r := New(db, "laptop-a")
 		prva, druga := oznakaU(staro, "000000000001"), oznakaU(staro.Add(time.Hour), "000000000002")
 		// druga je zadnja verzija autora koju granica broji, ali ne i zadnja
 		// verzija svog zapisa
 		for _, v := range []Version{
-			{VersionID: prva, Entity: "readings", EntityID: "z1", NodeID: "cop-osijek", Channel: kanal, CreatedAt: staro},
-			{VersionID: druga, Entity: "readings", EntityID: "z2", NodeID: "cop-osijek", Channel: kanal, CreatedAt: staro},
+			{VersionID: prva, Entity: "readings", EntityID: "z1", NodeID: "cvor-a", Channel: kanal, CreatedAt: staro},
+			{VersionID: druga, Entity: "readings", EntityID: "z2", NodeID: "cvor-a", Channel: kanal, CreatedAt: staro},
 			{VersionID: oznakaU(staro.Add(2*time.Hour), "000000000003"), Entity: "readings", EntityID: "z2", NodeID: "ured", Channel: kanal, CreatedAt: staro},
-			{VersionID: "~", Entity: "readings", EntityID: "z3", NodeID: "cop-osijek", Channel: kanal, CreatedAt: staro},
+			{VersionID: "~", Entity: "readings", EntityID: "z3", NodeID: "cvor-a", Channel: kanal, CreatedAt: staro},
 		} {
 			ubaciMimoProvjere(t, db, v)
 		}
@@ -265,7 +265,7 @@ func TestSazimanjeCuvaVerzijuGranice(t *testing.T) {
 			t.Fatal(err)
 		}
 		granica, err := r.Frontier(ctx)
-		if err != nil || granica[FrontierKey("cop-osijek", kanal)] != druga {
+		if err != nil || granica[FrontierKey("cvor-a", kanal)] != druga {
 			t.Errorf("granica nakon brisanja %v, %v", granica, err)
 		}
 	}
@@ -275,9 +275,9 @@ func TestSazimanjeCuvaVerzijuGranice(t *testing.T) {
 // grešku čitanja, a ne prazan popis
 func TestCitanjeNecitljivogRetka(t *testing.T) {
 	db := openTestDB(t)
-	r := New(db, "laptop-baranja")
+	r := New(db, "laptop-a")
 	if _, err := db.Exec(`INSERT INTO record_versions (version_id, entity, entity_id, node_id, supersedes, archived, payload, created_at, schema_version, channel)
-		VALUES ('0190a000-0000-7000-8000-000000000001', 'stations', 's1', 'cop-osijek', '', 0, '{}', 'nije vrijeme', 1, '')`); err != nil {
+		VALUES ('0190a000-0000-7000-8000-000000000001', 'stations', 's1', 'cvor-a', '', 0, '{}', 'nije vrijeme', 1, '')`); err != nil {
 		t.Fatal(err)
 	}
 	if vv, err := r.History(context.Background(), "stations", "s1"); err == nil {

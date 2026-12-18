@@ -31,8 +31,8 @@ func TestPospremiVrstu(t *testing.T) {
 	v1 := upisi("kisa v1", vrsta, "ovdje", paket("kisa"))
 	v2 := upisi("kisa v2", vrsta, "ovdje", paket("kisa"))
 	v3 := upisi("kisa v3", vrsta, "ovdje", paket("kisa"))
-	primljen := upisi("drava v1", vrsta, "server")
-	drugi := upisi("drava v2", vrsta, "ovdje", paket("drava"), Veza{Entitet: "akt", EntitetID: "a1", Uloga: "prilog"})
+	primljen := upisi("zapis v1", vrsta, "server")
+	drugi := upisi("zapis v2", vrsta, "ovdje", paket("zapis"), Veza{Entitet: "akt", EntitetID: "a1", Uloga: "prilog"})
 	pdf := upisi("%PDF sken", drugaVrsta, "ovdje", Veza{Entitet: "akt", EntitetID: "a2", Uloga: "sken"})
 	stara := Otisak([]byte("kisa v0"))
 	nova := Otisak([]byte("kisa v4"))
@@ -47,14 +47,14 @@ func TestPospremiVrstu(t *testing.T) {
 		t.Fatal(err)
 	}
 	if n != 2 {
-		t.Errorf("obrisano %d sadržaja, očekivana 2 (kisa v1 i primljeni drava v1)", n)
+		t.Errorf("obrisano %d sadržaja, očekivana 2 (kisa v1 i primljeni zapis v1)", n)
 	}
 	for o, htio := range map[string]bool{v1: false, v2: true, v3: true, primljen: false, drugi: true, pdf: true} {
 		if s.Ima(ctx, o) != htio {
 			t.Errorf("%s: na računalu %v, očekivano %v", o[:8], !htio, htio)
 		}
 	}
-	if s.ImaVezu(ctx, drugi, paket("drava")) {
+	if s.ImaVezu(ctx, drugi, paket("zapis")) {
 		t.Error("paketu koji drži i drugi zapis nije maknuta veza kazala")
 	}
 	if !s.ImaVezu(ctx, drugi, Veza{Entitet: "akt", EntitetID: "a1", Uloga: "prilog"}) {

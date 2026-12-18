@@ -170,11 +170,11 @@ func TestWebSocketKrozTLSPrekoMreze(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		m := NovaMreza()
 		m.Kasnjenje = 10 * time.Millisecond
-		s, err := m.Slusaj("cop.primjer.hr:443")
+		s, err := m.Slusaj("cop.example.test:443")
 		if err != nil {
 			t.Fatal(err)
 		}
-		cert := certifikat(t, "cop.primjer.hr")
+		cert := certifikat(t, "cop.example.test")
 		primio := make(chan okvir, 1)
 		zavrsio := make(chan struct{})
 		mux := http.NewServeMux()
@@ -203,15 +203,15 @@ func TestWebSocketKrozTLSPrekoMreze(t *testing.T) {
 			stao <- srv.Serve(tls.NewListener(s, &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS13}))
 		}()
 
-		veza, err := m.DialContext(context.Background(), "tcp", "cop.primjer.hr:443")
+		veza, err := m.DialContext(context.Background(), "tcp", "cop.example.test:443")
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer veza.Close() // pusti rukovatelja i kad test stane prije kraja; preuzetu vezu srv.Close ne zatvara
 		korijeni := x509.NewCertPool()
 		korijeni.AddCert(cert.Leaf)
-		tc := tls.Client(veza, &tls.Config{RootCAs: korijeni, ServerName: "cop.primjer.hr", MinVersion: tls.VersionTLS13})
-		cfg, err := websocket.NewConfig("wss://cop.primjer.hr/razmjena/tunel", "https://cop.primjer.hr")
+		tc := tls.Client(veza, &tls.Config{RootCAs: korijeni, ServerName: "cop.example.test", MinVersion: tls.VersionTLS13})
+		cfg, err := websocket.NewConfig("wss://cop.example.test/razmjena/tunel", "https://cop.example.test")
 		if err != nil {
 			t.Fatal(err)
 		}

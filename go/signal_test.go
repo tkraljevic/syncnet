@@ -1,7 +1,7 @@
 package syncnet
 
 // Signal i sastajalište kroz mrežu u memoriji (sastajaliste.go, signal.go):
-// web poslužitelj s certifikatom za cop.primjer.hr, kao Cloudflare ispred
+// web poslužitelj s certifikatom za cop.example.test, kao Cloudflare ispred
 // stalnog čvora, i sastajalište R na /razmjena/signal. Sve teče u mjehuru,
 // pa rokovi od 75 s i 10 min prolaze odmah.
 
@@ -27,7 +27,7 @@ import (
 
 const (
 	protokolSignala = "gocop-test"
-	adresaSignala   = "https://cop.primjer.hr"
+	adresaSignala   = "https://cop.example.test"
 )
 
 // sastajalisteUMemoriji je R u mreži u memoriji i članovi kojima vjeruje
@@ -47,7 +47,7 @@ type sastajalisteUMemoriji struct {
 
 func novoSastajalisteUMemoriji(t *testing.T) *sastajalisteUMemoriji {
 	t.Helper()
-	cert, korijeni := webCertifikat(t, "cop.primjer.hr")
+	cert, korijeni := webCertifikat(t, "cop.example.test")
 	su := &sastajalisteUMemoriji{m: nettest.NovaMreza(), kljucR: newKey(t), korijeni: korijeni, clanovi: map[string]string{}, naR: make(chan PotpisanaPoruka, 8)}
 	su.m.Kasnjenje = kasnjenjeTunela
 	r, err := NovoSastajaliste(PostavkeSastajalista{Priv: su.kljucR, Protokol: protokolSignala, Vjeruje: su.vjeruje, Ime: su.ime, Javi: su.javi, Sat: time.Now})
@@ -66,7 +66,7 @@ func novoSastajalisteUMemoriji(t *testing.T) *sastajalisteUMemoriji {
 		su.mu.Unlock()
 		h.ServeHTTP(w, req.WithContext(ctx))
 	}))
-	s, err := su.m.Slusaj("cop.primjer.hr:443")
+	s, err := su.m.Slusaj("cop.example.test:443")
 	bezGreske(t, err)
 	srv := &http.Server{Handler: mux, ErrorLog: log.New(io.Discard, "", 0)}
 	t.Cleanup(func() { r.Zatvori(); srv.Close() })
@@ -284,7 +284,7 @@ func TestSignalOdbijeni(t *testing.T) {
 
 		bez := su.klijent(kljucA)
 		bez.Kljuc = func(context.Context) (ed25519.PublicKey, error) {
-			return nil, fmt.Errorf("%w: cop-osijek", ErrNepoznatCvorSastajalista)
+			return nil, fmt.Errorf("%w: cvor-a", ErrNepoznatCvorSastajalista)
 		}
 		pokreni(t, bez)
 		cekajStanje(t, bez, "nepoznat čvor", func(st StanjeSignala) bool { return st.Kod == KodSignalaNepoznatCvor })

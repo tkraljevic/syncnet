@@ -24,11 +24,11 @@ import (
 	"github.com/tkraljevic/syncnet/go/nettest"
 )
 
-// lazniSastajaliste je web poslužitelj na cop.primjer.hr koji na putu
+// lazniSastajaliste je web poslužitelj na cop.example.test koji na putu
 // signala dovrši TLS (s ALPN-om signala ili bez njega) i preda vezu testu
 func lazniSastajaliste(t *testing.T, kljuc ed25519.PrivateKey, saALPN bool, odgovor func(*vezaSignala)) *KlijentTunela {
 	t.Helper()
-	cert, korijeni := webCertifikat(t, "cop.primjer.hr")
+	cert, korijeni := webCertifikat(t, "cop.example.test")
 	m := nettest.NovaMreza()
 	cfg, err := tlsPosluziteljaSignala(kljuc, protokolSignala)
 	bezGreske(t, err)
@@ -45,7 +45,7 @@ func lazniSastajaliste(t *testing.T, kljuc ed25519.PrivateKey, saALPN bool, odgo
 		}
 		odgovor(&vezaSignala{c: tc})
 	}})
-	s, err := m.Slusaj("cop.primjer.hr:443")
+	s, err := m.Slusaj("cop.example.test:443")
 	bezGreske(t, err)
 	srv := &http.Server{Handler: mux, ErrorLog: log.New(io.Discard, "", 0)}
 	t.Cleanup(func() { srv.Close() })
@@ -151,7 +151,7 @@ func TestSignalPokvareno(t *testing.T) {
 		pokreni(t, pokvaren)
 		cekajStanje(t, pokvaren, "pokvaren ključ", func(st StanjeSignala) bool { return st.Kod == KodSignalaNedostupno })
 		negdje := su.klijent(newKey(t))
-		negdje.Adresa = "https://nepoznat.primjer.hr"
+		negdje.Adresa = "https://nepoznat.example.test"
 		pokreni(t, negdje)
 		cekajStanje(t, negdje, "nema poslužitelja", func(st StanjeSignala) bool { return st.Kod == KodSignalaNedostupno })
 	})

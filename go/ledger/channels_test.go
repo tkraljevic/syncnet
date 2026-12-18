@@ -16,7 +16,7 @@ func TestGranicaPoKanaluIDeltaPoPretplati(t *testing.T) {
 	if _, err := rec.Record(ctx, db, "sections", "B.16.1", probni{"dionica", 1}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := rec.RecordIn(ctx, db, ChannelFor(ChannelReadings, 16, 2026), "readings", "r-16", probni{"BP16", 300}); err != nil {
+	if _, err := rec.RecordIn(ctx, db, ChannelFor(ChannelReadings, 16, 2026), "readings", "r-16", probni{"Područje 16", 1}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := rec.RecordIn(ctx, db, ChannelFor(ChannelReadings, 15, 2026), "readings", "r-15", probni{"BP15", 200}); err != nil {
@@ -33,7 +33,7 @@ func TestGranicaPoKanaluIDeltaPoPretplati(t *testing.T) {
 		}
 	}
 
-	// prazan čvor koji prati samo BP 16 dobiva zajedničko i BP 16, ne i BP 15
+	// prazan čvor koji prati samo područje 16 dobiva zajedničko i 16, ne i 15
 	only16 := func(ch string) bool { return ch == "" || ch == "ocitanja/16/2026" }
 	delta, err := rec.Delta(ctx, map[string]string{}, only16, 100)
 	if err != nil {

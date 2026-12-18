@@ -13,7 +13,7 @@ import (
 // kojeg nema u knjizi u mapi nema
 func TestZadnjeZapisa(t *testing.T) {
 	db := openTestDB(t)
-	rec := New(db, "cop-osijek")
+	rec := New(db, "cvor-a")
 	ctx := context.Background()
 	upisi := func(id string, prag int) {
 		t.Helper()

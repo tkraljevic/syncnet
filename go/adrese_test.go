@@ -57,14 +57,14 @@ func TestNalazenjeUredjajaPoImenu(t *testing.T) {
 	port := lazniGlasnik(t,
 		[]byte("nije beacon"),
 		beacon(t, Beacon{Protocol: "gocop-proba", Name: "bez imena uređaja"}),
-		beacon(t, Beacon{Protocol: "drugi-program", DeviceID: "ured-vukovar", ExchangePort: 4712}),
-		beacon(t, Beacon{Protocol: "gocop-proba", DeviceID: "laptop-baranja", Name: "Laptop Baranja", ExchangePort: 4711}),
+		beacon(t, Beacon{Protocol: "drugi-program", DeviceID: "ured-b", ExchangePort: 4712}),
+		beacon(t, Beacon{Protocol: "gocop-proba", DeviceID: "laptop-a", Name: "Laptop A", ExchangePort: 4711}),
 	)
-	f, ok := FindDevice("gocop-proba", "laptop-baranja", time.Second, port)
-	if !ok || f.Addr != "127.0.0.1" || f.ExchangePort != 4711 || f.Name != "Laptop Baranja" {
+	f, ok := FindDevice("gocop-proba", "laptop-a", time.Second, port)
+	if !ok || f.Addr != "127.0.0.1" || f.ExchangePort != 4711 || f.Name != "Laptop A" {
 		t.Errorf("laptop: %+v %v", f, ok)
 	}
-	if f, ok := FindDevice("gocop-proba", "ured-vukovar", 300*time.Millisecond, port); ok {
+	if f, ok := FindDevice("gocop-proba", "ured-b", 300*time.Millisecond, port); ok {
 		t.Errorf("nađen uređaj drugog programa: %+v", f)
 	}
 }
@@ -80,7 +80,7 @@ func TestGlasnikNaZauzetomPortu(t *testing.T) {
 	// rok samo da test ne stoji ako bi port ipak bio slobodan
 	ctx, otkazi := context.WithTimeout(context.Background(), 5*time.Second)
 	defer otkazi()
-	err = Announce(ctx, "gocop-proba", port, func() Beacon { return Beacon{DeviceID: "laptop-baranja"} })
+	err = Announce(ctx, "gocop-proba", port, func() Beacon { return Beacon{DeviceID: "laptop-a"} })
 	if err == nil {
 		t.Error("glasnik je pokrenut na zauzetom portu")
 	}
@@ -92,7 +92,7 @@ func TestGlasnikStaneSKrajemRada(t *testing.T) {
 	ctx, otkazi := context.WithCancel(context.Background())
 	kraj := make(chan error, 1)
 	go func() {
-		kraj <- Announce(ctx, "gocop-proba", 0, func() Beacon { return Beacon{DeviceID: "laptop-baranja"} })
+		kraj <- Announce(ctx, "gocop-proba", 0, func() Beacon { return Beacon{DeviceID: "laptop-a"} })
 	}()
 	otkazi()
 	select {

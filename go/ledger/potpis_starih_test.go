@@ -44,7 +44,7 @@ func redakStarih(t *testing.T, rec *Recorder, id string) Version {
 func TestPotpisiVlastiteStare(t *testing.T) {
 	ctx := context.Background()
 	db := openTestDB(t)
-	rec := New(db, "cop-osijek")
+	rec := New(db, "cvor-a")
 	stroge := []string{"users", "duties"}
 	upisi := func(kanal, entitet, zapis string) string {
 		t.Helper()
@@ -64,7 +64,7 @@ func TestPotpisiVlastiteStare(t *testing.T) {
 	nestrog := upisi("", "stations", "st1")
 	krivKanal := upisi("a|b", "users", "u2")
 	tudja := fiksna("01950000-0000-7000-8000-000000000001", "users", "u3", "laptop-a", "", pocetak)
-	primljenaVlastita := fiksna("01950000-0000-7000-8000-000000000002", "users", "u4", "cop-osijek", "", pocetak)
+	primljenaVlastita := fiksna("01950000-0000-7000-8000-000000000002", "users", "u4", "cvor-a", "", pocetak)
 	if _, err := rec.Apply(ctx, []Version{tudja, primljenaVlastita}); err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +73,7 @@ func TestPotpisiVlastiteStare(t *testing.T) {
 		t.Fatal(err)
 	}
 	// vlastita verzija s oznakom ispred sata (ErrVlastitaUnaprijed)
-	buduca := fiksna(oznakaZa(time.Now().Add(time.Hour)), "users", "u5", "cop-osijek", "", pocetak)
+	buduca := fiksna(oznakaZa(time.Now().Add(time.Hour)), "users", "u5", "cvor-a", "", pocetak)
 	if _, err := db.Exec(`INSERT INTO record_versions (version_id, entity, entity_id, node_id, payload, created_at, primljeno)
 		VALUES (?, ?, ?, ?, ?, ?, ?)`, buduca.VersionID, buduca.Entity, buduca.EntityID, buduca.NodeID, string(buduca.Payload), pocetak, pocetak); err != nil {
 		t.Fatal(err)
@@ -152,7 +152,7 @@ func TestPotpisiVlastiteStareUSerijama(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
 			db := openTestDB(t)
-			rec := New(db, "cop-osijek")
+			rec := New(db, "cvor-a")
 			tx, err := db.Begin()
 			if err != nil {
 				t.Fatal(err)
@@ -230,7 +230,7 @@ func TestPotpisiVlastiteStareGreskeBaze(t *testing.T) {
 		t.Run(tc.ime, func(t *testing.T) {
 			ctx := context.Background()
 			db := openTestDB(t)
-			rec := New(db, "cop-osijek")
+			rec := New(db, "cvor-a")
 			if _, err := rec.Record(ctx, db, "users", "u1", map[string]string{"ime": "Ana Horvat"}); err != nil {
 				t.Fatal(err)
 			}
@@ -249,7 +249,7 @@ func TestPotpisiVlastiteStareGreskeBaze(t *testing.T) {
 func TestPotpisiVlastiteStarePrazanPotpis(t *testing.T) {
 	ctx := context.Background()
 	db := openTestDB(t)
-	rec := New(db, "cop-osijek")
+	rec := New(db, "cvor-a")
 	id, err := rec.Record(ctx, db, "users", "u1", map[string]string{"ime": "Ana Horvat"})
 	if err != nil {
 		t.Fatal(err)

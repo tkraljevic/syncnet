@@ -94,7 +94,7 @@ func (p *PrijavaBrisanja) brise(kanal string) bool {
 // ovaj čvor, u bilo kojem kanalu; idIzraz je stupac s oznakom zapisa
 // (npr. "biljeske.id"). Plus ispred node_id drži upit na indeksu po
 // zapisu: bez njega SQLite zna izabrati indeks po čvoru i za svaki redak
-// proći sve verzije ovog čvora (na kopiji baze laptopa 36 s umjesto 3 ms).
+// proći sve verzije ovog čvora (na velikoj bazi 36 s umjesto 3 ms).
 func UvjetVlastito(entitet, idIzraz string) string {
 	return "EXISTS (SELECT 1 FROM record_versions v WHERE v.entity = '" + entitet + "' AND v.entity_id = " + idIzraz + " AND +v.node_id = @cvor)"
 }

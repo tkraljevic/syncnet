@@ -565,7 +565,7 @@ func (s *Service) PotpisnikPaketa(ctx context.Context, izdao string, javni ed255
 	return PotpisnikClan, nil
 }
 
-// CopIme je naziv datoteke paketa: gocop-dnevnici-bp16-2026_v3.cop
+// CopIme je naziv datoteke paketa: gocop-dnevnici-bp7-2026_v3.cop
 func CopIme(m CopManifest) string {
 	k := strings.NewReplacer("/", "-").Replace(m.Obuhvat.Kljuc())
 	return fmt.Sprintf("gocop-%s_v%d.cop", k, m.Izdanje)

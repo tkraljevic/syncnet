@@ -36,7 +36,7 @@ func TestGranicaPreskakanjemIstaKaoGrupiranjem(t *testing.T) {
 	ctx := context.Background()
 	sada := time.Now()
 	db := openTestDB(t)
-	p := New(db, "laptop-baranja")
+	p := New(db, "laptop-a")
 	broj := 0
 	ver := func(kad time.Time, autor, kanal string) Version {
 		broj++
@@ -44,7 +44,7 @@ func TestGranicaPreskakanjemIstaKaoGrupiranjem(t *testing.T) {
 		return Version{VersionID: id, Entity: "readings", EntityID: id, NodeID: autor, Channel: kanal, CreatedAt: sada}
 	}
 	var ispravne []Version
-	for i, autor := range []string{"cop-osijek", "laptop-baranja", "ured", "zz-zadnji"} {
+	for i, autor := range []string{"cvor-a", "laptop-a", "ured", "zz-zadnji"} {
 		for j, kanal := range []string{"", "ocitanja/16/2026", "ocitanja/17/2026", "dnevnici/16/2026"} {
 			if (i+j)%3 == 2 {
 				continue // ne pišu svi autori u sve kanale
@@ -58,9 +58,9 @@ func TestGranicaPreskakanjemIstaKaoGrupiranjem(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, v := range []Version{
-		ver(sada.Add(-time.Hour), "cop-osijek|ocitanja/16/2026", ""),
+		ver(sada.Add(-time.Hour), "cvor-a|ocitanja/16/2026", ""),
 		ver(sada.Add(-time.Hour), "ured", "ocitanja|16"),
-		ver(sada.Add(NajviseUnaprijed+time.Minute), "cop-osijek", "ocitanja/16/2026"),
+		ver(sada.Add(NajviseUnaprijed+time.Minute), "cvor-a", "ocitanja/16/2026"),
 		ver(sada.Add(NajviseUnaprijed+time.Hour), "samo-buducnost", ""),
 		{VersionID: "~", Entity: "readings", EntityID: "~", NodeID: "ured", Channel: "", CreatedAt: sada},
 		{VersionID: "ffffffff-ffff-7fff-bfff-ffffffffffff", Entity: "readings", EntityID: "f", NodeID: "a-krivi", Channel: "x", CreatedAt: sada},

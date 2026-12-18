@@ -57,7 +57,7 @@ func noviTriPuta(t *testing.T) *triPuta {
 // memoriji, s ogradom o; vjeruju istim članovima kao WEB sync
 func (tp *triPuta) pokreniTCPiTunel(t *testing.T, o *Ograda) {
 	t.Helper()
-	cert, korijeni := webCertifikat(t, "cop.primjer.hr")
+	cert, korijeni := webCertifikat(t, "cop.example.test")
 	tp.m = nettest.NovaMreza()
 	tp.klijent = &KlijentTunela{TLS: &tls.Config{RootCAs: korijeni}, Dial: tp.m.DialContext}
 	ln, err := tp.m.Slusaj(adresaPortaB)
@@ -65,7 +65,7 @@ func (tp *triPuta) pokreniTCPiTunel(t *testing.T, o *Ograda) {
 	tunel := NoviTunel()
 	mux := http.NewServeMux()
 	mux.Handle("GET "+PutTunela, tunel.Handler())
-	web, err := tp.m.Slusaj("cop.primjer.hr:443")
+	web, err := tp.m.Slusaj("cop.example.test:443")
 	bezGreske(t, err)
 	srv := &http.Server{Handler: mux, ErrorLog: log.New(io.Discard, "", 0)}
 	t.Cleanup(func() { srv.Close() })
@@ -130,7 +130,7 @@ func (tp *triPuta) nazovi(t *testing.T, put Put, priv ed25519.PrivateKey) (*Conn
 		bezGreske(t, err)
 		return DialExchangeOn(t.Context(), raw, priv, "testproto", nil, adresaPortaB, tp.b.kljuc)
 	case PutKrozTunel:
-		return tp.klijent.DialTunel(t.Context(), priv, "testproto", nil, "https://cop.primjer.hr", tp.b.kljuc)
+		return tp.klijent.DialTunel(t.Context(), priv, "testproto", nil, "https://cop.example.test", tp.b.kljuc)
 	}
 	return tp.sesija.Razgovor(t.Context())
 }
@@ -139,7 +139,7 @@ func (tp *triPuta) nazovi(t *testing.T, put Put, priv ed25519.PrivateKey) (*Conn
 func skripta(c *Conn) ([]string, error) {
 	var odgovori []string
 	for _, vrsta := range []string{"frontier", "delta", "done"} {
-		e, err := NewEnvelope(vrsta, map[string]any{"verzije": []int{1, 2, 3}, "tekst": "Drava, Osijek"})
+		e, err := NewEnvelope(vrsta, map[string]any{"verzije": []int{1, 2, 3}, "tekst": "Postaja A, kanal B"})
 		if err != nil {
 			return nil, err
 		}

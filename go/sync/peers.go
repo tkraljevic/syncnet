@@ -496,7 +496,7 @@ func (s *Service) exchangePortOf(p Peer) string {
 
 // jePort javlja je li tekst port: broj od 1 do 65535. Adresa tunela i
 // adresa koja nije IP prođu kroz net.SplitHostPort bez greške: iz
-// „https://cop.primjer.hr” izađe port „//cop.primjer.hr”, a iz „p2p:x” „x”.
+// „https://cop.example.test” izađe port „//cop.example.test”, a iz „p2p:x” „x”.
 func jePort(p string) bool {
 	n, err := strconv.ParseUint(p, 10, 16)
 	return err == nil && n > 0
