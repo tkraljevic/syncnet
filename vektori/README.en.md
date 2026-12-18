@@ -99,8 +99,8 @@ the code `7KQ4-M2XD`.
   syncnet grows out of computed the outcome with its own version signature
   check. The rows cover these cases: only one of the two fields, an empty
   field next to the other one with a space or a newline, key and
-  signature with a space or tab before or after, with a newline (`\n` or `\r\n`) after, in the
-  middle or in the padding, without padding and with extra padding, with
+  signature with a space or tab before or after, with a newline (`\n` or
+  `\r\n`) after, in the middle or in the padding, without padding and with extra padding, with
   extra bits in the last character, in the URL alphabet, too short and
   too long. They also cover a key signed over another encoding of the same
   bytes (rows `_stari_potpis`), a 32-byte key that is not a point on the
@@ -124,7 +124,7 @@ empty), `zelje` (wants), `sadrzaj` (content) and `done`. Next to them: one
 version and the credentials of computer A, the same ones that the wire
 vectors put into the certificate; a delta with a version whose payload
 carries `<`, `>` and `&`; and `sadrzajBezKanala`: a content item in the
-common channel, in which the field `kanal` is left out.
+common channel, in which the field `kanal` is omitted.
 
 Since 26 Nov 2026 the file also holds:
 
@@ -179,7 +179,7 @@ backup. The full certificate is not a vector, because its serial number
 and expiry depend on the clock.
 
 For the version signature the vectors show the bytes and the outcome of
-the signature check alone. They do not cover a signed bundle row, or the
+the signature check alone. They do not cover a signed bundle line, or the
 receiver's decisions that depend on the ledger and the memberships: a key
 that is not bound to `node_id`, a membership that arrives in the same
 delta, the stricter rule for an unsigned version from a computer with the

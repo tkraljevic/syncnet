@@ -163,7 +163,7 @@ JSON objects, one after another.
    | `deviceId` | text | computer name |
    | `name` | text | display name for people |
    | `version` | text | application release |
-   | `meta` | map text → text, absent when empty | what the application wants to report before the decision; claim, not proof |
+   | `meta` | map text → text, omitted when empty | what the application wants to report before the decision; claim, not proof |
    | `sas` | integer | code agreement revision; must be at least 2 |
 
 2. Code agreement with commitment. Each side picks a random 32-byte
@@ -197,7 +197,7 @@ JSON objects, one after another.
    until both sides confirm.
 
 `payload` in `Confirm` carries what pairing hands over. It is a JSON
-object, and empty fields are left out:
+object, and empty fields are omitted:
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -206,7 +206,7 @@ object, and empty fields are left out:
 | `mine` | membership (section 7) | the sender's membership |
 | `for_you` | membership (section 7) | new membership for the other side; only when the sender may admit members and the application allows it |
 
-When `approved` is false, `payload` is left out. When the sender has
+When `approved` is false, `payload` is omitted. When the sender has
 confirmed but is not in any network, goCOP sends `"payload":null`. The
 receiver must read `null` as an empty object.
 
@@ -448,10 +448,10 @@ application shares one project with another person; a computer of another
 agency receives only the channels of one river, read-only and with an end
 date.
 
-The grant is a separate record, not a membership with a restriction. So a
-computer that does not know grants does not let such a computer through
-the door, because it is not a member, and so cannot send it too much. So
-no new capability tag is needed.
+The grant is a separate record, not a membership with a restriction. A
+computer that does not know grants therefore does not let such a computer
+through the door, because it is not a member, and so it cannot send it
+too much. That is why no new capability tag is needed.
 
 **Who signs it.** Only the network key. The network is the owner of the
 scope being shared. An authorized admitter does not sign grants.
@@ -974,7 +974,7 @@ is full or truncated, but only while the state keeps moving.
 | `vrste` | map text → integer | record type → highest schema the sender understands |
 | `cekaNadogradnju` | integer | how many records at the sender are waiting for a newer application |
 | `uloge` | list of text | tags the application reports about the computer; for display only |
-| `karta` | `{otisak, slozena, dijelova, svih}` | what the application reports about the map the computer holds outside the network; for display only |
+| `karta` | `{otisak, slozena, dijelova, svih}` | what the application reports about the map the computer holds for offline use; for display only |
 
 All fields except `frontier` are omitted when empty. The types of the
 fields `mogucnosti`, `vrste` and `cekaNadogradnju` must never change: a
@@ -985,7 +985,7 @@ release.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `granica` | map frontier key → version identifier | the largest version that the sender of the message rejected from the receiver |
+| `granica` | map frontier key → version identifier | the highest version that the sender of the message rejected from the receiver |
 
 It is sent even when empty.
 
@@ -1189,8 +1189,8 @@ a computer.
 
 **Receiving.** The signature is checked right after the rules in the
 list above, also when the sender does not have the tag. This is before
-wants, application acceptance and the highest version (section 10,
-step 5).
+wants, application acceptance and the largest allowed version (section
+10, step 5).
 
 - A field with empty text or `null` counts as absent.
 - A version that carries `potpis` or `kljuc_autora` passes only when the
@@ -1614,7 +1614,7 @@ Import also rejects a bundle:
 Import does not check `ukljuceno` in the manifest.
 
 `sadrzaji.json` is a JSON array. An item has the fields `otisak` (64
-lowercase hex characters), `vrsta`, `bajtova` (integer), `kanal` (left out
+lowercase hex characters), `vrsta`, `bajtova` (integer), `kanal` (omitted
 when empty) and `ukljucen` (bool). A bundle with no content has `null`,
 and an empty array is also accepted. There must not be anything after the
 array. The same fingerprint may be in the list only once.
@@ -1639,7 +1639,7 @@ ones. `rupe` (gaps) is a map from frontier key to `{"od": …, "do": …}`:
 the range of version identifiers (od, do] of that key for which the issuer
 does not vouch that it has the whole range. It has the same form as `rupe` in the
 delta (section 11). An empty `od` means from the start of the sequence.
-Without gaps the field is left out.
+Without gaps the field is omitted.
 
 The signed input is text, one line per field: name, tab, value, newline.
 In this order:
@@ -1675,7 +1675,7 @@ revision.
 
 **Coverage** (`obuhvat`) is an object in the manifest with the fields
 `vrsta`, `sektor`, `area_id`, `od` and `do`. Empty fields and zeros are
-left out. It goes into the signature as the text `<vrsta>/<gdje>/<kad>`:
+omitted. It goes into the signature as the text `<vrsta>/<gdje>/<kad>`:
 
 - vrsta is `vrsta`, or `sve` when it is empty;
 - gdje is `bp<area_id>` when `area_id` is greater than 0, otherwise
@@ -1729,7 +1729,7 @@ with lower receive limits will reject valid messages.
 
 An older release must not get stuck or crash.
 
-1. A new optional message field needs no tag. It is left out when empty,
+1. A new optional message field needs no tag. It is omitted when empty,
    so a message without it stays the same byte for byte.
 2. An existing field does not change: not its name, its type or its
    meaning. A new form goes under a new name.
