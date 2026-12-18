@@ -28,7 +28,9 @@ Povjerenje ima tri sloja:
    mreže, ili ključem računala koje je mreža ovlastila da prima članove.
 3. **Opoziv.** Potpisan zapis koji članstvo ili ovlast poništava.
 
-Razmjena ide samo među članovima iste mreže.
+Razmjena ide samo među članovima iste mreže. Nacrt u odjeljku 7 dodaje
+jednu iznimku: računalo s dopuštenjem za dijeljenje, koje smije samo
+primati dio kanala.
 
 ## 2. Pojmovi
 
@@ -102,7 +104,9 @@ Sve veze razmjene i uparivanja idu kroz TLS 1.3.
 - U razmjeni certifikat nosi **vjerodajnice**: JSON
   `{"clanstvo": …, "ovlast": …}` računala, u polju SAN kao URI
   `urn:<oznaka vjerodajnica><base64url bez dopune>`. Čita se najviše
-  16 KiB. Uparivanje ide bez vjerodajnica.
+  16 KiB. Uparivanje ide bez vjerodajnica. Računalo koje nije član, a ima
+  dopuštenje za dijeljenje, nosi ga pod ključem `dijeljenje` (odjeljak 7,
+  nacrt).
 - Na TCP vezama razmjene i uparivanja ALPN se ne postavlja. Signal ima
   ALPN `<protokol>-signal/1`, a WEB sync `<protokol>-web/1`.
 
@@ -318,6 +322,115 @@ Polja: `v` (oznaka kopije, daje je aplikacija), `mreza`, `javni`, `n`,
   bajta). Uz šifru su vezani `v`, `mreza`, `javni` i `n`, svaki u svom
   retku.
 - Lozinka ima najmanje 12 znakova, a datoteka najviše 16 KiB.
+
+### Dopuštenje za dijeljenje (nacrt)
+
+Nacrt od 18. 12. 2026. Nijedna izvedba ga još nema. Otvorena pitanja su
+u odjeljku 21.
+
+Članstvo daje sve: član koji u želji javi sve kanale dobije sve kanale
+(odjeljak 15). Dopuštenje za dijeljenje je uža vjerodajnica za računalo
+koje nije član mreže. Kaže: „ovaj ključ smije primati samo doseg X, samo
+za čitanje, do datuma Y”. Primjeri: aplikacija za bilješke dijeli jedan
+projekt s drugom osobom; računalo druge službe prima samo kanale jedne
+rijeke, samo za čitanje i s rokom.
+
+Dopuštenje je zaseban zapis, a ne članstvo s ograničenjem. Računalo koje
+dopuštenje ne poznaje zato takvo računalo ne pusti na vrata, jer ono nije
+član, pa mu ne može poslati previše. Nova oznaka mogućnosti zato ne treba.
+
+**Tko ga potpisuje.** Ključ mreže. Mreža je vlasnik dosega koji se
+dijeli.
+
+**Polja zapisa:** `network`, `deviceId` (ime računala koje prima),
+`deviceKey`, `doseg`, `nacin`, `issuedBy`, `issuedAt`, `expiresAt`,
+`signature`.
+
+- `doseg` ima dva popisa, `kanali` i `prefiksi`. Kanal je u dosegu kad je
+  jednak nekom kanalu s popisa ili kad počinje nekim prefiksom. Prefiks
+  završava znakom `/`: prefiks `rijeka/a/` pokriva kanal `rijeka/a/2026`,
+  a ne `rijeka/ab/2026`. Oba popisa su poredana i bez dvojnika, a
+  zajedno imaju barem jednu stavku. Doseg se tumači samo po tekstu
+  kanala, bez pravila aplikacije, pa ga svako računalo tumači isto.
+- Prazan kanal nikad nije u dosegu. Zapis koji na popisu `kanali` ima
+  `""`, ili na popisu `prefiksi` prazan prefiks ili samo `/`, ne vrijedi.
+  Prazan kanal drže svi članovi i nosi ono što je zajedničko cijeloj
+  mreži: popise ljudi, članstva i opozive. Ako dijeljenje praznog kanala
+  ikad zatreba, dolazi kao nova inačica zapisa.
+- `nacin` je zasad samo `citanje`. Zapis s drugim načinom ne vrijedi.
+- `expiresAt` je obavezan. Nulto vrijeme „bez isteka” ovdje ne vrijedi,
+  a nema ni pričuve od 30 dana kakvu ima članstvo.
+
+Kanonski bajtovi:
+
+```json
+{"v":"dijeljenje/1","network":"…","deviceId":"…","deviceKey":"…","doseg":{"kanali":["…"],"prefiksi":["…"]},"nacin":"citanje","issuedBy":"…","issuedAt":1760000000,"expiresAt":1762592000}
+```
+
+Prazan popis piše se `[]` i ne izostaje.
+
+Dopuštenje putuje kao članstvo: zapis u praznom kanalu, pa ga zna svaki
+član i svaki ga može poslužiti. Računalu koje prima predaje se izvan
+razgovora (odjeljak 21, pitanje 4).
+
+**Gdje se provjerava.** Na istim vratima kao članstvo, prije prve poruke
+(odjeljak 5). Certifikat računala koje prima nosi dopuštenje u
+vjerodajnicama: `{"dijeljenje": …}`. Pozvani pušta ključ koji ima valjano
+članstvo ili valjano dopuštenje. Dopuštenje vrijedi kad:
+
+- potpis ključa mreže vrijedi i mreža je prava;
+- ključ je onaj koji je dokazan u TLS-u;
+- `nacin` je `citanje`;
+- sada je između `issuedAt` i `expiresAt`;
+- nije opozvano;
+- pozvani ne zna novije valjano dopuštenje za isti ključ. Ako ga zna,
+  vrijedi novije, bez obzira na to što nosi certifikat.
+
+Računalo koje ima i valjano članstvo vrijedi kao član, a dopuštenje se ne
+gleda. Kad pozivatelj zove računalo s dopuštenjem, ključ koji druga
+strana mora dokazati uzima iz dopuštenja.
+
+**Pošiljatelj ograđuje dosegom.** Članu pošiljatelj šalje ono što traži
+njegova želja. Računalu s dopuštenjem šalje samo ono što je i u želji i u
+dosegu. Ako ono javi `{"all": true}`, dobije doseg, ne sve. Ograda vrijedi
+za svaku poruku razgovora, ne samo za deltu:
+
+- granica nosi samo ključeve granice čiji je kanal u dosegu;
+- delta nosi samo verzije u dosegu, svoje i tuđe;
+- granica odbijenih i rupe nose samo ključeve u dosegu;
+- sadržaj nosi samo otiske koje spominje verzija u dosegu;
+- ne idu adrese drugih računala ni polja koja opisuju mrežu (npr.
+  `tailscale` u delti);
+- iz praznog kanala ide najviše ono što provjera potpisa autora traži
+  (odjeljak 21, pitanje 2).
+
+Primatelj filtrira i svojim željama, kao i inače. Na to se pošiljatelj ne
+oslanja.
+
+**Samo čitanje.** Računalo s dopuštenjem šalje praznu deltu i ne nudi
+sadržaj. Pošiljatelj verzije iz njegove delte zanemaruje i ne traži mu
+sadržaj.
+
+**Opoziv i obnova idu istim zapisima kao za članstvo.**
+
+- Opoziv dobiva vrstu `dijeljenje`. Potpisuje ga ključ mreže, a oznaka
+  ima isti oblik kao za članstvo:
+  `dijeljenje:<publicKey>:<issuedAt>:<prvih 8 bajtova SHA-256 potpisa, heks>`.
+  Kao i ostali opozivi, poništava dopuštenje izdano u trenutku `issuedAt`
+  i sva starija za taj ključ.
+- Obnova je novo dopuštenje za isti ključ, s kasnijim `issuedAt`. Tako se
+  doseg i sužava: kad novo dopuštenje stigne do člana, staro na njegovim
+  vratima više ne vrijedi. Dok ne stigne, staro vrijedi do opoziva ili
+  isteka.
+- Opoziv i istek gledaju se na vratima svakog novog razgovora. Razgovor
+  koji je već počeo završi. Član do kojeg opoziv još nije stigao pušta
+  računalo dok opoziv ne stigne do njega.
+
+**Opoziv zaustavlja buduću razmjenu, ali ne može poništiti već poslano.**
+Što je računalo s dopuštenjem primilo, ostaje mu. Isto vrijedi za istek i
+za suženje dosega. Obećanje je „prestaje primati”, nikad „gubi ono što
+ima”. Verzije koje je primilo nose autora i potpis (odjeljak 11), pa se
+i u njegovoj knjizi zna čije su.
 
 ## 8. Putovi
 
@@ -1072,6 +1185,11 @@ računalo ne drži inače bi mu se vraćao svakim razgovorom.
 
 Želje su lokalne. Ne idu u knjigu, nego u svaku granicu.
 
+Želja nije dopuštenje. Članu pošiljatelj danas šalje sve što želja traži,
+pa član koji javi `{"all": true}` dobije sve kanale. Računalu s
+dopuštenjem za dijeljenje (odjeljak 7, nacrt) pošiljatelj šalje samo ono
+što je i u želji i u dosegu dopuštenja.
+
 ## 16. Sadržaj po otisku
 
 Veće datoteke ne putuju u verziji. Verzija nosi otisak, a bajtovi idu
@@ -1218,3 +1336,42 @@ gdje se to vidi na žici. Rješavaju se prije objave:
   aplikaciji. U syncnetu ih prijavljuje aplikacija.
 - Putovi `/razmjena/tunel` i `/razmjena/signal`, imena polja i vrste
   poruka su na hrvatskom. Dio su žice i ne mijenjaju se bez nove oznake.
+
+## 21. Otvorena pitanja: dopuštenje za dijeljenje
+
+Uz nacrt u odjeljku 7. Uz svako pitanje je preporuka. Odgovori se upisuju
+u nacrt prije prve izvedbe.
+
+1. **Smije li dopuštenje potpisati i ovlašteni primatelj?** Preporuka:
+   zasad ne, samo ključ mreže. Dijeljenje izvan mreže je odluka vlasnika
+   mreže. Ako zatreba, potpis primatelja dolazi kao nova inačica zapisa,
+   kao što članstvo ima inačicu 2.
+2. **Kako računalo s dopuštenjem provjerava potpis autora?** Za to treba
+   članstva autora (odjeljak 11), a ona su u praznom kanalu, koji nikad
+   nije u dosegu. Preporuka: pošiljatelj sam, mimo dosega, šalje samo ono
+   što provjera potpisa traži: članstva i opozive autora čijih verzija u
+   dosegu ima. Ništa drugo iz praznog kanala ne ide, ni adrese ni zapisi
+   o računalima.
+
+   Posljedica: računalo izvan mreže tako dozna imena i javne ključeve
+   računala koja su pisala u dosegu, te kad su im članstva izdana i kad
+   ističu. Za računala koja u dosegu nisu pisala ne dozna ništa. Vlasnik
+   to treba znati prije nego što dijeli.
+3. **Tko koga zove?** Preporuka: za početak zove samo računalo s
+   dopuštenjem, a članovi ga ne zovu sami. Mreža tada ne mora znati
+   njegove adrese, a opoziv se provjerava na vratima člana.
+4. **Kako dopuštenje stiže do računala koje prima?** Preporuka: datotekom,
+   kao potvrda primanja na daljinu (odjeljak 7), vezanom kodom za
+   primanje. Ista datoteka nosi i članstva iz pitanja 2.
+5. **Tko traži obnovu?** Računalo s dopuštenjem ne piše u knjigu mreže,
+   pa ne može upisati zahtjev za obnovu kao član. Preporuka: novo
+   dopuštenje izdaje samo vlasnik, a aplikacija ga upozori prije isteka.
+   Pričuve nema.
+6. **Smije li računalo s dopuštenjem primljeno slati dalje?** Spriječiti
+   se ne može. Preporuka: napisati izrijekom da je primljeno kopija i da
+   verzije zadržavaju autora i potpis. Aplikacija ih ne smije spojiti sa
+   svojima kao vlastite, jer se poslije ne bi znalo čije su.
+7. **Kada pisanje?** Pisanje znači sukobe među vlasnicima, a ne među
+   računalima jednog vlasnika (odjeljak 11, „Sukob dviju izmjena”).
+   Preporuka: tek kad čitanje radi u obje izvedbe, kao novi `nacin` i nova
+   inačica zapisa.
