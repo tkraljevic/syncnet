@@ -372,8 +372,12 @@ Prazan popis piše se `[]` i ne izostaje.
 Dopuštenje putuje kao članstvo: zapis u praznom kanalu, pa ga zna svaki
 član i svaki ga može poslužiti. Računalu koje prima predaje se izvan
 razgovora, datotekom kao potvrda primanja na daljinu: datoteka je vezana
-kodom za primanje, koji ljudi prenesu drugim putem. Ista datoteka nosi i
-članstva i opozive autora koje treba za provjeru potpisa.
+kodom za primanje, koji ljudi prenesu drugim putem. Uz dopuštenje nosi:
+
+- u polju `cvorovi`, kao potvrda primanja, samo članove koje računalo
+  smije zvati: za svakoga ime, javni ključ, adrese i članstvo. Ništa
+  drugo o mreži ne ide;
+- članstva autora čijih verzija u dosegu ima, za provjeru potpisa.
 
 **Gdje se provjerava.** Na istim vratima kao članstvo, prije prve poruke
 (odjeljak 5). Certifikat računala koje prima nosi dopuštenje u
@@ -392,7 +396,10 @@ Računalo koje ima i valjano članstvo vrijedi kao član, a dopuštenje se ne
 gleda.
 
 **Zove samo računalo s dopuštenjem.** Članovi ga ne zovu sami. Mreža zato
-ne mora znati njegove adrese, a opoziv se gleda na vratima člana.
+ne mora znati njegove adrese, a opoziv se gleda na vratima člana. Koga
+smije zvati i na kojoj adresi, zna samo iz polja `cvorovi` datoteke s
+dopuštenjem, jer mu u razgovoru adrese drugih računala ne idu. Ključ koji
+član mora dokazati uzima iz njegova članstva u tom polju.
 
 **Pošiljatelj ograđuje dosegom.** Članu pošiljatelj šalje ono što traži
 njegova želja. Računalu s dopuštenjem šalje samo ono što je i u želji i u
@@ -405,11 +412,13 @@ za svaku poruku razgovora, ne samo za deltu:
 - sadržaj nosi samo otiske koje spominje verzija u dosegu;
 - ne idu adrese drugih računala ni polja koja opisuju mrežu (npr.
   `tailscale` u delti);
-- iz praznog kanala idu samo članstva i opozivi autora čijih verzija u
-  dosegu ima, jer bez njih se potpis autora ne da provjeriti (odjeljak
-  11). Ništa drugo iz praznog kanala ne ide. Računalo s dopuštenjem tako
-  dozna imena i javne ključeve tih autora te kad su im članstva izdana i
-  kad ističu.
+- iz praznog kanala idu samo članstva autora čijih verzija u dosegu ima,
+  jer bez njih se potpis autora ne da provjeriti (odjeljak 11). Opozivi
+  ne idu: provjera potpisa autora opoziv ne gleda, a ovlast koja je
+  potpisala članstvo već je u članstvu (polje `primatelj`). Opozivi bi
+  samo otkrili koga je mreža opozvala. Ništa drugo iz praznog kanala ne
+  ide. Računalo s dopuštenjem tako dozna imena i javne ključeve tih
+  autora te kad su im članstva izdana i kad ističu.
 
 Primatelj filtrira i svojim željama, kao i inače. Na to se pošiljatelj ne
 oslanja.
@@ -1365,20 +1374,25 @@ preporuci. Odgovori su upisani i u nacrt.
 2. **Kako računalo s dopuštenjem provjerava potpis autora?** Za to treba
    članstva autora (odjeljak 11), a ona su u praznom kanalu, koji nikad
    nije u dosegu. Pošiljatelj sam, mimo dosega, šalje samo ono što
-   provjera potpisa traži: članstva i opozive autora čijih verzija u
-   dosegu ima. Ništa drugo iz praznog kanala ne ide, ni adrese ni zapisi
-   o računalima.
+   provjera potpisa traži: članstva autora čijih verzija u dosegu ima.
+   Opozivi ne idu, jer ih provjera potpisa autora ne gleda (odjeljak 11),
+   a otkrili bi koga je mreža opozvala. Ništa drugo iz praznog kanala ne
+   ide, ni adrese ni zapisi o računalima.
 
    Posljedica: računalo izvan mreže tako dozna imena i javne ključeve
    računala koja su pisala u dosegu, te kad su im članstva izdana i kad
    ističu. Za računala koja u dosegu nisu pisala ne dozna ništa. Vlasnik
-   to treba znati prije nego što dijeli.
+   to treba znati prije nego što dijeli: aplikacija mu prije izdavanja
+   dopuštenja pokaže imena računala koja će druga strana doznati.
 3. **Tko koga zove?** Zove samo računalo s dopuštenjem, a članovi ga ne
    zovu sami. Mreža zato ne mora znati njegove adrese, a opoziv se
-   provjerava na vratima člana.
+   provjerava na vratima člana. Adrese članova koje smije zvati zna samo
+   iz datoteke s dopuštenjem (pitanje 4), jer mu ih razgovor ne daje.
 4. **Kako dopuštenje stiže do računala koje prima?** Datotekom, kao
    potvrda primanja na daljinu (odjeljak 7), vezanom kodom za primanje.
-   Ista datoteka nosi i članstva i opozive iz pitanja 2.
+   U polju `cvorovi` nosi samo članove koje računalo smije zvati (ime,
+   javni ključ, adrese i članstvo), i ništa drugo o mreži. Nosi još
+   članstva autora iz pitanja 2.
 5. **Tko traži obnovu?** Računalo s dopuštenjem ne piše u knjigu mreže,
    pa ne može upisati zahtjev za obnovu kao član. Novo dopuštenje izdaje
    samo vlasnik, a aplikacija ga upozori prije isteka. Pričuve nema.
