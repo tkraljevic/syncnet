@@ -13,8 +13,8 @@
 //!   used only when [`negotiate`] says both sides have the tag.
 //!
 //! Library tags never carry the protocol name. The application adds its own tags (for its
-//! own conversation steps) through [`our_capabilities`], and passes the same list as the
-//! priority when it cleans what a peer sent ([`Knowledge::cleaned_with`]).
+//! own conversation steps) through [`our_capabilities`], and passes the same list when it
+//! cleans what a peer sent ([`Knowledge::cleaned_with`], [`unknown_tags_with`]).
 
 use crate::wire::conversation_v1::FrontierPayload;
 use std::{
@@ -41,7 +41,7 @@ pub const NAME_VERSION_SIGNATURE: &str = "potpis-verzije";
 pub const TAG_VERSION_SIGNATURE: &str = "potpis-verzije/1";
 /// Name of the WEB sync tag. Only a device that has WEB sync turned on sends it, so it is
 /// not in [`library_capabilities`], and it never gets priority when a peer's list is
-/// cleaned.
+/// cleaned. The name is still known ([`unknown_tags_with`]).
 pub const NAME_WEB: &str = "web";
 /// WEB sync, version 1.
 pub const TAG_WEB: &str = "web/1";
@@ -306,6 +306,28 @@ fn cleaned_tags<S: AsRef<str>, P: AsRef<str>>(tags: &[S], priority: &[P]) -> Vec
     }
     out.sort_unstable();
     out.into_iter().map(String::from).collect()
+}
+
+/// The valid tags of the peer whose name this device does not know, sorted: tags it
+/// announces but this device cannot read. `known` are the tags this device announces (the
+/// same list as the priority of [`Knowledge::cleaned_with`]), with or without `web/1`; the
+/// name `web` is always known. Only the tags that are stored are looked at (cleaned with
+/// `known` as the priority, as stored knowledge is), so there are never more than
+/// [`MAX_PEER_TAGS`]. Go: `NepoznateOznakeUz`.
+pub fn unknown_tags_with<S, K>(theirs: &[S], known: &[K]) -> Vec<String>
+where
+    S: AsRef<str>,
+    K: AsRef<str>,
+{
+    let mut names: BTreeSet<&str> = known
+        .iter()
+        .filter_map(|tag| read_tag(tag.as_ref()).map(|(name, _)| name))
+        .collect();
+    names.insert(NAME_WEB);
+    cleaned_tags(theirs, known)
+        .into_iter()
+        .filter(|tag| read_tag(tag).is_some_and(|(name, _)| !names.contains(name)))
+        .collect()
 }
 
 /// Kinds with a valid name and a schema from 1 up, at most [`MAX_PEER_KINDS`], the first
@@ -782,6 +804,98 @@ mod tests {
         assert_eq!(got[0], "oznaka-08/1");
         assert_eq!(got[MAX_PEER_TAGS - 1], "oznaka-39/1");
         assert!(cleaned_tags(&["losa oznaka"], &priority).is_empty());
+    }
+
+    #[test]
+    fn unknown_tags_are_valid_tags_with_names_this_device_does_not_know() {
+        // the cases of Go's TestNepoznateOznake
+        let lib = library_capabilities();
+        assert_eq!(
+            unknown_tags_with(
+                &[
+                    TAG_EXCHANGE,
+                    TAG_GAPS,
+                    "web/1",
+                    "web/2",
+                    "stranice/2",
+                    "losa oznaka",
+                    "razmjena/2",
+                ],
+                &lib
+            ),
+            strings(&["stranice/2"])
+        );
+        assert!(unknown_tags_with(&lib, &lib).is_empty());
+        assert!(unknown_tags_with(NONE, &lib).is_empty());
+        let mut many = numbered("oznaka-", 1000, 4);
+        many.push(TAG_EXCHANGE.into());
+        let got = unknown_tags_with(&many, &lib);
+        assert_eq!(got.len(), MAX_PEER_TAGS - 1);
+        assert!(got.windows(2).all(|w| w[0] < w[1]));
+        assert_eq!(got[0], "oznaka-0000/1");
+
+        // the cases of Go's TestOznakeUzPrijavljenu
+        let with_app = our_capabilities(["probni-korak/1"]).unwrap();
+        assert_eq!(
+            unknown_tags_with(
+                &[
+                    "probni-korak/1",
+                    "probni-korak/2",
+                    TAG_WEB,
+                    TAG_GAPS,
+                    "stranice/2"
+                ],
+                &with_app
+            ),
+            strings(&["stranice/2"])
+        );
+        assert_eq!(
+            unknown_tags_with(&["probni-korak/1", TAG_WEB], &lib),
+            strings(&["probni-korak/1"])
+        );
+        // web is known with no list; an invalid tag in the list does no harm
+        assert_eq!(
+            unknown_tags_with(&[TAG_WEB, "web/2", TAG_GAPS], &["losa oznaka", ""]),
+            strings(&[TAG_GAPS])
+        );
+    }
+
+    #[test]
+    fn unknown_tags_are_the_stored_ones_without_the_known() {
+        // 42 tags: the unknown are exactly the stored ones (oznaka-00 to oznaka-29)
+        // without the known, also with web/1 in the known list (Go: TestOznakeUzPrijavljenu)
+        let mut theirs = numbered("oznaka-", 40, 2);
+        theirs.extend(strings(&["probni-korak/1", TAG_EXCHANGE]));
+        let with_app = our_capabilities(["probni-korak/1"]).unwrap();
+        let mut with_app_web = with_app.clone();
+        with_app_web.push(TAG_WEB.into());
+        let want = numbered("oznaka-", 30, 2);
+        for known in [&with_app, &with_app_web] {
+            let stored = Knowledge {
+                capabilities: theirs.clone(),
+                ..Knowledge::default()
+            }
+            .cleaned_with(known, NONE)
+            .capabilities;
+            let unknown = unknown_tags_with(&theirs, known);
+            assert_eq!(unknown, want, "{known:?}");
+            assert!(unknown.iter().all(|t| stored.contains(t)));
+        }
+
+        // web/1 in the known list keeps no place: oznaka-30/1 is stored and unknown,
+        // web/1 is neither (Go: TestOznakeUzWebUPrednosti)
+        let mut theirs = numbered("oznaka-", 40, 2);
+        theirs.extend(strings(&[TAG_WEB, TAG_EXCHANGE]));
+        let mut lib_web = library_capabilities();
+        lib_web.push(TAG_WEB.into());
+        assert_eq!(
+            unknown_tags_with(&theirs, &lib_web),
+            numbered("oznaka-", 31, 2)
+        );
+        assert_eq!(
+            unknown_tags_with(&theirs, &library_capabilities()),
+            numbered("oznaka-", 31, 2)
+        );
     }
 
     #[test]
