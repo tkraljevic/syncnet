@@ -492,7 +492,7 @@ mod tests {
     }
 
     fn make_quic_configs() -> (ServerConfig, quinn::ClientConfig) {
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = Arc::new(crate::tls::ring_provider());
         let certified = rcgen::generate_simple_self_signed(vec!["list2cart-sync".to_owned()])
             .expect("self signed cert");
         let cert_der = CertificateDer::from(certified.cert);
