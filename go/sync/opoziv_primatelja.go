@@ -1,7 +1,7 @@
 package sync
 
-// Opoziv članstva koji je potpisao ovlašteni primatelj (Odluke (30. 10.
-// 2026.)). Primatelj opoziva članstva koja je sam izdao, ali ovlast za
+// Opoziv članstva koji je potpisao ovlašteni primatelj. Primatelj opoziva
+// članstva koja je sam izdao, ali ovlast za
 // primanje opoziva samo ključ mreže (i njegova kopija na drugom računalu).
 // Kad primatelj opozove člana čija ovlast do njega još nije stigla, ovlast
 // ostaje. Zato računalo s ključem mreže za takvog člana pokaže upozorenje,

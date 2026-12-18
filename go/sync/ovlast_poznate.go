@@ -1,7 +1,6 @@
 package sync
 
-// Koja ovlast za primanje vrijedi i s kojim trenutkom se izdaje nova
-// (Odluke (30. 10. 2026.)).
+// Koja ovlast za primanje vrijedi i s kojim trenutkom se izdaje nova.
 //
 // Prikaz, obnova i vlastita ovlast čitaju ovlasti kao opoziv
 // (ovlastiCvora): iz tablice i iz svih verzija u knjizi, samo one koje je

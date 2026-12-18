@@ -1,6 +1,6 @@
 package sync
 
-// Događaj s kopijom ključa mreže i red slanja obavijesti (G9b).
+// Događaj s kopijom ključa mreže i red slanja obavijesti.
 //
 // Ključ mreže se ne da opozvati, pa administratori moraju saznati za svaku
 // spremljenu ili učitanu kopiju, i kad računalo na kojem se to dogodilo

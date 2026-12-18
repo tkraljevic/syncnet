@@ -9,14 +9,14 @@ type Put string
 const (
 	PutLAN       Put = "lan"       // adresa iz pronalaženja u lokalnoj mreži
 	PutAdresa    Put = "adresa"    // TCP na adresu iz zapisa, naučenu ili dolaznu
-	PutProbijeno Put = "probijeno" // QUIC nakon probijanja NAT-a (F3)
+	PutProbijeno Put = "probijeno" // QUIC nakon probijanja NAT-a
 	PutTailscale Put = "tailscale" // preko Tailscalea
 	// PutKrozTunel, a ne PutTunel: odmah uz PutTunela, put "/razmjena/tunel"
 	// na web sučelju, ime bi se lako zamijenilo
 	PutKrozTunel Put = "tunel"
 )
 
-// Nazivi putova u tekstu programa (plan WEB synca, „Putovi i natpisi”).
+// Nazivi putova u tekstu programa.
 // Put se uvijek zove svojim imenom; riječi „izravno” i ime sustava na
 // kojem radi poslužitelj se ne pojavljuju.
 const (
@@ -53,9 +53,9 @@ func NazivPuta(p Put, privatna bool) string {
 // (RazlogVrata).
 type RazlogPuta string
 
-// Razlozi puta (plan WEB synca, F1). Od F1b upisuju se samo
+// Razlozi puta. Provjera mreže upisuje samo
 // RazlogPutaNijeSeJavio i RazlogPutaBezOdgovora; ostale upisuju
-// sastajalište (F2) i WEB sync (F3).
+// sastajalište i WEB sync.
 const (
 	RazlogPutaNijeSeJavio    RazlogPuta = "nije-se-javio"   // bolji put nije odgovorio
 	RazlogPutaBezOdgovora    RazlogPuta = "bez-odgovora"    // nije odgovorila nijedna adresa

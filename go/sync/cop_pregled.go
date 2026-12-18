@@ -12,8 +12,7 @@ import (
 
 // CopPregled je ono što bi ugradnja paketa donijela, izračunato bez
 // upisa: iste provjere kao UveziCop (potpis, izdavač, izdanje, pretplata i
-// ograda), a knjiga, sadržaj i popis primljenih izdanja ostaju netaknuti
-// (Odluke (18. 11. 2026.), Administracija, novo ponašanje 9).
+// ograda), a knjiga, sadržaj i popis primljenih izdanja ostaju netaknuti.
 type CopPregled struct {
 	Manifest    CopManifest
 	Verzija     int // zapisa u paketu

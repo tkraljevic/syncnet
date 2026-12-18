@@ -3,7 +3,7 @@ package syncnet
 import "testing"
 
 // Naziv puta ovisi o tome je li adresa druge strane privatna, a ne o
-// podmreži (plan WEB synca, „Putovi i natpisi”); prazan ili nepoznat put
+// podmreži; prazan ili nepoznat put
 // nema naziv.
 func TestNazivPuta(t *testing.T) {
 	for _, c := range []struct {

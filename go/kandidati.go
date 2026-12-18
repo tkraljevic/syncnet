@@ -1,9 +1,9 @@
 package syncnet
 
-// Vlastiti kandidati WEB synca (plan WEB synca, F1b): adrese na kojima se
+// Vlastiti kandidati WEB synca: adrese na kojima se
 // ovo računalo nudi drugima za UDP. Lokalni su samo IPv4 adrese iz privatnih
 // mreža (RFC 1918) na sučeljima koja vode u lokalnu mrežu, istim filtrom kao
-// proba pronalaženja (LAN1), i samo kad promet prema susjedu u toj mreži
+// proba pronalaženja, i samo kad promet prema susjedu u toj mreži
 // stvarno izlazi s te adrese: tako se izbaci mreža koja ide kroz Tailscale
 // (ruta podmreže). U spremniku (Docker) lokalni je samo lan_adresa. Javni je
 // adresa koju vide STUN poslužitelji, samo uz lak NAT i kad promet prema
@@ -26,7 +26,7 @@ import (
 // najviseKandidata je koliko se kandidata najviše nudi, javni s lokalnima
 const najviseKandidata = 8
 
-// Vrste kandidata, iste riječi kao u pozivu preko sastajališta (F2b)
+// Vrste kandidata, iste riječi kao u pozivu preko sastajališta
 const (
 	KandidatLokalni = "lokalna"
 	KandidatJavni   = "javna"
@@ -55,7 +55,7 @@ type IzlazSTUN struct {
 	Lokalna netip.Addr
 	Sucelje string
 	Kroz    string
-	Greska  string // kad rute nema; na tu grešku F2b čeka rutu
+	Greska  string // kad rute nema; na tu grešku signalni klijent čeka rutu
 }
 
 // izlazFunc je lokalna adresa s koje bi UDP prema odredištu izašao

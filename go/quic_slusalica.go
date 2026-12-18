@@ -1,16 +1,16 @@
 package syncnet
 
-// Slušalica i pozivanje QUIC-a (plan WEB synca, F3a). ServeExchangeQUIC i
-// DialExchangeQUIC su iz probe prije F1: jedna razmjena po vezi, istim
+// Slušalica i pozivanje QUIC-a. ServeExchangeQUIC i
+// DialExchangeQUIC su iz ranije probe: jedna razmjena po vezi, istim
 // vratima i istom provjerom druge strane kao na portu, bez sesije i kanala,
 // s vlastitim ALPN-om (alpnProbe). Nemaju vrata WEB synca, pa nisu za
 // utičnicu WEB synca; program ih ne zove.
 //
-// Slušalica WEB synca (F3a-2, slusajWeb) je na istoj UDP utičnici kao STUN
+// Slušalica WEB synca (slusajWeb) je na istoj UDP utičnici kao STUN
 // i udarci, a pokreće je samo WebSync.Radi, koji program zove samo uz
-// web_sync = true. Postavke (plan, „Postavke QUIC-a”):
-//   - rukovanje 5 s, mirovanje 30 s (dvaput razmak održavanja; Odluke
-//     (25. 10. 2026.), 2), održavanje veze svakih 15 s, 8 dolaznih tokova,
+// web_sync = true. Postavke:
+//   - rukovanje 5 s, mirovanje 30 s (dvaput razmak održavanja),
+//     održavanje veze svakih 15 s, 8 dolaznih tokova,
 //     bez jednosmjernih tokova, 0-RTT-a i datagrama, bez nastavka TLS
 //     sesije (svako rukovanje pokazuje certifikat);
 //   - VerifySourceAddress uvijek vraća true, pa svatko dobiva Retry: do
@@ -42,10 +42,10 @@ import (
 	"github.com/quic-go/quic-go"
 )
 
-// postavkeQUIC su postavke veze WEB synca (plan, F3a): rukovanje 5 s,
+// postavkeQUIC su postavke veze WEB synca: rukovanje 5 s,
 // mirovanje 30 s, održavanje veze svakih 15 s, 8 dolaznih tokova, bez
 // jednosmjernih tokova, 0-RTT-a i datagrama. Mirovanje je dvaput razmak
-// održavanja (Odluke (25. 10. 2026.), 2): kad druga strana padne ili ode
+// održavanja: kad druga strana padne ili ode
 // iza drugog NAT-a, sesija se zatvori 30 do 45 s nakon njezinog zadnjeg
 // paketa (quic-go rok pokrene iznova i prvim vlastitim održavanjem veze
 // nakon njega, po RFC 9000, 10.1), a ne nakon 60 do 75 s. Obnove veze kad

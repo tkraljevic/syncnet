@@ -1,7 +1,7 @@
 package sync
 
-// Rokovi članstva i ovlasti na pločici razmjene i na stranici Sinkronizacija
-// (G9a; Odluke (18. 10. 2026.)): pločica pokazuje samo rokove koji traže
+// Rokovi članstva i ovlasti na pločici razmjene i na stranici
+// Sinkronizacija: pločica pokazuje samo rokove koji traže
 // pažnju (manje od 30 dana, pričuva, isteklo) i ovlasti obnovljene u zadnjih
 // 7 dana; puni rokovi su na stranici Ovo računalo i mreža i u stupcu Član.
 

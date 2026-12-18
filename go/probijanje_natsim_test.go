@@ -3,7 +3,7 @@ package syncnet
 // Probijanje kroz natsim (udaranje.go, probijanje.go), u mjehuru: dvije
 // strane iza zadanih NAT-ova izmjere mrežu lažnim STUN-om, razmijene
 // poziv, odziv i sinkro preko lažnog sastajališta (zadano 20 ms u svakom
-// smjeru) i udaraju. QUIC-a ovdje još nema (F3a-2): vozač testa ga glumi.
+// smjeru) i udaraju. QUIC-a ovdje još nema: vozač testa ga glumi.
 // Kad su obje strane u istom trenutku u radnji QUIC, svaka pošalje probne
 // pakete kroz natsim na adresu koju je odabrala, a veza uspije samo kad do
 // svake stigne paket druge, s adrese koju ona pušta kroz vrata

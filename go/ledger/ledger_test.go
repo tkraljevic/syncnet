@@ -251,8 +251,8 @@ func brojVerzija(t *testing.T, db *sql.DB) int {
 }
 
 // Primljena verzija bez oznake, entiteta ili identifikatora zapisa se
-// preskoči, a ostale iz paketa se upišu, redom kojim su stigle. Do G3
-// (plan WEB synca, §3) jedna takva odbila je cijeli paket.
+// preskoči, a ostale iz paketa se upišu, redom kojim su stigle. Ranije
+// je jedna takva odbila cijeli paket.
 func TestApplyPreskaceNeispravne(t *testing.T) {
 	db := openTestDB(t)
 	rec := New(db, "laptop-a")

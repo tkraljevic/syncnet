@@ -1,6 +1,6 @@
 package natsim
 
-// NAT (plan WEB synca, F3a): preslikava unutarnju adresu i port u vanjsku
+// NAT: preslikava unutarnju adresu i port u vanjsku
 // za pakete koji idu van, a pakete izvana pušta unutra samo na živo
 // preslikavanje i samo kad ih filtriranje pusti. Paketi izvana čekaju u
 // redu NAT-a koliko kaže Kasnjenje; pun red baca paket, a uz Gubitak NAT

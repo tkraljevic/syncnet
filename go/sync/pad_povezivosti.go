@@ -1,6 +1,6 @@
 package sync
 
-// Prekidač pri padu za WEB sync (plan WEB synca, F1a). quic-go nema
+// Prekidač pri padu za WEB sync. quic-go nema
 // recover u svojim gorutinama, pa bi njegova greška program vrtjela u krug
 // padova (Postava, systemd i Docker ga sami ponovno pokreću). Zato se prije
 // otvaranja UDP utičnice uz bazu upiše oznaka povezivost-u-radu, a pri
@@ -8,8 +8,8 @@ package sync
 // zatečena. Kad je zatečena dvaput, program krene bez WEB synca i to kaže;
 // gocop.toml ostaje kakav jest.
 //
-// Kad goCOP s WEB syncom radi 10 minuta bez pada, brojač se vraća na nulu
-// (Odluke (23. 10. 2026.)): dva nestanka struje u različitim danima tako ne
+// Kad goCOP s WEB syncom radi 10 minuta bez pada, brojač se vraća na nulu:
+// dva nestanka struje u različitim danima tako ne
 // isključe WEB sync, a pad u petlji odmah nakon pokretanja da. Oznaku
 // briše i gumb u Administraciji; to vrijedi od idućeg pokretanja.
 

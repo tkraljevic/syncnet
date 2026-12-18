@@ -103,7 +103,7 @@ func TestBrisanjeKanalaIPopisZaDohvat(t *testing.T) {
 }
 
 // Brisanje kanala ne dira sadržaj nastao na ovom računalu ni njegove veze,
-// jer ga možda još nijedno drugo računalo nema (Odluke (13. 10. 2026.)).
+// jer ga možda još nijedno drugo računalo nema.
 // Pregled kaže isto što brisanje učini, a sam ništa ne briše.
 func TestBrisanjeKanalaOstavljaSadrzajNastaoOvdje(t *testing.T) {
 	s, err := Otvori("")

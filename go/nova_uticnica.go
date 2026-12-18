@@ -1,6 +1,6 @@
 package syncnet
 
-// Nova UDP utičnica nakon promjene mreže (plan WEB synca, F2b). Kad se
+// Nova UDP utičnica nakon promjene mreže. Kad se
 // promijene lokalne adrese ili slanje s utičnice javi da nema rute, program
 // zatvori utičnicu i quic.Transport i otvori nove na istom portu, s novim
 // čitačem. Sesije preko stare utičnice ionako su mrtve. Na macOS-u je to
@@ -18,7 +18,7 @@ import (
 )
 
 // posalji šalje STUN upit s utičnice; slanje bez rute zapamti. Samo za
-// STUN: udarac (F3) na lokalnog kandidata računala koje spava javi
+// STUN: udarac na lokalnog kandidata računala koje spava javi
 // EHOSTDOWN, a to ne znači da ovo računalo nema rutu.
 func (u *UDP) posalji(b []byte, na net.Addr) {
 	if _, err := u.tr.WriteTo(b, na); BezRute(err) {

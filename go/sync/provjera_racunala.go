@@ -1,14 +1,14 @@
 package sync
 
-// Provjera veze s računalom (plan WEB synca, F2a, gumb „Provjeri vezu s
-// računalom” na stranici Sinkronizacija). Za odabrano računalo ovo nazove
+// Provjera veze s računalom (gumb „Provjeri vezu s računalom” na stranici
+// Sinkronizacija). Za odabrano računalo ovo nazove
 // svaku adresu koju za njega zna, istim putem kao razmjena, i za svaku kaže
 // kako je prošlo. Na svakoj adresi rukovanje stane čim druga strana dokaže
 // ključ (razmjena.ProvjeriKljucOn), pa razgovora nema: ništa se ne prima ni
 // ne šalje, a drugo računalo to ne broji kao neuspjelu razmjenu. Adrese se
 // zovu usporedno. Ishod ne ide u pokušaje razmjene (pokusaji.go), jer
 // razmjena na toj adresi nije ni počela, a tvrdnje o adresama se ne troše.
-// Poziv, odziv, udarce i QUIC dodaju F2b i F3.
+// Poziv, odziv, udarce i QUIC ova provjera ne radi.
 
 import (
 	"context"

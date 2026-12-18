@@ -1,6 +1,6 @@
 package syncnet
 
-// Signalni klijent (plan WEB synca, F2b): računalo se prijavi kod
+// Signalni klijent: računalo se prijavi kod
 // sastajališta i drži vezu. WebSocket ide na /razmjena/signal istim putem
 // kao tunel (KlijentTunela), unutra TLS signala s ključem sastajališta iz
 // članstva, pa prijava i potvrda (prijavljen). Puls ide svakih 25 s, a bez
@@ -74,9 +74,9 @@ type KlijentSignala struct {
 	Tunel    *KlijentTunela                                   // WebSocket; nulta vrijednost je zadano
 	Program  string                                           // izdanje programa, za prijavu
 	Javi     func(string, ...any)                             // dnevnik
-	NaPoruku func(PotpisanaPoruka)                            // potpisana poruka od drugog računala (F3)
-	NaNemu   func(sesija, razlog string)                      // sastajalište nije proslijedilo (F3)
-	// NaPrijavu se zove nakon svake prijave: plan traži novu provjeru mreže
+	NaPoruku func(PotpisanaPoruka)                            // potpisana poruka od drugog računala
+	NaNemu   func(sesija, razlog string)                      // sastajalište nije proslijedilo
+	// NaPrijavu se zove nakon svake prijave: treba nova provjera mreže
 	// pri ponovnom spajanju na sastajalište
 	NaPrijavu func()
 	Sat       func() time.Time // zadano time.Now

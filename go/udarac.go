@@ -1,6 +1,6 @@
 package syncnet
 
-// Udarci WEB synca (plan WEB synca, F3a): paketi od 60 B kojima dva
+// Udarci WEB synca: paketi od 60 B kojima dva
 // računala otvaraju NAT jedno prema drugome prije QUIC-a. Udarac nosi
 // sesiju i brojač i potpisan je HMAC-om ključem svog smjera. Oba računala
 // izvode ključeve oba smjera iz tajni potpisanog poziva i potpisanog
@@ -13,7 +13,7 @@ package syncnet
 // Brojač je big-endian i zaseban za svaki smjer, a primatelj pamti zadnja
 // 64 i ponovljeni odbacuje, kao WireGuard.
 //
-// Tajnu daju obje strane (F3a-2): pozivatelj u pozivu, pozvani u odzivu.
+// Tajnu daju obje strane: pozivatelj u pozivu, pozvani u odzivu.
 // Tako ključevi ne ovise samo o slučajnosti jednog računala, a ponovljen
 // poziv (pričuva poruka nakon ponovnog pokretanja je prazna, a poziv
 // vrijedi 10 min) ne daje ključeve stare sesije: pozvani svaki put doda

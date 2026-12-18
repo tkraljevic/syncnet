@@ -53,8 +53,8 @@ func TestDogovor(t *testing.T) {
 	}{
 		{"bez popisa (0.0.38)", NaseMogucnosti(), nil, map[string]int{"razmjena": 1}},
 		{"prazan popis", NaseMogucnosti(), []string{}, map[string]int{"razmjena": 1}},
-		// namjerno promijenjeno: G4 (plan WEB synca, §3); i granica-odbijenih.
-		// namjerno promijenjeno: G4b; i rupe. namjerno promijenjeno: karta
+		// namjerno promijenjeno: granica odbijenih; i granica-odbijenih.
+		// namjerno promijenjeno: rupe u nizu; i rupe. namjerno promijenjeno: karta
 		// razmjenom; i dijelovi-karte. namjerno promijenjeno: izdvajanje karte; bez
 		// dijelovi-karte, jer oznaku karte prijavljuje aplikacija, a ne
 		// biblioteka
@@ -88,11 +88,11 @@ func TestDogovor(t *testing.T) {
 // nose ime protokola ni „gocop” (ALPN je ime protokola, '-' i oznaka), a
 // imena koja pripadaju kasnijim fazama ili rezervirana ne objavljuju se.
 //
-// Namjerno promijenjeno: G4 (plan WEB synca, §3). Do G4 popis je bio
+// Namjerno promijenjeno: granica odbijenih. Do nje popis je bio
 // samo razmjena/1, a dijeljenje popisa provjeravalo se na prvoj oznaci.
-// Namjerno promijenjeno: G4b; uz rupe/1. Namjerno promijenjeno: karta
+// Namjerno promijenjeno: rupe u nizu; uz rupe/1. Namjerno promijenjeno: karta
 // razmjenom; uz dijelovi-karte/1. Namjerno promijenjeno: potpis autora
-// verzije (3d.4); uz potpis-verzije/1. Namjerno promijenjeno: izdvajanje karte; bez
+// verzije; uz potpis-verzije/1. Namjerno promijenjeno: izdvajanje karte; bez
 // dijelovi-karte/1, koju sad prijavljuje aplikacija (peers.PrijaviKorak),
 // pa je ni konstante dijelova karte u razmjena više nema.
 func TestNaseMogucnosti(t *testing.T) {

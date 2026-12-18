@@ -1,7 +1,7 @@
 package syncnet
 
-// Provjera veze s drugim računalom (plan WEB synca, F2a, gumb „Provjeri vezu
-// s računalom”). Rukovanje ide dok druga strana ne dokaže ključ i tu stane.
+// Provjera veze s drugim računalom (gumb „Provjeri vezu s računalom”).
+// Rukovanje ide dok druga strana ne dokaže ključ i tu stane.
 // U TLS-u 1.3 to je trenutak kad druga strana potpiše rukovanje svojim
 // ključem (CertificateVerify), završi svoj dio (Finished) i zatraži
 // certifikat ovog računala. Ovo ga ne pošalje, a ne pošalje ni potvrdu

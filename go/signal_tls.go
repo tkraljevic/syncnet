@@ -1,6 +1,6 @@
 package syncnet
 
-// TLS signala (plan WEB synca, F2b). Unutar WebSocketa na /razmjena/signal
+// TLS signala. Unutar WebSocketa na /razmjena/signal
 // ide TLS 1.3 s ključevima čvorova, kao u tunelu, uz ALPN
 // „<protokol>-signal/1”, pa se veza signala ne da zamijeniti razmjenom ni
 // obrnuto. Sastajalište kao poslužitelj šalje certifikat samo s ključem:

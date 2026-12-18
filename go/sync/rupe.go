@@ -1,13 +1,13 @@
 package sync
 
-// Rupe u nizu (G4b u planu WEB synca, §3, oznaka rupe/1). Granica
+// Rupe u nizu (oznaka rupe/1). Granica
 // knjige je najveći version_id po ključu (autor|kanal) i drugima kaže „imam
 // sve do toga”. Računalo koje nešto odbije (Accept, ograda povijesti) drži
 // niz s rupom. Kad ga proslijedi, treće računalo upiše noviju verziju,
 // granica mu prijeđe preko rupe, a autor mu poslije šalje tek iznad nje, pa
 // odbijeno ne stigne nikad.
 //
-// Granica koja se šalje ostaje ista, pa delta, granica odbijenih (G4), ploča
+// Granica koja se šalje ostaje ista, pa delta, granica odbijenih, ploča
 // i stariji čvorovi rade kao prije. Posrednik nikad ništa ne zadržava. Uz
 // granicu svako računalo trajno vodi, po tuđem ključu, dva raspona
 // version_id (od, do] (tablica rupe_knjige, rupe_baza.go):
@@ -18,8 +18,8 @@ package sync
 //
 // Invarijanta: svaka verzija tuđeg ključa do granice knjige koje nema u
 // knjizi leži u odbijeno ili trazi. Iznimke su odlukom prihvaćene:
-// namjerno brisanje povijesti (Odluke (17. 10. 2026.), 2a), neispravne
-// verzije (G3), sat autora vraćen unatrag i nizovi starog posrednika (1A).
+// namjerno brisanje povijesti, neispravne
+// verzije, sat autora vraćen unatrag i nizovi starog posrednika.
 // Verzija koja čeka članstvo ili potpisanu inačicu (potpis_provjera.go)
 // nije iznimka: kad granica knjige prelazi preko nje, ide u trazi (uTrazi,
 // rasponCekanja), nikad u odbijeno, pa je razmjene traže popunom. Koja,
@@ -383,7 +383,7 @@ func (p promjenaRupa) ima() bool {
 
 // nista: upis ne mijenja ni knjigu ni trazi s početka razgovora, a pravilo
 // ne treba zapisati, pa ne treba bravu. Vlastita odbijanja sama ne traže
-// bravu: granica knjige se tada ne pomiče, a granica odbijenih (G4) ih
+// bravu: granica knjige se tada ne pomiče, a granica odbijenih ih
 // pamti kao i prije.
 func (p promjenaRupa) nista(verzije []ledger.Version) bool {
 	if len(verzije) > 0 || p.pravilo {

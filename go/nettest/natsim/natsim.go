@@ -1,5 +1,5 @@
 // Paket natsim je NAT usmjernik na simnetu iz quic-go-a, za testove WEB
-// synca (plan WEB synca, F3a): internet u memoriji, NAT-ovi s javnim
+// synca: internet u memoriji, NAT-ovi s javnim
 // adresama, računala na internetu i iza NAT-a i dva lažna STUN
 // poslužitelja. Objekti nastaju u mjehuru (testing/synctest), pa kašnjenja
 // i istek preslikavanja idu po probnom satu.

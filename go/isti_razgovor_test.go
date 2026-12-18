@@ -1,7 +1,7 @@
 package syncnet
 
-// Isti razgovor na svakom putu (plan, F3, „Isti razgovor na svakom
-// putu”): port razmjene (TCP), tunel i kanal 0x01 WEB sync sesije nose
+// Isti razgovor na svakom putu: port razmjene (TCP), tunel i kanal 0x01
+// WEB sync sesije nose
 // iste poruke bajt po bajt, kroz ista vrata (primiVezu), s istim mjestima
 // za dolazne razmjene: četiri zajednička, a peti dobiva „zauzet”, kojim god
 // putem došao. Nečlan ne dođe do obrade ni na jednom putu. Da noteSync ne

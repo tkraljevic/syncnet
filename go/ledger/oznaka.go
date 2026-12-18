@@ -160,7 +160,7 @@ func (r *Recorder) NeispravneUKnjizi(ctx context.Context, sada time.Time, najvis
 // ObrisiNeispravne briše iz knjige verzije koje razmjena danas ne bi primila
 // (NeispravneUKnjizi) i vraća koliko ih je obrisano. Uz PreseliSadrzaj to je
 // jedina radnja koja mijenja knjigu; poziva je samo globalni administrator s
-// ovog računala ili iz lokalne mreže (Odluke (30. 10. 2026.)). Površinu ne
+// ovog računala ili iz lokalne mreže. Površinu ne
 // dira: nakon brisanja treba je obnoviti iz knjige.
 func (r *Recorder) ObrisiNeispravne(ctx context.Context, sada time.Time) (int, error) {
 	tx, err := r.db.BeginTx(ctx, nil)

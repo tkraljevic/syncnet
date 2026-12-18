@@ -1,6 +1,6 @@
 package sync
 
-// Potpis autora verzije (Odluke (26. 11. 2026.)): ovo računalo svaku
+// Potpis autora verzije: ovo računalo svaku
 // verziju koju upiše u knjigu potpiše ključem čvora (razmjena.PotpisiVerziju).
 // Potpis putuje uz verziju u .cop paketu i .db arhivi, a razmjenom samo
 // računalu koje je javilo oznaku potpis-verzije/1. Primljeni potpis se

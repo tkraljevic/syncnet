@@ -1,6 +1,6 @@
 package syncnet
 
-// Vrata razmjene javljaju ogradi zašto nisu pustila vezu (G7): rukovanje,
+// Vrata razmjene javljaju ogradi zašto nisu pustila vezu: rukovanje,
 // certifikat koji nije certifikat čvora, drugo ime protokola, čvor koji nije
 // član i puna mjesta za razmjenu. Na loopbacku, u stvarnom vremenu.
 
@@ -126,7 +126,7 @@ func TestVrataJavljajuZastoNisuPustila(t *testing.T) {
 }
 
 // Oznake druge strane koje ovaj program ne zna, poredane, bez neispravnih.
-// web/1 program zna od F3b, iako ga javlja samo računalo s WEB syncom.
+// web/1 program zna, iako ga javlja samo računalo s WEB syncom.
 // Omotača NepoznateOznake od izdvajanja karte nema, pa se zove NepoznateOznakeUz s
 // oznakama biblioteke; očekivanja su ista.
 func TestNepoznateOznake(t *testing.T) {

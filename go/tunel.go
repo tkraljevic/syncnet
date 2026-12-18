@@ -26,7 +26,7 @@ import (
 const PutTunela = "/razmjena/tunel"
 
 // PutSignala je put na web sučelju na kojem se računala prijavljuju kod
-// sastajališta za WEB sync (plan WEB synca, F2)
+// sastajališta za WEB sync
 const PutSignala = "/razmjena/signal"
 
 // JeAdresaTunela javlja ide li adresa kroz tunel (https://domena) a ne na

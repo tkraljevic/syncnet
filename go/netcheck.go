@@ -1,6 +1,6 @@
 package syncnet
 
-// Provjera mreže (plan WEB synca, F1a; Odluke (23. 10. 2026.)): s iste UDP
+// Provjera mreže: s iste UDP
 // utičnice pitaju se usporedno dva STUN poslužitelja različitih operatera
 // (Google i Cloudflare) kojom javnom adresom vide računalo. Ista adresa i
 // port od oba znače lak NAT, različiti NAT ovisan o odredištu, a bez ijednog

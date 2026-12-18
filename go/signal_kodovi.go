@@ -1,7 +1,7 @@
 package syncnet
 
 // KodSignala kaže zašto računalo nije prijavljeno kod sastajališta za WEB
-// sync (plan WEB synca, F2). Upisuje ga signalni klijent (F2b), a rečenice
+// sync. Upisuje ga signalni klijent, a rečenice
 // za ljude su u web sučelju. Prolazno stanje pločica pokaže tek kad traje
 // dulje od 10 s; trajno, koje se samo ne popravi, odmah.
 type KodSignala string

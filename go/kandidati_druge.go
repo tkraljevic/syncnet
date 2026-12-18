@@ -1,6 +1,6 @@
 package syncnet
 
-// Kandidati druge strane (plan WEB synca, F3a, „Kandidati druge strane”):
+// Kandidati druge strane:
 // prije probijanja ovo računalo za svaki potpisani kandidat druge strane
 // pita jezgru kojim bi putem UDP do njega izašao, povezanom utičnicom koja
 // ništa ne šalje (izlaznaAdresa, kao za vlastite kandidate). Kandidat se
@@ -15,7 +15,7 @@ package syncnet
 // Put QUIC veze određuje se istim pitanjem: slušalica je na 0.0.0.0, pa
 // lokalna adresa veze ne kaže kuda promet ide. QUIC kojem je izlazna adresa
 // vlastita Tailscale adresa vodi se kao tailscale, inače kao probijeno.
-// kandidati.go iz F1 se ne dira.
+// kandidati.go se ne dira.
 
 import (
 	"fmt"

@@ -1,6 +1,6 @@
 package sync
 
-// Buđenje računala i promjena mreže (plan WEB synca, F2b). Svakih 15 s
+// Buđenje računala i promjena mreže. Svakih 15 s
 // čuvar gleda koliko je prošlo po zidnom satu: razmak veći od 22,5 s znači
 // da je računalo spavalo. Nakon kratkog spavanja ide samo puls prema
 // sastajalištu (macOS se i u snu kratko budi, pa se veza ne otvara iznova).

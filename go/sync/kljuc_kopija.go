@@ -1,7 +1,7 @@
 package sync
 
-// Šifrirana kopija ključa mreže (G9b; Odluke (18. 10. 2026.) i
-// (23. 10. 2026.)). Ključ mreže ne smije biti samo na jednom računalu: kad
+// Šifrirana kopija ključa mreže. Ključ mreže ne smije biti samo na jednom
+// računalu: kad
 // ono propadne, nitko ne može obnoviti ovlasti za primanje, pa se mreža za
 // najviše dvije godine raspadne. Računalo s ključem zato sprema kopiju za
 // hladni disk, šifriranu posebnom lozinkom od najmanje 12 znakova (scrypt i

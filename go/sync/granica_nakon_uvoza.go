@@ -1,6 +1,6 @@
 package sync
 
-// Granica odbijenih nakon uvoza (G4 u planu WEB synca, §3). Granica
+// Granica odbijenih nakon uvoza. Granica
 // odbijenih vrijedi jer pošiljatelj u svakom ključu šalje neprekinut niz
 // svojih verzija iznad granice primatelja (granica_odbijenih.go), ali samo
 // za niz koji je imao kad je slao. Verziju koju poslije dobije ispod
@@ -27,7 +27,7 @@ package sync
 // poslao ništa šalje od njegove granice knjige. Unutar narastaja pošiljatelj
 // ispod onoga što je poslao ne dobiva ništa novo (granica knjige mu ne pada,
 // a popunjenu rupu bi brojao), pa je preskok siguran, a ključ s tisućama
-// odbijenih ne zapne kao prije G4. Pamti se tek kad stigne
+// odbijenih ne zapne kao prije granice odbijenih. Pamti se tek kad stigne
 // poruka želja druge strane: šalje je tek nakon što je primljeno upisala i
 // zapamtila što je odbila (zapamtiUvoz). Razgovor koji je pao ili u kojem
 // je upis druge strane bio zauzet tako se ne broji. Kad druga strana

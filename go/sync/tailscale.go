@@ -1,6 +1,6 @@
 package sync
 
-// Tailscale u razmjeni (Odluke (12. 10. 2026.)). Tailscale je osobna mreža
+// Tailscale u razmjeni. Tailscale je osobna mreža
 // jednog korisnika i imaju ga samo neka računala. Zapis čvora (peers) putuje
 // knjigom svim čvorovima mreže, pa Tailscale adrese u njega ne ulaze nikad,
 // ni vlastite ni tuđe.

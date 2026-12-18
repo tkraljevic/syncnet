@@ -1,6 +1,6 @@
 package sync
 
-// Put zadnje razmjene s računalom (plan WEB synca, F1b): kojim je putem
+// Put zadnje razmjene s računalom: kojim je putem
 // razmjena zadnji put prošla, otkad ide tim putem, s kojim RTT-om, zašto ne
 // ide boljim putem i brojači od tada. Upisuje ga bilješka o razmjeni u oba
 // smjera (recordSyncState → upisiPut), a čita Status, za pločicu i stranicu

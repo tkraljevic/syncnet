@@ -1,6 +1,6 @@
 package sync
 
-// WEB sync u servisu (plan WEB synca, F3b): jezgra iz internal/razmjena
+// WEB sync u servisu: jezgra iz internal/razmjena
 // (WebSync) na UDP utičnici programa, priprema u pozadini i pauza po paru.
 //
 // Program da servisu WEB sync na svakoj novoj UDP utičnici
@@ -15,7 +15,7 @@ package sync
 //   - kreće kad LAN ne odgovori, a sesije s tim računalom nema, kad drugo
 //     računalo ima web/1 ili se s njim ovo nikad nije izravno razgovaralo
 //     (imaWeb), i nije u pauzi;
-//   - ne kreće prema računalu s javnim ulazom (Odluke (24. 10. 2026.)):
+//   - ne kreće prema računalu s javnim ulazom:
 //     prema računalu s tunelom nikad, a prema računalu s javnom adresom
 //     tek kad ona u tom krugu nije odgovorila;
 //   - najviše 4 odjednom, jedna po računalu, izvan četiri mjesta za
@@ -24,8 +24,8 @@ package sync
 //     računalom kreće odmah; ishod ide u brojače pripreme u peer_sync.
 //
 // Pauza po paru: 3 neuspjeha zaredom daju pauzu od 30 min, a svaki idući
-// neuspjeh 1 h. Odgovor „isključeno” odmah daje pauzu (Odluke
-// (25. 10. 2026.), 1). Pauza se briše kad se promijeni stanje mreže ove
+// neuspjeh 1 h. Odgovor „isključeno” odmah daje pauzu. Pauza se briše kad
+// se promijeni stanje mreže ove
 // strane (javni kandidati i vrsta NAT-a) ili druge (iz njezinog poziva ili
 // odziva), nakon uspjeha i s novom UDP utičnicom. Drugi ključ na adresi
 // druge strane, prekid i istodobni poziv druge strane nisu neuspjeh.
@@ -235,7 +235,7 @@ func (k *krug) pripremaPrije() {
 
 // pripremaPoslije: uz javnu adresu u zapisu priprema kreće tek kad ona u
 // ovom krugu nije odgovorila, jer javna adresa koja odgovara je javni
-// ulaz (Odluke (24. 10. 2026.))
+// ulaz
 func (k *krug) pripremaPoslije(pobjednik kandidat, err error) {
 	if k.javnih && (err != nil || !javnaAdresa(pobjednik)) {
 		k.pripremiWeb()

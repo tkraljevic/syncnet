@@ -1,6 +1,6 @@
 package syncnet
 
-// Poruke signala (plan WEB synca, F2b). Svaka poruka je jedan okvir
+// Poruke signala. Svaka poruka je jedan okvir
 // (okvir.go) s JSON-om {vrsta, tijelo}. Računalo se prijavi (prijava),
 // sastajalište ga primi (prijavljen) ili odbije (odbijeno), a obje strane
 // šalju puls. Potpisane poruke (poziv, odziv, sinkro) idu istim okvirom, a

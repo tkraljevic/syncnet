@@ -97,7 +97,7 @@ func (s *Service) primijeni(ctx context.Context, verzije []ledger.Version) (appl
 
 // primijeniPodBravom upisuje verzije iz arhive ili COP paketa. Mreže tu
 // nema, pa bravu čeka koliko treba. Neispravne verzije preskoči kao i
-// razmjena (od G3; do tada je uvoz s njima padao), a vide se samo u
+// razmjena (ranije je uvoz s njima padao), a vide se samo u
 // dnevniku. Uvezeno može biti ispod granice odbijenih drugih računala, pa
 // se uvoz broji (zabiljeziUvoz, granica_nakon_uvoza.go). Serija ponovno
 // provjerava potpise, a članstvo koje je u prvoj provjeri bilo u paketu

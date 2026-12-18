@@ -1,8 +1,8 @@
 package sync
 
-// Pronalaženje u lokalnoj mreži (plan WEB synca, LAN1). Glasnik koji padne
+// Pronalaženje u lokalnoj mreži. Glasnik koji padne
 // sam se ponovno pokrene, a u jednom krugu razmjene pronalaženje ide jednom:
-// nalaz vrijedi 60 s za sva računala. Do LAN1 je glasnik nakon greške tiho
+// nalaz vrijedi 60 s za sva računala. Ranije je glasnik nakon greške tiho
 // stao, a svaka razmjena probala je mrežu za sebe i čekala punih 700 ms.
 
 import (

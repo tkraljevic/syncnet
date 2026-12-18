@@ -1,8 +1,7 @@
 package sync
 
-// Redoslijed putova u jednom krugu razmjene s računalom (plan WEB synca,
-// F3b, „Redoslijed u SyncWith”; Odluke (14. 10. 2026.): LAN → WEB → SERVER,
-// a program uvijek prvo proba LAN):
+// Redoslijed putova u jednom krugu razmjene s računalom
+// (LAN → WEB → SERVER, a program uvijek prvo proba LAN):
 //  1. LAN sync: adrese iz pronalaženja i spremljene privatne adrese, TCP,
 //     usporedno, svaka iduća 250 ms kasnije, svaka s rokom od 3 s. LAN ide
 //     prvi i kad postoji živa WEB sync sesija, pa laptop koji dođe kući

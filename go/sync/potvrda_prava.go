@@ -1,6 +1,6 @@
 package sync
 
-// Potvrda promjene prava ključem mreže (Odluke (30. 10. 2026.), dopuna 16):
+// Potvrda promjene prava ključem mreže:
 // promjenu prava za cijelu mrežu potvrđuje ili odbija globalni administrator
 // jednom, na računalu koje drži ključ mreže, a odluka potpisana tim ključem
 // putuje razmjenom svima. Što potvrda znači i kad vrijedi, odlučuje

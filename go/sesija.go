@@ -1,6 +1,6 @@
 package syncnet
 
-// Sesija WEB synca (plan WEB synca, F3a, „Pravila sesije”): jedna QUIC veza
+// Sesija WEB synca: jedna QUIC veza
 // dvaju računala nakon probijanja, s kanalima. Prvi bajt svakog toka je
 // kanal:
 //   - 0x00 je kontrolni: jedan tok, koji A otvori odmah nakon rukovanja.

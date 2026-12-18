@@ -1,6 +1,6 @@
 package sync
 
-// Dodatni korak razgovora (GRANICA §7, sučelje 6): aplikacija prijavi
+// Dodatni korak razgovora: aplikacija prijavi
 // oznaku mogućnosti i korak koji uz nju ide. Korak nema svoju poruku ni
 // svoje mjesto u exchange, nego proširuje korake želja i sadržaja: njegovi
 // otisci idu iza želja spremišta, a njegove stavke iza stavki spremišta.
@@ -148,7 +148,7 @@ var (
 // Vrsta ne smije biti vrsta sadržaja iz spremišta (PrijavaKoraka.Vrsta);
 // to se ne provjerava.
 //
-// Ime protokola u oznaci nije greška (Odluke (30. 11. 2026.)): na žici
+// Ime protokola u oznaci nije greška: na žici
 // ne smeta, jer ime protokola ulazi u potpise u obliku
 // <protokol>-<vrsta>-v1|, a oznaka tako ne može izgledati. Zato oznaka
 // koju prijavi aplikacija ide razmjenom uz svako ime protokola.

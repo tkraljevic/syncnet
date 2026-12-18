@@ -444,7 +444,7 @@ func TestWebSyncSesijaPreziviDvaKruga(t *testing.T) {
 // Promjena mreže usred sesije: laptop prijeđe iza drugog NAT-a s novom
 // utičnicom, a stara bez ijedne poruke nestane. Druga strana sesiju
 // zatvori 30 do 45 s nakon zadnjeg prometa (rok mirovanja 30 s, dvaput
-// razmak održavanja od 15 s; Odluke (25. 10. 2026.), 2), a nova priprema s
+// razmak održavanja od 15 s), a nova priprema s
 // nove mreže uspije i zamijeni je.
 func TestWebSyncPromjenaMreze(t *testing.T) {
 	uMjehuru(t, func(t *testing.T) {
@@ -511,8 +511,7 @@ func TestWebSyncSpavanjeIBudenje(t *testing.T) {
 // čvora reseta nema. Ograničenja quic-go-a: reset ide samo na paket veći
 // od 42 B, pa ga održavanje veze ne izazove, a kad padne A, koji je zvao,
 // druga strana čeka 30 s, jer znak za reset prvog identifikatora veze
-// daje samo slušalica (obnova uz Docker most se ne radi; Odluke
-// (25. 10. 2026.), 2).
+// daje samo slušalica (obnova uz Docker most se ne radi).
 func TestWebSyncPonovnoPokretanje(t *testing.T) {
 	for _, isti := range []bool{true, false} {
 		t.Run(fmt.Sprintf("isti ključ %v", isti), func(t *testing.T) {

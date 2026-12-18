@@ -13,7 +13,7 @@ import (
 )
 
 // PotpisiVlastiteStare potpiše stare nepotpisane verzije prava i mreže
-// pod imenom ovog računala (Odluke (27. 11. 2026.)): entitete iz
+// pod imenom ovog računala: entitete iz
 // PostaviStrogePotpise, potpisnikom knjige. Primatelj takvu verziju bez
 // potpisa od autora koji već potpisuje ne prima (nepotpisana), pa je novo
 // računalo inače ne bi dobilo nikad. Zove se pri pokretanju, iza

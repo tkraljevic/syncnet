@@ -13,7 +13,7 @@ import (
 // Brisanje kanala s ovog računala. Što pretplata više ne pokriva, korisnik
 // smije obrisati da oslobodi mjesto, ali briše se samo ono što je stiglo s
 // drugih čvorova. Ono što je nastalo ovdje ostaje, jer ga možda još nijedan
-// drugi čvor nema (Odluke (13. 10. 2026.)): laptop bez veze napiše list s
+// drugi čvor nema: laptop bez veze napiše list s
 // fotografijom, pa makne praćenje svog područja. Do 0.0.38 brisanje je
 // odnosilo i takav list.
 //

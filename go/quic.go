@@ -1,6 +1,6 @@
 package syncnet
 
-// QUIC kao prijenos razmjene (plan WEB synca, proba prije F1). Pozivi
+// QUIC kao prijenos razmjene. Pozivi
 // quic-go-a su samo ovdje i u quic_slusalica.go; ostatak razmjene radi s
 // prijenosom, pa razgovor preko toka QUIC-a ide bajt po bajt kao na portu.
 

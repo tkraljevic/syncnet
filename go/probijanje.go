@@ -1,7 +1,7 @@
 package syncnet
 
-// Probijanje NAT-a jedne sesije WEB synca (plan WEB synca, F3a, „Pravila
-// probijanja”), kao tablica prijelaza: čista funkcija iz stanja i događaja
+// Probijanje NAT-a jedne sesije WEB synca, kao tablica prijelaza: čista
+// funkcija iz stanja i događaja
 // daje novo stanje i radnje. Stroj ne šalje ništa i ne čita sat; sinkro
 // preko sastajališta, udarce (Udarci) i QUIC radi onaj tko ga vozi, a vrijeme
 // dolazi u događaju. Poruke poziv, odziv i sinkro stroj samo čita; njihov
@@ -37,7 +37,7 @@ package syncnet
 // strane, ovoj kao pozvanoj, dok probijanje nije gotovo, i samo s pokušajem
 // većim od zadnjeg i unutar broja pokušaja (PrimaSinkro); odziv samo
 // pozivatelj koji ga čeka, za vlastitu sesiju i od druge strane
-// (PrimaOdziv). To su samo uvjeti: onaj tko vozi stroj (F3a-2) mora ih
+// (PrimaOdziv). To su samo uvjeti: onaj tko vozi stroj mora ih
 // provjeriti na zaglavlju, prije provjere potpisa i pričuve poruka
 // (ProvjeraPoruka.Provjeri). Tek tada ni tuđi ni ponovljen sinkro ili
 // odziv ne puni PricuvaPoruka, a sinkro 1. pokušaja koji stigne ponovno
@@ -59,7 +59,7 @@ const (
 )
 
 // Odluke u odzivu. OdlukaIskljuceno šalje pozvani kojem je WEB sync
-// isključen (web_sync = false; Odluke (25. 10. 2026.), 1); stroj je čita
+// isključen (web_sync = false); stroj je čita
 // kao odbij, uz svoj razlog, pa i stroj koji je ne zna stane odmah.
 const (
 	OdlukaProbaj     = "probaj"

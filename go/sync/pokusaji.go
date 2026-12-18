@@ -1,8 +1,8 @@
 package sync
 
 // Pokušaji spajanja po adresi drugog računala i put zadnje veze s njim.
-// Stranica Sinkronizacija pokazuje ih administratoru uz računalo (plan WEB
-// synca, F1; PokusajiSpajanja): kad je koja adresa zadnji put zvana i s
+// Stranica Sinkronizacija pokazuje ih administratoru uz računalo
+// (PokusajiSpajanja): kad je koja adresa zadnji put zvana i s
 // kojom greškom. Pločica ih nema, jer nose adrese. Put zadnje veze za
 // pločicu je u bazi (put_razmjene.go). Sve ovdje je samo u memoriji i ne
 // putuje. Greška koja se dogodi u

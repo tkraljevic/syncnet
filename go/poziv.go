@@ -1,18 +1,18 @@
 package syncnet
 
-// Potpisane poruke WEB synca (plan WEB synca, F2b): poziv, odziv i sinkro.
+// Potpisane poruke WEB synca: poziv, odziv i sinkro.
 // Idu preko sastajališta, koje ih samo prosljeđuje: čita kome idu i koja je
 // sesija, ali tijelo ne mijenja. Pošiljatelj potpiše bajtove tijela svojim
 // ključem, uz prefiks iz imena protokola i vrste („gocop-poziv-v1|”), pa
 // potpis ne vrijedi ni za drugu vrstu poruke ni za drugu mrežu. Primatelj
 // provjeri pošiljatelja (član mreže), potpis, da je poruka za njega i da je
 // stigla preko njegova sastajališta, vrijeme (±10 min) i da je nije već
-// vidio (PricuvaPoruka). Što poruka traži, čitaju F3a i F3b.
+// vidio (PricuvaPoruka). Što poruka traži, čita onaj tko vozi WEB sync.
 //
 // Poziv i odziv nose i vjerodajnice pošiljatelja (vj, isto što i u
 // certifikatu razmjene): računalo koje je upravo upareno javi se prije nego
 // što njegovo članstvo razmjenom stigne do druge strane, pa ga ona inače
-// ne bi prepoznala (bilješka uz pregled F2b). Primatelj ih provjerava istim
+// ne bi prepoznala. Primatelj ih provjerava istim
 // trusted(ključ, vj) kao vrata razmjene. Polje je novo i neobavezno: 0.0.42
 // ga pri čitanju tijela zanemari, a sastajalište 0.0.42 poruku i dalje
 // prosljeđuje bajt po bajt, pa potpis ostaje valjan.
@@ -75,7 +75,7 @@ type TijeloPoruke struct {
 	ObradaMs     int              `json:"obradaMs,omitempty"` // odziv: koliko je primatelj radio
 	Pokusaj      int              `json:"pokusaj,omitempty"`  // sinkro: 1–3
 	RTTMs        int              `json:"rttMs,omitempty"`    // sinkro
-	Vj           []byte           `json:"vj,omitempty"`       // poziv i odziv: vjerodajnice pošiljatelja (F3a-2)
+	Vj           []byte           `json:"vj,omitempty"`       // poziv i odziv: vjerodajnice pošiljatelja
 }
 
 // PotpisanaPoruka je tijelo kako ga je pošiljatelj zapisao i potpis nad

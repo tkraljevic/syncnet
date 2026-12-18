@@ -1,6 +1,6 @@
 package syncnet
 
-// Sastajalište za WEB sync (plan WEB synca, F2b). Računala se prijave
+// Sastajalište za WEB sync. Računala se prijave
 // WebSocketom na /razmjena/signal i drže vezu satima; unutra je TLS signala
 // (signal_tls.go). Sastajalište zna tko je na vezi i prosljeđuje potpisane
 // poruke (poziv, odziv, sinkro) računalu kojem idu, bajt po bajt. Poruku
@@ -69,7 +69,7 @@ var (
 
 // Sastajaliste je poslužitelj signala
 type Sastajaliste struct {
-	// NaPoruku dobije potpisanu poruku kojoj je cilj samo sastajalište (F3);
+	// NaPoruku dobije potpisanu poruku kojoj je cilj samo sastajalište;
 	// postavlja se prije prve veze
 	NaPoruku func(PotpisanaPoruka)
 

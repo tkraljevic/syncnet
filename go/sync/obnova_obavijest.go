@@ -1,7 +1,7 @@
 package sync
 
-// Obavijest e-poštom o roku članstva i ovlasti (G9b; Odluke (18. 10. 2026.)
-// i (23. 10. 2026.)): računalo koje prima javi globalnim administratorima
+// Obavijest e-poštom o roku članstva i ovlasti: računalo koje prima javi
+// globalnim administratorima
 // članstvo ili ovlast kojoj ostaje manje od 30 dana, i članstvo koje je
 // isteklo i u pričuvi je, ili ovlast koja je istekla. Šalje i računalo
 // kojem je vlastita ovlast istekla, jer tada je obavijest najpotrebnija.

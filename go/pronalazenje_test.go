@@ -1,6 +1,6 @@
 package syncnet
 
-// Pronalaženje u lokalnoj mreži nakon LAN1 (plan WEB synca): filtar
+// Pronalaženje u lokalnoj mreži: filtar
 // sučelja, proba u tri navrata koja završi čim se jave tražena računala,
 // ograda glasnika i glasnik koji grešku vrati pozivatelju. Probe i glasnik
 // rade na simnetu, u mjehuru (uMjehuru), pa se rokovi mjere probnim satom.

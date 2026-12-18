@@ -1,7 +1,7 @@
 // Paket tailscale prepoznaje Tailscale adrese ovog računala.
 //
-// Tailscale je privatna mreža koju imaju samo neki čvorovi (Odluke
-// 12. 10. 2026.). Uređaj u njoj dobiva adresu iz 100.64.0.0/10 i iz
+// Tailscale je privatna mreža koju imaju samo neki čvorovi. Uređaj u njoj
+// dobiva adresu iz 100.64.0.0/10 i iz
 // fd7a:115c:a1e0::/48, na mrežnoj kartici koja se na Linuxu zove
 // tailscale0, na macOS-u utunN, a na Windowsima Tailscale.
 //

@@ -1,7 +1,7 @@
 package syncnet
 
-// Filtar sučelja (plan WEB synca, LAN1). Pronalaženje u lokalnoj mreži ne
-// proba, a WEB sync (F1) ne uzima za kandidate, sučelja koja ne vode u
+// Filtar sučelja. Pronalaženje u lokalnoj mreži ne
+// proba, a WEB sync ne uzima za kandidate, sučelja koja ne vode u
 // lokalnu mrežu ureda ili kuće: mostove spremnika i virtualnih strojeva, VPN
 // tunele i Tailscale. Na Linuxu s Dockerom docker0 (172.17.0.1) ima privatnu
 // adresu i bez filtra bi bio cilj probe i lokalni kandidat.

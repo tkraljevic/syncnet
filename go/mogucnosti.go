@@ -1,7 +1,7 @@
 package syncnet
 
-// Što računalo zna, javljeno na početku razgovora (plan WEB synca, §3,
-// G2): oznake mogućnosti, vrste zapisa sa shemama koje razumije i koliko
+// Što računalo zna, javljeno na početku razgovora: oznake mogućnosti,
+// vrste zapisa sa shemama koje razumije i koliko
 // zapisa kod njega čeka nadogradnju. Nosi ga granica razgovora, pa ide
 // svakim putem (port razmjene, Tailscale, tunel), a isti tip kasnije
 // ugrađuju i prijava kod sastajališta i pozdrav WEB synca.
@@ -21,13 +21,13 @@ package syncnet
 //
 // Oznake biblioteke nikad ne sadrže zadano ime protokola „gocop”. Ime
 // protokola iz postavke smije biti dio oznake, i biblioteke i one koju
-// prijavljuje aplikacija (peers.PrijaviKorak), jer na žici ne smeta
-// (Odluke (30. 11. 2026.)): ime protokola ulazi u potpise u obliku
+// prijavljuje aplikacija (peers.PrijaviKorak), jer na žici ne smeta: ime
+// protokola ulazi u potpise u obliku
 // <protokol>-<vrsta>-v1|, a oznaka tako ne može izgledati.
 // NaseMogucnosti su samo oznake biblioteke; oznake koje prijavi aplikacija
 // pozivatelj dodaje sam, pa čišćenje (OciscenoUz, NepoznateOznakeUz) uvijek
 // dobije popis kao argument.
-// sadrzaj/1 je rezervirano za roj; web/1 (od F3b) javlja samo računalo
+// sadrzaj/1 je rezervirano za roj; web/1 javlja samo računalo
 // prijavljeno za WEB sync.
 //
 // Tipovi polja su zauvijek: mogucnosti je popis teksta, vrste mapa teksta na
@@ -48,8 +48,8 @@ import (
 // ovamo i ne zove se sadrzaj/1.
 const OznakaRazmjena = "razmjena/1"
 
-// ImeGranicaOdbijenih je ime oznake granice odbijenih (G4 u
-// planu WEB synca, §3): odmah iza granica računalo javi dokle je
+// ImeGranicaOdbijenih je ime oznake granice odbijenih: odmah iza granica
+// računalo javi dokle je
 // odbilo ono što mu je druga strana poslala, a druga strana šalje tek iza
 // toga (internal/peers/granica_odbijenih.go). Nova je vrsta poruke, pa ide
 // samo kad Dogovor kaže da je obje strane imaju.
@@ -58,7 +58,7 @@ const ImeGranicaOdbijenih = "granica-odbijenih"
 // OznakaGranicaOdbijenih je prva inačica granice odbijenih
 const OznakaGranicaOdbijenih = ImeGranicaOdbijenih + "/1"
 
-// ImeRupe je ime oznake rupa u nizu (G4b u planu WEB synca, §3): iza
+// ImeRupe je ime oznake rupa u nizu: iza
 // granice odbijenih računalo javi gdje mu u nizu možda nešto nedostaje, a
 // uz deltu za koji dio poslanoga ne jamči da ga ima cijelog i koji je dio
 // tuđe rupe popunilo (internal/peers/rupe.go). Nova je vrsta poruke i novo
@@ -68,7 +68,7 @@ const ImeRupe = "rupe"
 // OznakaRupe je prva inačica rupa u nizu
 const OznakaRupe = ImeRupe + "/1"
 
-// ImeWeb je ime oznake WEB synca (plan WEB synca, F3b): računalo prima
+// ImeWeb je ime oznake WEB synca: računalo prima
 // pozive WEB synca preko sastajališta i na njih odgovara, uz web_sync =
 // false odzivom „isključeno”. Javlja je samo računalo koje je prijavljeno
 // za WEB sync (internal/peers), pa je nema u NaseMogucnosti, ali je ovaj
@@ -78,8 +78,8 @@ const ImeWeb = "web"
 // OznakaWeb je prva inačica WEB synca
 const OznakaWeb = ImeWeb + "/1"
 
-// ImePotpisVerzije je ime oznake potpisa autora verzije (Odluke
-// (26. 11. 2026.)): verzije u delti nose potpis i ključ autora (polja
+// ImePotpisVerzije je ime oznake potpisa autora verzije: verzije u delti
+// nose potpis i ključ autora (polja
 // potpis i kljuc_autora). Računalo s oznakom primljeni potpis provjerava,
 // sprema i prosljeđuje dalje, pa se šalje samo kad Dogovor kaže da obje
 // strane imaju oznaku; drugoj strani delta ostaje bajt za bajt ista.
@@ -110,7 +110,7 @@ type Znanje struct {
 	CekaNadogradnju int            `json:"cekaNadogradnju,omitempty"` // broj ZAPISA, ne verzija, koji kod pošiljatelja čekaju nadogradnju
 	// Uloge su poslovi koje pošiljatelj radi za cijelu mrežu, oznakama
 	// koje zna aplikacija (peers.PrijaviUloge), samo za prikaz na Stanju
-	// razmjene (Odluke (30. 10. 2026.), 13). Ne mijenjaju razgovor ni ono
+	// razmjene. Ne mijenjaju razgovor ni ono
 	// što primatelj prima ili šalje, pa ne trebaju oznaku; stariji program
 	// ih ne šalje i zanemari.
 	Uloge []string `json:"uloge,omitempty"`
@@ -142,7 +142,7 @@ func ProvjeriOznaku(oznaka string) (ime string, n int, err error) {
 }
 
 // NepoznateOznakeUz su ispravne oznake druge strane čije ime ovaj program
-// ne zna (G7: djelomično razumljeno), poredane. znam su oznake koje ovaj
+// ne zna (djelomično razumljeno), poredane. znam su oznake koje ovaj
 // program objavljuje (prednost iz OciscenoUz), sa ili bez web/1; ime web
 // je uvijek poznato. Gledaju se samo oznake koje se pamte (ocisceneOznake
 // uz prednost znam, kao kod spremljenog znanja), pa ih nikad nije više od

@@ -30,7 +30,7 @@ package sync
 //
 // Novi korak dodaje se kao novi poziv u exchange (ili u sadrzajIKraj, iza
 // provjere gotovo), bez uvjeta, a ne kao grana u postojećem koraku. Granica
-// odbijenih (G4) i rupe (G4b) su dio koraka granica, a ne novi poziv u
+// odbijenih i rupe su dio koraka granica, a ne novi poziv u
 // exchange: idu odmah iza njih (nakonGranica) i samo uz oznake koje objave
 // obje strane, pa razgovor sa starijim čvorom ostaje isti. Dodatni korak
 // koji prijavi aplikacija (korak_razgovora.go) nema svoju poruku: njegovi
@@ -166,7 +166,7 @@ func (s *Service) mojeMogucnosti() []string {
 }
 
 // uzWeb doda oznaku web/1 dok računalo ima uključen WEB sync, poredano.
-// Uz web_sync = false oznake nema (Odluke (25. 10. 2026.)): nitko ga tada
+// Uz web_sync = false oznake nema: nitko ga tada
 // ne zove, a računalo s 0.0.42 ne vidi novu oznaku dok proba ne krene.
 func (s *Service) uzWeb(oznake []string) []string {
 	if ws := s.web.Load(); ws == nil || !ws.ukljucen {
@@ -416,7 +416,8 @@ func (r *razgovorSCvorom) zapamtiCekanje(ctx context.Context, cekaju, upis []led
 // granice odbijenih ovoga razgovora (odbijeno) ili zapisa s početka
 // razgovora (moje). Ti ključevi su zaboravi, pa se brišu i iz zapisa. Inače
 // bi druga strana verziju koja čeka preskočila, a granica knjige bi poslije
-// prešla preko nje bez rupe: G4 računa na to da je primatelj svaku verziju
+// prešla preko nje bez rupe: granica odbijenih računa na to da je
+// primatelj svaku verziju
 // iz niza upisao ili odbio, a verzija koja čeka nije ni jedno. Ispod
 // granice knjige druga strana ne preskače ništa (pocetakOdbijenih javlja
 // samo ono iznad nje), a verzija koja tamo čeka stiže popunom, pa ključ

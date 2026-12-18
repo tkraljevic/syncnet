@@ -42,7 +42,7 @@ type popunaDelte struct {
 }
 
 // nakonGranica: uz zajedničke oznake obje strane odmah iza granica javi
-// dokle su odbile (G4) i što traže
+// dokle su odbile i što traže
 func (r *razgovorSCvorom) nakonGranica() error {
 	if err := r.razmijeniOdbijene(); err != nil {
 		return err
@@ -309,7 +309,7 @@ func (r *razgovorSCvorom) promjenaKljuca(k, m, ispod string) promjenaKljuca {
 
 // odbijenoKljuca je raspon koji ovo računalo u ključu k samo odbija: što
 // je u razgovoru odbilo (rasponOdbijenog) i, kad je druga strana po granici
-// odbijenih (G4) preskakala, sve od granice knjige s početka razgovora do
+// odbijenih preskakala, sve od granice knjige s početka razgovora do
 // granice odbijenih
 func (r *razgovorSCvorom) odbijenoKljuca(k, ispod string) raspon {
 	fs := r.moja.Frontier[k]

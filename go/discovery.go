@@ -98,7 +98,7 @@ func greskaGlasnika(ctx context.Context, err error) error {
 	return err
 }
 
-// Ograda glasnika (plan WEB synca, LAN1): odgovara se samo izvorima iz
+// Ograda glasnika: odgovara se samo izvorima iz
 // vlastite podmreže, s petlje i iz link-locala, najviše 20 odgovora u
 // sekundi ukupno i 2 po izvoru. Proba iz lokalne mreže ide tri puta, pa jedan
 // izvor u sekundi traži najviše toliko; glasnik tako ne postaje pojačalo
@@ -183,7 +183,7 @@ func vlastiteMreze() []*net.IPNet {
 }
 
 // razmaciProbe: proba ide tri puta, u 0, 150 i 400 ms od početka, jer se
-// jedan UDP paket lako izgubi (plan WEB synca, LAN1)
+// jedan UDP paket lako izgubi
 var razmaciProbe = []time.Duration{0, 150 * time.Millisecond, 400 * time.Millisecond}
 
 // Discover probes the local network and collects whoever answers within

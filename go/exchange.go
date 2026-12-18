@@ -131,7 +131,7 @@ func (o *ograniceniCitac) Read(p []byte) (int, error) {
 
 // prijenos je ono što razmjena traži od veze: čitanje, pisanje, rokove i
 // adrese. Razmjena danas uvijek ide preko *tls.Conn, na portu i kroz tunel, a
-// kasnije i preko toka QUIC-a (F3), koji nije *tls.Conn. Kroz tunel je ispod
+// kasnije i preko toka QUIC-a, koji nije *tls.Conn. Kroz tunel je ispod
 // TLS-a WebSocket (wsVeza), od kojeg TLS uzima rokove i adrese, pa provjera
 // niže drži i njega.
 type prijenos interface {
@@ -311,8 +311,8 @@ type Ograda struct {
 	poznate  *PoznateAdrese
 }
 
-// RazlogVrata je zašto vrata razmjene nisu pustila vezu (G7 u planu WEB
-// synca); broji ga onaj tko je dao ogradu (Ograda.KadOdbije)
+// RazlogVrata je zašto vrata razmjene nisu pustila vezu; broji ga onaj tko
+// je dao ogradu (Ograda.KadOdbije)
 type RazlogVrata string
 
 const (
@@ -437,8 +437,8 @@ func (v *vrata) primiTLS(ctx context.Context, nc net.Conn, pustiRukovanje func()
 
 // primiVezu provjeri vezu nakon rukovanja i preda je razmjeni: ključ i ime u
 // certifikatu, članstvo, pa mjesto za razmjenu. Ne ovisi o prijenosu, pa isto
-// radi i za tok QUIC-a (F3). Svaka provjera koja ne prođe ima svoj izlaz, da
-// se odbijanja poslije mogu brojati po razlogu (G7).
+// radi i za tok QUIC-a. Svaka provjera koja ne prođe ima svoj izlaz, da
+// se odbijanja poslije mogu brojati po razlogu.
 func (v *vrata) primiVezu(p prijenos, certs []*x509.Certificate, pustiRukovanje func()) {
 	key, vj, err := dokazaniKljuc(certs, v.protokol)
 	if err != nil {
@@ -506,7 +506,7 @@ func putPrijenosa(p prijenos) Put {
 type odbijaKodom interface{ odbijKodom(KodRazloga) }
 
 // odbijNeclana zatvori vezu nečlana: na portu i kroz tunel bez poruke, a
-// preko QUIC-a kodom 0x0104, uz koji se zatvara i cijela sesija (F3a)
+// preko QUIC-a kodom 0x0104, uz koji se zatvara i cijela sesija
 func odbijNeclana(c *Conn) {
 	if o, ok := c.raw.(odbijaKodom); ok {
 		o.odbijKodom(KodNijeClan)

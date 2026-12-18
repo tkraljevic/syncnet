@@ -13,7 +13,7 @@ import (
 const serijaStarih = 500
 
 // PotpisiVlastiteStare naknadno potpiše verzije koje je ovo računalo
-// napisalo bez potpisa, samo za zadane entitete (Odluke (27. 11. 2026.)).
+// napisalo bez potpisa, samo za zadane entitete.
 // Primatelj nepotpisanu verziju prava i mreže od autora koji već potpisuje
 // ne prima, pa novo računalo bez ovoga stare zapise prava ne bi dobilo
 // nikad. Provjera kod primatelja ostaje ista.

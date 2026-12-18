@@ -1,6 +1,6 @@
 package syncnet
 
-// Okvir poruke za signal (plan WEB synca, F2b), a kasnije i za kontrolni
+// Okvir poruke za signal, a kasnije i za kontrolni
 // kanal QUIC sesije: 4 bajta duljine (big-endian), pa toliko bajtova, najviše
 // točno 64 KiB. Duljina se pročita prije sadržaja, pa veći okvir ne zauzme
 // memoriju.

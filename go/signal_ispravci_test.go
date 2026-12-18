@@ -1,6 +1,6 @@
 package syncnet
 
-// Popravci sastajališta i klijenta nakon pregleda F2b
+// Popravci sastajališta i klijenta nakon pregleda
 
 import (
 	"context"

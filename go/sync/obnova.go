@@ -1,7 +1,6 @@
 package sync
 
-// Rokovi i obnova članstva (G9a u planu WEB synca; Odluke (18. 10. 2026.) i
-// (23. 10. 2026.)). Nijedan rok ne smije tiho raspasti mrežu:
+// Rokovi i obnova članstva. Nijedan rok ne smije tiho raspasti mrežu:
 //
 //   - 30 dana prije isteka računalo samo traži obnovu, i to samo uz uspješnu
 //     razmjenu, pa računalo koje se ne koristi samo istekne;

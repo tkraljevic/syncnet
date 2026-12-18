@@ -1,8 +1,8 @@
 package syncnet
 
-// UDP utičnica WEB synca (plan WEB synca, F1a). Jedna utičnica nosi STUN, a
-// od F3 i QUIC: drži je jedan quic.Transport, a sve što nije QUIC s nje čita
-// jedan čitač (ReadNonQUICPacket). Udarac (F3a) ide sesiji kojoj pripada
+// UDP utičnica WEB synca. Jedna utičnica nosi STUN, a
+// i QUIC: drži je jedan quic.Transport, a sve što nije QUIC s nje čita
+// jedan čitač (ReadNonQUICPacket). Udarac ide sesiji kojoj pripada
 // (udaranje.go), STUN odgovor onome tko čeka taj ID transakcije, a ostali
 // paketi koji nisu QUIC broje se kao odbačeni. Utičnica se otvara samo uz
 // web_sync_prijava; s nje se nakon toga nikad ne čita izravno.
@@ -84,7 +84,7 @@ func noviUDP(conn net.PacketConn, reset *quic.StatelessResetKey) *UDP {
 	return u
 }
 
-// Transport je quic.Transport utičnice (QUIC ide od F3)
+// Transport je quic.Transport utičnice
 func (u *UDP) Transport() *quic.Transport { return u.tr }
 
 // Port je lokalni port utičnice

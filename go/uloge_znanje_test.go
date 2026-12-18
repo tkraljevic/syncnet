@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// Odluke (30. 10. 2026.), 13: uloge računala putuju u znanju granice samo
+// Uloge računala putuju u znanju granice samo
 // za prikaz. Bez uloga znanje ostaje bajt po bajt isto, a s njima ključ
 // "uloge" stoji iza ostalih polja i ne poklapa se ni s jednim poljem granice.
 func TestUlogeUZnanjuNaZici(t *testing.T) {

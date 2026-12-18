@@ -1,7 +1,7 @@
 package syncnet
 
-// WEB sync od poziva do razgovora (plan WEB synca, F3a-2), za obje strane.
-// Program (internal/peers, F3b) samo zove:
+// WEB sync od poziva do razgovora, za obje strane.
+// Program (internal/peers) samo zove:
 //   - NoviWebSync s ključem, imenom protokola, vjerodajnicama, trusted,
 //     zajedničkom ogradom razmjena, obradom razgovora, slanjem preko
 //     sastajališta i vlastitim kandidatima;
@@ -10,7 +10,7 @@ package syncnet
 //     otvori slušalicu, a petlju vrati pozivatelju, pa priprema koja krene
 //     odmah nakon pokretanja ne dobije ErrWebSyncNeRadi. Uz web_sync =
 //     false umjesto njega Odbija, koji na svaki poziv odmah odgovori
-//     „isključeno” (Odluke (25. 10. 2026.), 1);
+//     „isključeno”;
 //   - NaPoruku i NaNemu iz signalnog klijenta ili sastajališta;
 //   - Pripremi kad ovo računalo zove drugo: poziv, odziv, provjera
 //     kandidata druge strane, udarci, probijanje, QUIC i pozdrav. Vraća
@@ -105,7 +105,7 @@ var (
 
 // GreskaPripreme je priprema koja nije uspjela: razlog (Razlog*) i u kojem
 // je pokušaju stala, uz ono po čemu program bira razlog na pločici i broji
-// pauzu (F3b)
+// pauzu
 type GreskaPripreme struct {
 	Razlog  string
 	Pokusaj int
@@ -282,8 +282,8 @@ func (w *WebSync) petlja(ctx context.Context, ln *quic.Listener) {
 
 // Odbija čita red poruka sastajališta dok ctx traje, kad je WEB sync na
 // ovom računalu isključen (web_sync = false), a prijava kod sastajališta
-// radi: na svaki provjeren poziv odmah odgovori odzivom „isključeno”
-// (Odluke (25. 10. 2026.), 1), pa pozivatelj ne čeka 10 s, nego par stavi
+// radi: na svaki provjeren poziv odmah odgovori odzivom „isključeno”, pa
+// pozivatelj ne čeka 10 s, nego par stavi
 // u pauzu. Slušalice QUIC-a nema. Odziv i sinkro se odbacuju prije
 // provjere potpisa, jer ovo računalo ne priprema ništa, pa ne pune pričuvu
 // poruka. Greška kad Radi ili Odbija već radi.
@@ -721,7 +721,7 @@ func (w *WebSync) krozTailscale(a netip.AddrPort) bool {
 func (w *WebSync) MojOtisak() string { return OtisakMreze(w.Mreza()) }
 
 // OtisakMreze je stanje mreže računala po kojem se vidi da se promijenilo
-// (pauza WEB synca po paru, F3b): javne adrese, poredane, bez porta, i
+// (pauza WEB synca po paru): javne adrese, poredane, bez porta, i
 // vrsta NAT-a. Port ne ulazi: NAT koji ne čuva port nakon isteka
 // preslikavanja da novi, a mreža je ista, pa bi inače svako mjerenje prije
 // pripreme izgledalo kao nova mreža i par nikad ne bi došao do pauze.

@@ -1,14 +1,13 @@
 package sync
 
-// Naučene adrese i tvrdnje o adresama (plan WEB synca, F0). Adresu drugog
+// Naučene adrese i tvrdnje o adresama. Adresu drugog
 // računala ovo računalo nauči samo kad je ono nazvalo tu adresu (a ne ona
 // njega) i druga strana je na njoj dokazala ključ iz članstva. Veza je pritom
 // išla izravno, u lokalnoj mreži ili na adresu (ne preko Tailscalea, kroz
 // tunel ni probijanjem), a ne s adrese iz Tailscaleovih raspona ovog računala
 // (ruta podmreže). Adresa druge strane mora biti u privatnoj mreži. Naučene
 // adrese ostaju na ovom računalu, u peer_sync.adrese, i nikad ne putuju:
-// zapis računala zbog razmjene ne dobiva novu verziju (Odluke
-// (14. 10. 2026.), 2).
+// zapis računala zbog razmjene ne dobiva novu verziju.
 //
 // Sve drugo je tvrdnja i ostaje samo u memoriji: adresa na kojoj se računalo
 // javilo u lokalnoj mreži (Discover) i adresa s koje je stigla dolazna
@@ -32,8 +31,8 @@ import (
 	"github.com/tkraljevic/syncnet/go/internal/tailscale"
 )
 
-// najviseNaucenih je koliko naučenih adresa drugog računala ovo pamti
-// (Odluke (14. 10. 2026.), 2); ostaju one s najnovijim uspjehom
+// najviseNaucenih je koliko naučenih adresa drugog računala ovo pamti;
+// ostaju one s najnovijim uspjehom
 const najviseNaucenih = 4
 
 // najviseTvrdnji je koliko tvrdnji o adresama jednog računala ovo pamti.

@@ -40,7 +40,7 @@ func redakStarih(t *testing.T, rec *Recorder, id string) Version {
 // vlastiti redak primljen od drugih i redak koji razmjena ne bi primila
 // ostaju kakvi jesu. Verzije bez vremena primanja (prije 0.0.70) potpisuju
 // se samo uz prijePrimanja, i ono se pozove za svaku od njih. Drugi poziv i
-// poziv bez potpisnika ne rade ništa (Odluke (27. 11. 2026.)).
+// poziv bez potpisnika ne rade ništa.
 func TestPotpisiVlastiteStare(t *testing.T) {
 	ctx := context.Background()
 	db := openTestDB(t)

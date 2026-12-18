@@ -1,7 +1,7 @@
 package syncnet
 
-// Udaranje jedne sesije WEB synca (plan WEB synca, F3a, „Pravila
-// udaraca”). Udarci idu samo potpisanim kandidatima druge strane, bez
+// Udaranje jedne sesije WEB synca. Udarci idu samo potpisanim kandidatima
+// druge strane, bez
 // vlastitih adresa, naizmjence, a razmak između dva udarca istom kandidatu
 // raste od 50 do 200 ms. Granica je zajednička za sve kandidate i odgovore
 // jednog pokušaja: najviše 20 paketa u sekundi (najmanje 50 ms između dva)
@@ -26,7 +26,7 @@ package syncnet
 //
 // Udarci ne idu kroz UDP.posalji: udarac na lokalnog kandidata računala
 // koje spava javi EHOSTDOWN, a to ne znači da ovo računalo nema rutu, pa ne
-// smije pokrenuti novu utičnicu (F2b).
+// smije pokrenuti novu utičnicu.
 
 import (
 	"errors"

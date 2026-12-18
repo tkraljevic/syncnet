@@ -1,6 +1,6 @@
 package syncnet
 
-// Sigurnost WEB synca (plan, F3, „Sigurnost”): vrata za QUIC, ključ druge
+// Sigurnost WEB synca: vrata za QUIC, ključ druge
 // strane, pozdrav, jednosmjerni tokovi, opoziv usred sesije, podmetnute
 // poruke, poplava pričuve i gorutine nakon zatvaranja. Računala su javna,
 // bez NAT-a, u mjehuru.

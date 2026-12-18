@@ -10,7 +10,7 @@ import (
 // kanalu i koji njihovi redci ostaju jer su nastali ovdje, a razmjena iz
 // istih koraka i broji (PregledBrisanja) i briše (PurgeChannel). Tako
 // pregled ne može obećati drukčije od onoga što se obriše, ma koje tablice
-// aplikacija imala (Odluke (10. 12. 2026.), deklarativni koraci). Bez
+// aplikacija imala. Bez
 // prijave se nijedan kanal ne briše.
 
 // KorakBrisanja je jedna tablica površine u kanalu. UKanalu je SQL uvjet za

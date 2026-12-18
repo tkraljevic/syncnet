@@ -1,6 +1,6 @@
 package syncnet
 
-// Ono što WEB sync dobiva za spoj u program (F3b): odziv „isključeno” uz
+// Ono što WEB sync dobiva za spoj u program: odziv „isključeno” uz
 // web_sync = false, put kroz Tailscale uz [sync] tailscale = false, stanje
 // mreže za pauzu po paru, brojila i drugi ključ u grešci pripreme i rok
 // mirovanja QUIC veze.
@@ -35,8 +35,8 @@ func odbijaUmjestoRadi(t *testing.T, c *cvorWeb) {
 	})
 }
 
-// Pozvani s isključenim WEB syncom odmah odgovori „isključeno” (Odluke
-// (25. 10. 2026.), 1), pa pozivatelj ne čeka 10 s bez odziva. Odziv i
+// Pozvani s isključenim WEB syncom odmah odgovori „isključeno”, pa
+// pozivatelj ne čeka 10 s bez odziva. Odziv i
 // sinkro te poziv nečlana i vlastiti poziv ne dobiju ništa, a dok radi
 // Odbija, ne kreće ni Radi ni drugi Odbija.
 func TestIskljucenWebSyncOdgovaraOdmah(t *testing.T) {
@@ -241,8 +241,7 @@ func TestDrugiKljucUGresciPripreme(t *testing.T) {
 	}
 }
 
-// Rok mirovanja QUIC veze je 30 s, dvaput razmak održavanja od 15 s
-// (Odluke (25. 10. 2026.), 2).
+// Rok mirovanja QUIC veze je 30 s, dvaput razmak održavanja od 15 s.
 func TestMirovanjeQUIC(t *testing.T) {
 	if c := postavkeQUIC(); c.MaxIdleTimeout != 30*time.Second || c.KeepAlivePeriod != 15*time.Second || c.MaxIdleTimeout != 2*c.KeepAlivePeriod {
 		t.Errorf("mirovanje %v, održavanje %v", c.MaxIdleTimeout, c.KeepAlivePeriod)

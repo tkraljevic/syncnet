@@ -212,7 +212,7 @@ func (r *Recorder) ArchiveIn(ctx context.Context, tx Execer, channel, entity, en
 
 // ArchiveNakon uklanja zapis s površine verzijom koja u poretku stoji odmah
 // iza zadane verzije, ne s današnjim vremenom. Za brisanje koje ponavlja
-// tuđe brisanje (brisanje kanala, Odluke (13. 10. 2026.)): verzija s
+// tuđe brisanje (brisanje kanala): verzija s
 // današnjim vremenom bila bi novija od svega što je drugi čvor u
 // međuvremenu napisao, a ovaj čvor nije primio, pa bi razmjenom obrisala i
 // to. Ovako ima prednost samo pred onim pred čim je prednost imalo i
@@ -499,7 +499,7 @@ func (r *Recorder) NepotpisaneMedju(ctx context.Context, ids []string) ([]Versio
 // potpisa, kad je ista verzija stigla potpisana nakon što je prva stigla
 // bez potpisa (npr. kroz starije računalo). Mijenja samo ta dva prazna
 // stupca, nikad zapis i nikad postojeći potpis: to je jedina dopuštena
-// izmjena primljenog retka (Odluke (26. 11. 2026.), 6). Pozivatelj mora
+// izmjena primljenog retka. Pozivatelj mora
 // provjeriti da potpis vrijedi nad spremljenim retkom. Vraća koliko je
 // redaka dopunjeno.
 func (r *Recorder) DopuniPotpise(ctx context.Context, versions []Version) (int, error) {
@@ -659,7 +659,7 @@ func (r *Recorder) CountByChannel(ctx context.Context) (map[string]int, error) {
 // drugi čvorovi. To nije arhiviranje nego čišćenje mjesta: tuđe verzije ima
 // čvor koji ih je napisao i vraćaju se razmjenom čim ovaj čvor kanal opet
 // zatraži. Vlastite verzije ostaju, jer ih možda još nijedan drugi čvor nije
-// primio (Odluke (13. 10. 2026.)). Tako u knjizi ostaje i najveća vlastita
+// primio. Tako u knjizi ostaje i najveća vlastita
 // verzija kanala, a drugom autoru kanal nestaje cijeli, pa njegova granica
 // nema rupu iz koje se obrisano ne bi vratilo.
 //
@@ -954,7 +954,7 @@ var ErrZapisOBrisanju = errors.New("ovo je zapis o brisanju i ne briše se: bez 
 // drugi čvor ili je zapis prešao u drugi kanal), ali je najnovija koju njezin
 // autor ima u svom kanalu. Bez nje granica tog autora u kanalu padne, pa bi
 // druga strana obrisanu verziju poslala natrag već sljedećom razmjenom
-// (pravilo kao kod sažimanja; Odluke (13. 10. 2026.), Brisanje u razmjeni).
+// (pravilo kao kod sažimanja).
 // Poruku čita uprava na Događanjima, pa kanal kaže riječima: vrsta podataka,
 // područje i godina.
 var ErrZadnjiUpisCvora = errors.New("zapis nije obrisan: to je zadnje što je jedno računalo upisalo u ovu vrstu podataka za ovo područje i godinu, pa bi ga razmjena vratila. Obrisati se može kad to računalo upiše nešto novije iste vrste za isto područje i godinu")

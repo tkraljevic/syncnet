@@ -1,7 +1,7 @@
 package sync
 
-// Provjera potpisa autora pri primanju (Odluke (26. 11. 2026.), 3, 4, 6, 7
-// i 12). Primljena verzija s potpisom ulazi u knjigu samo kad potpis
+// Provjera potpisa autora pri primanju. Primljena verzija s potpisom ulazi
+// u knjigu samo kad potpis
 // vrijedi pod ključem iz same verzije i kad je taj ključ ikad imao članstvo
 // s valjanim potpisom pod imenom autora (potpisanaImena, i isteklo i
 // opozvano). Dva dijela provjere ne miješaju se:
@@ -70,7 +70,7 @@ func ceka(zasto error) bool {
 
 // PostaviStrogePotpise zadaje entitete prava i mreže čija nepotpisana
 // verzija tuđeg autora koji već potpisuje ne ulazi u knjigu, kad ju je
-// poslalo računalo koje potpis prenosi (Odluke (26. 11. 2026.), 7)
+// poslalo računalo koje potpis prenosi
 func (s *Service) PostaviStrogePotpise(entiteti ...string) {
 	m := make(map[string]bool, len(entiteti))
 	for _, e := range entiteti {
@@ -189,7 +189,7 @@ func (p *provjeraPotpisa) autorPotpisuje(autor string) bool {
 
 // dopuniPotpise upiše potpis u redak koji je u knjizi bez potpisa, kad je
 // ista verzija sad stigla potpisana i potpis vrijedi nad spremljenim
-// retkom (Odluke (26. 11. 2026.), 6). Zove se pod bravom upisa, nakon
+// retkom. Zove se pod bravom upisa, nakon
 // Apply, s verzijama koje su prošle provjeru. Greška ide samo u dnevnik:
 // potpisana inačica stići će ponovno.
 func (s *Service) dopuniPotpise(ctx context.Context, verzije []ledger.Version) {

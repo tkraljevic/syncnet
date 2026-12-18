@@ -1,6 +1,6 @@
 package sync
 
-// WEB sync prema sastajalištu (plan WEB synca, F2b). Sastajalište se uzima
+// WEB sync prema sastajalištu. Sastajalište se uzima
 // samo iz lokalnih postavki: adresa (sastajaliste) i ime čvora u mreži
 // (sastajaliste_cvor), a njegov ključ iz članstva (kljucClana), nikad iz
 // zapisa čvora, koji može promijeniti bilo koji član. Član koji sam sebi

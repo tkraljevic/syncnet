@@ -2,7 +2,7 @@ package syncnet
 
 // Kodovi razloga odbijanja. Isti broj znači isto na svakom putu: u
 // odbijenici razgovora (Envelope.Kod) na portu razmjene i kroz tunel, a
-// kasnije i kao kod greške QUIC toka ili veze (plan WEB synca, F3).
+// kasnije i kao kod greške QUIC toka ili veze.
 // Isti brojevi stoje u opisu protokola u docs/PROTOKOL.md (odjeljak 13),
 // pa novi kod ide i ovdje i tamo.
 //

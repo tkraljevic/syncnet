@@ -167,7 +167,7 @@ const prviKorakSQL = `INSERT INTO rupe_knjige (node_id, channel, odbijeno_od, od
 	VALUES (?, ?, '', ?)
 	ON CONFLICT(node_id, channel) DO UPDATE SET odbijeno_od = '', odbijeno_do = max(rupe_knjige.odbijeno_do, excluded.odbijeno_do)`
 
-// prviKorak je jednokratni korak (Odluke (17. 10. 2026.), 3): računalo koje
+// prviKorak je jednokratni korak: računalo koje
 // prvi put pokreće ovaj program s uključenom ogradom (treba: pravilo još
 // nije zapisano, a ograda nešto odbija) zapiše da za tuđe verzije u
 // kanalima pod ogradom (podOgradom) ispod svoje granice ne jamči, jer prije

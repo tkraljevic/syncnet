@@ -1,6 +1,6 @@
 package natsim
 
-// Lažni STUN poslužitelj (plan WEB synca, F3a): na Binding zahtjev odgovori
+// Lažni STUN poslužitelj: na Binding zahtjev odgovori
 // adresom s koje je zahtjev stigao, u atributu XOR-MAPPED-ADDRESS (RFC
 // 8489), kao poslužitelji koje program pita (razmjena/stun.go). Iza NAT-a
 // je to vanjska adresa preslikavanja prema tom poslužitelju, pa dva

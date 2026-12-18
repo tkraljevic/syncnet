@@ -1,6 +1,6 @@
 package sync
 
-// Granica odbijenih (G4 u planu WEB synca, §3). Računalo koje ne drži
+// Granica odbijenih. Računalo koje ne drži
 // stara očitanja (Accept, u programu repository.KeepVersion) primljena
 // odbije prije upisa, pa mu se granica knjige ne pomakne. Druga strana mu
 // ih je zato slala svakim razgovorom iznova, a ključ s 5000 takvih zaredom
@@ -259,7 +259,7 @@ func (o *pamcenjeOdbijenih) upisi(kljuc string, ograda stanjeOgrade, sad time.Ti
 
 // odbaci zapamti verziju koju je odbila ograda prihvata u kanalu koji ovaj
 // čvor prati (zaUpis). Neispravna (ledger.Ispravna) ne ulazi: nju ne odbija
-// ograda, nego je knjiga ne prima (G3).
+// ograda, nego je knjiga ne prima.
 func (r *razgovorSCvorom) odbaci(v ledger.Version) {
 	if !ledger.Ispravna(v) {
 		return
@@ -375,7 +375,7 @@ func doVlastite(odbijene, vlastita map[string]string) map[string]string {
 // odbio. Kanal koji se ne prati ne broji se, jer ga druga strana ni ne
 // šalje, a odbijeno ne, jer bi stiglo samo da se opet odbije. Vlastita
 // granica i pretplate čitaju se jednom za cijelu pločicu; kad se ne daju
-// pročitati, broji se sve, kao prije G4.
+// pročitati, broji se sve, kao prije granice odbijenih.
 func (s *Service) PrimaJos(ctx context.Context) func(PeerStatus) bool {
 	moja, _ := s.rec.Frontier(ctx)
 	wants, err := s.CurrentWants(ctx)

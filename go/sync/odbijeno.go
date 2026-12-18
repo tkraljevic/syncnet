@@ -1,7 +1,7 @@
 package sync
 
-// Zapis odbijenih i djelomično razumljenih poruka razmjene (G7, plan WEB
-// synca): koliko je čega bilo po danu, vrsti, putu, razlogu i računalu, bez
+// Zapis odbijenih i djelomično razumljenih poruka razmjene:
+// koliko je čega bilo po danu, vrsti, putu, razlogu i računalu, bez
 // sadržaja zapisa i bez adresa, u lokalnoj tablici razmjena_odbijeno, 30
 // dana. Detalj je na stranici Sinkronizacija (Odbijeno), a na pločicu
 // razmjene idu samo kvarovi koji se sami ne poprave (KvaroviRazmjene).
@@ -37,7 +37,7 @@ const (
 const (
 	PutVrataPort  = "port"
 	PutVrataTunel = "tunel"
-	PutVrataWeb   = "web" // QUIC WEB synca (F3b)
+	PutVrataWeb   = "web" // QUIC WEB synca
 )
 
 // Razlozi izvan razmjena.RazlogVrata: odbijenica po kodu, oznaka mogućnosti

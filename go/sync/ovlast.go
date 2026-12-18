@@ -210,7 +210,7 @@ func (s *Service) opozivClanstva(ctx context.Context, networkPub ed25519.PublicK
 // ključem mreže pokriva opoziv izdan do njegova trenutka, pa ga ključ mreže
 // smije ponovno izdati. Članstvo koje je potpisao primatelj pokriva svaki
 // opoziv tog ključa koji je potpisao ključ mreže ili taj primatelj, bez
-// obzira na trenutke (Odluke (26. 11. 2026.)): inače bi primatelj koji
+// obzira na trenutke: inače bi primatelj koji
 // opoziv još nije primio opozvanom članu izdao članstvo s kasnijim
 // trenutkom (obnova, gumb Obnovi, uparivanje), i ono bi vrijedilo svugdje.
 func pokrivenoOd(m syncnet.Membership) time.Time {
@@ -335,7 +335,7 @@ func (s *Service) izdajKaoPrimatelj(ctx context.Context, mreza ed25519.PublicKey
 	if o == nil {
 		return syncnet.Membership{}, fmt.Errorf("ovaj čvor ne smije primati članove: nema ključ mreže ni ovlast za primanje")
 	}
-	// Odluke (23. 10. 2026.): uz ovlast treba i vlastito članstvo koje nije
+	// Uz ovlast treba i vlastito članstvo koje nije
 	// isteklo; u pričuvi računalo ne prima i ne obnavlja druge
 	if m, err := s.izabranoClanstvo(ctx, s.node.ID); err != nil || m.DeviceKey != s.node.PublicKey() || rokZa(m.ExpiresAt, sada, true).Stanje == RokPricuva {
 		return syncnet.Membership{}, fmt.Errorf("ovaj čvor ne smije primati članove: njegovo članstvo u mreži je isteklo; obnovi ga (Ovo računalo i mreža, pod Mreža: Obnovi članstvo)")

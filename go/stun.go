@@ -1,6 +1,6 @@
 package syncnet
 
-// STUN Binding (RFC 5389 i 8489) za provjeru mreže (plan WEB synca, F1a):
+// STUN Binding (RFC 5389 i 8489) za provjeru mreže:
 // računalo pita poslužitelj kojom ga javnom adresom i portom vidi. Samo
 // zahtjev i čitanje odgovora, bez vanjske ovisnosti i bez ulaza i izlaza,
 // pa se ispituje vektorima iz RFC 5769.
