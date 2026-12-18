@@ -507,7 +507,9 @@ fn merged_plain_slice<'a>(values: &[&'a RawValue]) -> Result<Option<Cow<'a, str>
         }
     }
     if len == 0 {
-        return Ok(None);
+        // A last `[]` is Go's empty slice, a last `null` its nil one; [`vec()`] reads both
+        // as empty, a reader that keeps the difference sees it.
+        return Ok(values.last().filter(|v| !is_null(v)).map(|_| "[]".into()));
     }
     let elements: Vec<&str> = backing[..len]
         .iter()

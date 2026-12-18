@@ -132,6 +132,10 @@ mod tests {
             "wire::version_signature::tests::signed_version_in_a_delta_keeps_its_signature_and_verifies",
         ),
         (
+            "cop",
+            "wire::transfer_package::tests::transfer_package_vectors_match_byte_for_byte",
+        ),
+        (
             "primanje",
             "admission::tests::admission_vectors_match_byte_for_byte",
         ),
@@ -139,8 +143,7 @@ mod tests {
     const CONVERSATION_TEST: &str =
         "wire::conversation_v1::tests::conversation_v1_vectors_match_byte_for_byte";
 
-    const DIFFERENCES_CONVERSATION: &[(&str, &str)] =
-        &[("cop", "Rust has no package for transfer by file (.cop).")];
+    const DIFFERENCES_CONVERSATION: &[(&str, &str)] = &[];
 
     fn vectors() -> Value {
         serde_json::from_str(include_str!("../../../vektori/vektori-zice.json"))
