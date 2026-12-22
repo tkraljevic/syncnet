@@ -958,7 +958,11 @@ A message other than the one the conversation is waiting for is a
 conversation error.
 
 A conversation with the same computer is repeated at once while the delta
-is full or truncated, but only while the state keeps moving.
+is full or truncated. At the start of every conversation the state of both sides
+is compared: the frontiers, the frontiers of rejected versions and the requested
+gaps. When three conversations in a row start from the same state, the run stops
+after the third. Two are not enough: the message may have carried only versions
+that wait, and the next one starts after them (section 14.1).
 
 ## 11. Messages and fields
 
@@ -1454,19 +1458,23 @@ stall: versions that wait for signature verification (section 11) do not move th
 receiver's frontier, so they could fill the message every time, and the key with
 the membership they wait for would never get its turn. The sender remembers where
 to start by the public key of the other side. Memory is enough, and nothing of
-this is visible on the wire.
+this is visible on the wire. "Start from the first key" must be remembered
+separately, not as an empty string: the empty string is the key of an author
+without a name in the empty channel.
 
 Gap filling (section 14.3) has its own start, by the same rule. It normally goes
 after the regular keys. When a delta is cut and there is something to fill, gap
 filling and the regular keys swap places in the next delta. The part with the
 cut continues after its own last key sent, and a part that the cut did not reach
 keeps its start. A part after which something from the other part was also sent
-starts again from the first key. So a membership that is in a gap of the other side does not get
-stuck behind waiting versions either.
+starts again from the first key. So a membership that is in a gap of the other
+side does not get stuck behind waiting versions either.
 
-This does not help within one key. If 5000 or more versions wait in it, or
-enough of them to fill the message by themselves, what comes after them does not arrive until they are applied. So a membership must also stay
-in the ledger under the key of the computer that issued it. History pruning must
+This does not help within one key. Waiting versions hold back what comes after
+them, until they are applied, in two cases: when there are 5000 or more of them,
+counted together with the invalid ones among them, and when the next version no
+longer fits in the message with them (32 MiB). So a membership must also stay in
+the ledger under the key of the computer that issued it. History pruning must
 not delete it there.
 
 Nor does it help a key whose first 5000 versions are invalid, so it is read

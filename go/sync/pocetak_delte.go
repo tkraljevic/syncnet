@@ -22,21 +22,21 @@ package sync
 import "github.com/tkraljevic/syncnet/go/ledger"
 
 // pocetciDelte je odakle kreće sljedeća delta za jedno računalo; nulta
-// vrijednost je red od prvog ključa, s popunom na kraju
+// vrijednost je red od prvog ključa, s popunom na kraju. Ključ kojeg nema je
+// nil, a ne prazan niz: prazan je ključ autora bez imena u praznom kanalu.
 type pocetciDelte struct {
-	redovni    string // ključ iza kojeg kreće redovni dio
-	popuna     string // ključ iza kojeg kreće popuna
-	popunaPrva bool   // popuna ide ispred redovnog dijela
+	redovni    *string // ključ iza kojeg kreće redovni dio; nil od prvog
+	popuna     *string // ključ iza kojeg kreće popuna; nil od prvog
+	popunaPrva bool    // popuna ide ispred redovnog dijela
 }
 
 // iduciPocetak je ključ iza kojeg kreće sljedeća delta bez popune: ključ
-// zadnje poslane verzije kad je delta skraćena, a inače prazan, od prvog
-// ključa
-func iduciPocetak(poslano []ledger.Version, skraceno bool) string {
+// zadnje poslane verzije kad je delta skraćena, a inače nil, od prvog ključa
+func iduciPocetak(poslano []ledger.Version, skraceno bool) *string {
 	if !skraceno || len(poslano) == 0 {
-		return ""
+		return nil
 	}
-	return kljucVerzije(poslano[len(poslano)-1])
+	return new(kljucVerzije(poslano[len(poslano)-1]))
 }
 
 func kljucVerzije(v ledger.Version) string { return ledger.FrontierKey(v.NodeID, v.Channel) }
@@ -63,7 +63,7 @@ func (p pocetciDelte) iduci(plan popunaDelte, poslano []ledger.Version, skraceno
 		prvi, drugi, prviDio, drugiDio = drugi, prvi, drugiDio, prviDio
 	}
 	if len(drugiDio) > 0 { // prvi dio je otišao cijeli
-		*prvi, *drugi = "", iduciPocetak(drugiDio, true)
+		*prvi, *drugi = nil, iduciPocetak(drugiDio, true)
 	} else {
 		*prvi = iduciPocetak(prviDio, true)
 	}
