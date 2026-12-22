@@ -260,8 +260,8 @@ func TestPotpisiVlastiteStarePrazanPotpis(t *testing.T) {
 	}
 }
 
-// Verzija pod imenom ovog računala koja je stigla od drugih ne dobije
-// naknadni potpis ni kad joj je vrijeme nastanka jednako vremenu primanja
+// Primljena verzija ne dobije naknadni potpis, bez obzira na vrijeme
+// nastanka.
 func TestNaknadniPotpisNeDiraPrimljene(t *testing.T) {
 	ctx := context.Background()
 	db := openTestDB(t)
@@ -320,5 +320,93 @@ func TestNaknadniPotpisNakonNadogradnje(t *testing.T) {
 	}
 	if v := redakStarih(t, rec, id); v.Potpis != "UA==" || v.KljucAutora != "Sw==" {
 		t.Errorf("stara verzija bez potpisa: %+v", v)
+	}
+}
+
+// Kad se potpisi ne daju potvrditi u bazi, nijedna se verzija ne javi kao
+// potpisana i u knjizi ostaju bez potpisa. Potvrdu ruši strani ključ koji
+// se provjerava tek na kraju transakcije.
+func TestNaknadniPotpisBezPotvrdeBaze(t *testing.T) {
+	ctx := context.Background()
+	put := filepath.Join(t.TempDir(), "knjiga.db")
+	db, err := sql.Open("sqlite", put+"?_pragma=foreign_keys(ON)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, q := range []string{
+		Schema,
+		`CREATE TABLE roditelj (id TEXT PRIMARY KEY)`,
+		`CREATE TABLE dijete (id TEXT REFERENCES roditelj(id) DEFERRABLE INITIALLY DEFERRED)`,
+		`CREATE TRIGGER bez_roditelja AFTER UPDATE OF potpis ON record_versions
+			BEGIN INSERT INTO dijete (id) VALUES (NEW.version_id); END`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rec := New(db, "cvor-a")
+	id, err := rec.Record(ctx, db, "users", "u1", map[string]string{"ime": "Ana Horvat"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	potpisa, javljeno := 0, 0
+	rec.PostaviPotpisnika(func(Version) (string, string, error) { potpisa++; return "UA==", "Sw==", nil })
+	n, err := rec.PotpisiVlastiteStare(ctx, []string{"users"}, func(Version) { javljeno++ })
+	if n != 0 || err == nil || !strings.Contains(err.Error(), "FOREIGN KEY") {
+		t.Errorf("potpisano %d, %v", n, err)
+	}
+	if potpisa != 1 || javljeno != 0 {
+		t.Errorf("potpisnik pozvan %d puta, javljeno %d verzija", potpisa, javljeno)
+	}
+	db.Close()
+	ponovno, err := sql.Open("sqlite", put)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ponovno.Close()
+	if v := redakStarih(t, New(ponovno, "cvor-a"), id); v.Potpis != "" {
+		t.Errorf("potpis je ostao u knjizi: %+v", v)
+	}
+}
+
+// Broje se samo vlastite nepotpisane verzije zadanih entiteta bez vremena
+// primanja
+func TestBrojStarihBezPotpisa(t *testing.T) {
+	ctx := context.Background()
+	db := openTestDB(t)
+	rec := New(db, "cvor-a")
+	broj := func(entiteti ...string) int {
+		t.Helper()
+		n, err := rec.BrojStarihBezPotpisa(ctx, entiteti)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	for _, e := range []string{"users", "duties", "stations"} {
+		if _, err := rec.Record(ctx, db, e, "z1", map[string]string{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := rec.Apply(ctx, []Version{fiksna("01950000-0000-7000-8000-000000000001", "users", "u2", "cvor-a", "", pocetak)}); err != nil {
+		t.Fatal(err)
+	}
+	if n := broj("users", "duties"); n != 2 {
+		t.Errorf("users i duties: %d", n)
+	}
+	if n := broj(); n != 0 {
+		t.Errorf("bez entiteta: %d", n)
+	}
+	rec.PostaviPotpisnika(func(Version) (string, string, error) { return "UA==", "Sw==", nil })
+	if _, err := rec.PotpisiVlastiteStare(ctx, []string{"users"}, func(Version) {}); err != nil {
+		t.Fatal(err)
+	}
+	if n := broj("users", "duties"); n != 1 {
+		t.Errorf("nakon potpisa users: %d", n)
+	}
+	db.Close()
+	if _, err := rec.BrojStarihBezPotpisa(ctx, []string{"users"}); err == nil {
+		t.Error("greška baze nije javljena")
 	}
 }

@@ -105,19 +105,37 @@ func (r *Recorder) potpisiSeriju(ctx context.Context, entiteti []string, prijePr
 	return s, nil
 }
 
-// citajStare pročita jednu seriju nepotpisanih vlastitih verzija zadanih
-// entiteta bez vremena primanja, iza oznake od
-func (r *Recorder) citajStare(ctx context.Context, tx *sql.Tx, entiteti []string, od string) ([]Version, error) {
+// BrojStarihBezPotpisa vraća koliko verzija zadanih entiteta čeka naknadni
+// potpis (PotpisiVlastiteStare), uključujući one koje razmjena ne bi primila
+func (r *Recorder) BrojStarihBezPotpisa(ctx context.Context, entiteti []string) (n int, err error) {
+	if len(entiteti) == 0 {
+		return 0, nil
+	}
+	uvjet, args := r.uvjetStarih(entiteti)
+	if err := r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM record_versions WHERE `+uvjet, args...).Scan(&n); err != nil {
+		return 0, fmt.Errorf("brojanje starih vlastitih verzija: %w", err)
+	}
+	return n, nil
+}
+
+// uvjetStarih je SQL uvjet s argumentima za nepotpisane vlastite verzije
+// zadanih entiteta bez vremena primanja; entiteta mora biti barem jedan
+func (r *Recorder) uvjetStarih(entiteti []string) (string, []any) {
 	args := []any{r.nodeID}
 	for _, e := range entiteti {
 		args = append(args, e)
 	}
-	args = append(args, od, serijaStarih)
+	return `node_id = ? AND potpis = '' AND kljuc_autora = '' AND primljeno IS NULL
+		AND entity IN (?` + strings.Repeat(",?", len(entiteti)-1) + `)`, args
+}
+
+// citajStare pročita jednu seriju nepotpisanih vlastitih verzija zadanih
+// entiteta bez vremena primanja, iza oznake od
+func (r *Recorder) citajStare(ctx context.Context, tx *sql.Tx, entiteti []string, od string) ([]Version, error) {
+	uvjet, args := r.uvjetStarih(entiteti)
 	rows, err := tx.QueryContext(ctx, `SELECT `+columns+` FROM record_versions
-		WHERE node_id = ? AND potpis = '' AND kljuc_autora = ''
-		AND entity IN (?`+strings.Repeat(",?", len(entiteti)-1)+`)
-		AND primljeno IS NULL AND version_id > ?
-		ORDER BY version_id LIMIT ?`, args...)
+		WHERE `+uvjet+` AND version_id > ?
+		ORDER BY version_id LIMIT ?`, append(args, od, serijaStarih)...)
 	if err != nil {
 		return nil, fmt.Errorf("čitanje starih vlastitih verzija: %w", err)
 	}

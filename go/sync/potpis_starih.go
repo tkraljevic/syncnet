@@ -25,25 +25,30 @@ import (
 // napisao. Zato bez potpisa ostaju sve kad pod ovim imenom postoji članstvo
 // s drugim ključem (drugiKljucPodImenom) ili kad se članstva ne daju
 // pročitati. Svaka naknadno potpisana verzija zapiše se u dnevnik, da se
-// može pregledati.
+// može pregledati, a uz drugi ključ zapiše se koliko ih je ostalo bez
+// potpisa.
 func (s *Service) PotpisiVlastiteStare(ctx context.Context) (int, error) {
 	entiteti := slices.Sorted(maps.Keys(s.strogiEntiteti))
 	if len(entiteti) == 0 {
-		return 0, nil
-	}
-	drugi, err := s.drugiKljucPodImenom(ctx)
-	if err != nil {
-		return 0, fmt.Errorf("članstva ovog računala ne daju se pročitati, pa verzije upisane bez potpisa ostaju bez njega: %w", err)
-	}
-	if drugi {
 		return 0, nil
 	}
 	if err := s.uzmiBravu(ctx); err != nil {
 		return 0, err
 	}
 	defer s.pustiBravu()
+	drugi, err := s.drugiKljucPodImenom(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("članstva ovog računala ne daju se pročitati, pa verzije upisane bez potpisa ostaju bez njega: %w", err)
+	}
+	if drugi {
+		n, err := s.rec.BrojStarihBezPotpisa(ctx, entiteti)
+		if n > 0 {
+			log.Printf("razmjena: bez potpisa ostaju verzije pod imenom ovog računala, njih %d: pod istim imenom postoji članstvo s drugim ključem, pa se ne zna tko ih je napisao", n)
+		}
+		return 0, err
+	}
 	return s.rec.PotpisiVlastiteStare(ctx, entiteti, func(v ledger.Version) {
-		log.Printf("razmjena: naknadno potpisana verzija pod imenom ovog računala: %s/%s, verzija %s, napisana %s",
+		log.Printf("razmjena: naknadno potpisana verzija pod imenom ovog računala: %.80q/%.80q, verzija %.80q, napisana %s",
 			v.Entity, v.EntityID, v.VersionID, v.CreatedAt.UTC().Format("2006-01-02 15:04:05"))
 	})
 }

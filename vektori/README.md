@@ -186,10 +186,11 @@ izmišljeni. Verzije se u ishodima navode oznakom (`version_id`).
   verzija i stanje baze poslije. `vrsta_created_at` je
   `typeof(created_at)`. Isti paket drugi put ne upiše ništa. Stupca
   `primljeno` u ishodu nema, jer u njega ide pravi sat primatelja, u istom
-  obliku kao `created_at`. Vlastita verzija pri upisu u oba stupca dobije
-  isto vrijeme, a `NULL` imaju samo verzije starije od tog stupca;
-- `vrijeme`: `vlastita` je što u bazi piše uz vlastitu verziju nastalu kad
-  je sat pokazivao `sat`. `citanje` je kako se čita tekst zatečen u
+  obliku kao `created_at`. Potpisana vlastita verzija pri upisu u oba
+  stupca dobije isto vrijeme. `NULL` imaju vlastita verzija upisana bez
+  potpisa i verzije starije od tog stupca;
+- `vrijeme`: `vlastita` je što u bazi piše uz potpisanu vlastitu verziju
+  nastalu kad je sat pokazivao `sat`. `citanje` je kako se čita tekst zatečen u
   `created_at`; `greska` znači da se verzija ne da pročitati;
 - `sazimanje`: što sažimanje obriše iz zadane knjige. Pravila su niže.
 

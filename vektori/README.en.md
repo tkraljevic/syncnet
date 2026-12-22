@@ -207,11 +207,12 @@ names and payloads are made up. Results refer to versions by their id
   versions stored and the database afterwards. `vrsta_created_at` is
   `typeof(created_at)`. The same batch a second time stores nothing. The
   column `primljeno` is not in the result, because it holds the receiver's
-  real clock, in the same form as `created_at`. A computer's own version
-  gets the same time in both columns when it is written, and only versions
-  older than that column have `NULL`;
+  real clock, in the same form as `created_at`. A computer's own
+  signed version gets the same time in both columns when it is written.
+  `NULL` is in a computer's own version written without a signature and in
+  versions older than that column;
 - `vrijeme`: `vlastita` is what the database holds for a computer's own
-  version made when the clock showed `sat`. `citanje` is how a text already
+  signed version made when the clock showed `sat`. `citanje` is how a text already
   in `created_at` is read; `greska` means that the version cannot be read;
 - `sazimanje`: what compaction deletes from the given ledger. The rules are
   below.
