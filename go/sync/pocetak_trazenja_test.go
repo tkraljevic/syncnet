@@ -4,10 +4,12 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/tkraljevic/syncnet/go"
+	"github.com/tkraljevic/syncnet/go/ledger"
 )
 
 // trajnoTrazi upiše čvoru n traženih rupa koje druga strana ne može
@@ -67,28 +69,39 @@ func TestZaPoruku(t *testing.T) {
 }
 
 func opisTrazenja(z zapamcenoTrazenje) string {
-	return fmt.Sprintf("%s, ponovljeno %v", opisPocetka(z.iza), z.ponovljeno)
+	return fmt.Sprintf("%s, popunjeno %q, ponovljeno %v", opisPocetka(z.iza), slices.Sorted(maps.Keys(z.popunjeno)), z.ponovljeno)
 }
 
-func TestSljedeceTrazenje(t *testing.T) {
-	prvo := zapamcenoTrazenje{iza: new("ured-a")}
-	ponovno := zapamcenoTrazenje{iza: new("ured-a"), ponovljeno: true}
-	dalje := zapamcenoTrazenje{iza: new("ured-b")}
+func TestTrazenjeNakonPuneDelte(t *testing.T) {
+	z := func(iza string, ponovljeno bool, popunjeno ...string) zapamcenoTrazenje {
+		out := zapamcenoTrazenje{iza: &iza, popunjeno: map[string]bool{}, ponovljeno: ponovljeno}
+		for _, k := range popunjeno {
+			out.popunjeno[k] = true
+		}
+		return out
+	}
 	for _, c := range []struct {
-		opis           string
-		bilo           zapamcenoTrazenje
-		imaJos, suzeno bool
-		zelim          zapamcenoTrazenje
+		opis   string
+		bilo   zapamcenoTrazenje
+		popuna []string
+		suzeno bool
+		zelim  zapamcenoTrazenje
 	}{
-		{"stiglo je sve", prvo, false, false, dalje},
-		{"stiglo je sve i rupa je manja", ponovno, false, true, dalje},
-		{"ima još, bez pomaka: isti još jednom", prvo, true, false, ponovno},
-		{"ima još, opet bez pomaka", ponovno, true, false, dalje},
-		{"ima još, a rupa je manja: isti", prvo, true, true, prvo},
-		{"rupa je manja tek u ponovljenom", ponovno, true, true, prvo},
+		{"bez pomaka: odavde još jednom", z("ured-a", false), nil, false, z("ured-a", true)},
+		{"opet bez pomaka: dalje", z("ured-a", true, "ured-c"), nil, false, z("ured-b", false)},
+		{"rupa je manja", z("ured-a", false), nil, true, z("ured-a", false)},
+		{"rupa je manja tek u ponovljenom", z("ured-a", true, "ured-c"), nil, true, z("ured-a", false, "ured-c")},
+		{"popuna novog ključa", z("ured-a", false), []string{"ured-c"}, false, z("ured-a", false, "ured-c")},
+		{"popuna novog ključa tek u ponovljenom", z("ured-a", true, "ured-c"), []string{"ured-c", ""}, false, z("ured-a", false, "", "ured-c")},
+		{"popuna ključa koji je već stigao", z("ured-a", false, "ured-c"), []string{"ured-c"}, false, z("ured-a", true, "ured-c")},
+		{"popuna ključa koji je već stigao, opet", z("ured-a", true, "ured-c"), []string{"ured-c"}, false, z("ured-b", false)},
 	} {
-		if got := c.bilo.sljedece(new("ured-b"), c.imaJos, c.suzeno); opisTrazenja(got) != opisTrazenja(c.zelim) {
+		prije := opisTrazenja(c.bilo)
+		if got := c.bilo.nakonPune(new("ured-b"), c.popuna, c.suzeno); opisTrazenja(got) != opisTrazenja(c.zelim) {
 			t.Errorf("%s: %s, želim %s", c.opis, opisTrazenja(got), opisTrazenja(c.zelim))
+		}
+		if opisTrazenja(c.bilo) != prije {
+			t.Errorf("%s: zapamćeno je promijenjeno na mjestu: %s, bilo %s", c.opis, opisTrazenja(c.bilo), prije)
 		}
 	}
 }
@@ -102,6 +115,7 @@ func TestZapamtiTrazenje(t *testing.T) {
 		zelim   zapamcenoTrazenje
 	}{
 		{"idući ključevi", true, new("ured-b"), zapamcenoTrazenje{iza: new("ured-b")}},
+		{"idući je autor bez imena", true, new(""), zapamcenoTrazenje{iza: new("")}},
 		{"stalo je sve", true, nil, zapamcenoTrazenje{}},
 		{"bez dogovora ništa nije traženo", false, new("ured-b"), bilo},
 	} {
@@ -184,6 +198,135 @@ func TestVelikaRupaUJednojRazmjeni(t *testing.T) {
 	}
 }
 
+// Puna je i delta koju ograda bajtova nije skratila, ali je iz nje upisano
+// najviše verzija po ključu: ostatak iste rupe stiže odmah iza nje
+func TestRupaVecaOdPuneDelte(t *testing.T) {
+	const uRupi = NajviseVerzijaPoRazmjeni + 1
+	par := clanovi(t, "cvor-a", "laptop-a")
+	a, b := par[0], par[1]
+	a.SetWantsAll(true)
+	b.SetWantsAll(true)
+	izjednaci(t, a, b)
+	id := func(i int) string { return fmt.Sprintf("0190a000-0000-7000-8000-%012d", i+1) }
+	tx, err := a.db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	for i := range uRupi + 1 {
+		if _, err := tx.Exec(`INSERT INTO record_versions (version_id, entity, entity_id, node_id, supersedes, archived, payload, created_at, schema_version, channel)
+			VALUES (?, 'probni', ?, 'cvor-c', '', 0, '{"n":1}', ?, 1, '')`, id(i), fmt.Sprint("r", i), stalnoVrijeme); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	upisiStalno(t, b, stalnaVerzija(id(uRupi), "cvor-c", "", fmt.Sprint("r", uRupi), `{"n":1}`))
+	upisiRupuTrazi(t, b, "cvor-c", raspon{Do: id(uRupi - 1)})
+	trajnoTrazi(t, b, 2*najviseTrazenih)
+	zadnji := fmt.Sprintf("autor-%05d", 2*najviseTrazenih-1)
+	b.poceciTrazenja.Store(syncnet.PublicKeyString(a.javni()), zapamcenoTrazenje{iza: &zadnji})
+	jednaRazmjena(t, b, a)
+	var n int
+	if err := b.db.QueryRow(`SELECT count(*) FROM record_versions WHERE node_id = 'cvor-c' AND version_id < ?`, id(uRupi)).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != uRupi {
+		t.Errorf("u jednoj razmjeni stiglo %d od %d", n, uRupi)
+	}
+}
+
+// Suženo gleda samo ono što je u ovom razgovoru traženo: rupu koju je
+// popunio netko treći ova poruka nije suzila
+func TestSuzenoGledaSamoTrazeno(t *testing.T) {
+	s := rubniCvor(t, "laptop-a")
+	upisiRupuTrazi(t, s, "ured-a", raspon{Od: "b", Do: "f"})
+	upisiRupuTrazi(t, s, "ured-b", raspon{Od: "d", Do: "f"})
+	sve := map[string]raspon{"ured-a": {Od: "b", Do: "f"}, "ured-b": {Od: "b", Do: "f"}, "ured-c": {Od: "b", Do: "f"}}
+	for k, zelim := range map[string]bool{"ured-a": false, "ured-b": true, "ured-c": true} {
+		r := &razgovorSCvorom{s: s, svaTrazenja: sve, trazeno: map[string]raspon{k: sve[k]}}
+		if got := r.suzeno(ctxRub); got != zelim {
+			t.Errorf("%s: suženo %v, želim %v", k, got, zelim)
+		}
+	}
+}
+
+// Najgori slučaj bez mreže: popuna svih zadanih ključeva čeka zauvijek i
+// puni deltu, a uz nju i redovni dio. Kako god ključevi pali u poruke,
+// popuna svakoga mora stizati opet i opet.
+func TestPopunaSvakogKljucaDodjeNaRed(t *testing.T) {
+	const razgovora = 160
+	kljuc := func(i int) string { return fmt.Sprintf("ured-%05d", i) }
+	for _, c := range []struct {
+		opis              string
+		trazenih, redovno int
+		cekaju            []int
+	}{
+		{"svi u istoj poruci", 2*najviseTrazenih + 3, 0, []int{4100, 4101, 4102, 4103}},
+		{"u više poruka", 2 * najviseTrazenih, 0, []int{0, 1, 5000, 5001, 5002}},
+		{"u više poruka, uz redovni dio", 2 * najviseTrazenih, 2, []int{0, 1, 5000, 5001, 5002}},
+		{"poruke se svaki put drukčije slože", 2*najviseTrazenih + 1000, 1, []int{0, 999, 1000, 4095, 4096, 8191, 9191}},
+	} {
+		for uDeltu := 1; uDeltu <= 3; uDeltu++ {
+			t.Run(fmt.Sprintf("%s, u deltu stane %d", c.opis, uDeltu), func(t *testing.T) {
+				sve, zadnji := map[string]raspon{}, map[string]int{}
+				for i := range c.trazenih {
+					sve[kljuc(i)] = r("a", "f")
+				}
+				for _, i := range c.cekaju {
+					zadnji[kljuc(i)] = 0
+				}
+				var redovniKljucevi []string
+				for i := range c.redovno {
+					redovniKljucevi = append(redovniKljucevi, fmt.Sprint("zadnji-", i))
+				}
+				trazi, salje, najdulje := zapamcenoTrazenje{}, pocetciDelte{}, 0
+				for n := 1; n <= razgovora; n++ {
+					trazeno, iduci := zaPoruku(sve, trazi.iza)
+					plan := popunaDelte{kljucevi: map[string]popunaKljuca{}}
+					var popuna, redovno []ledger.Version
+					for _, k := range ledger.Ukrug(slices.Sorted(maps.Keys(zadnji)), salje.popuna) {
+						if _, ima := trazeno[k]; ima {
+							plan.kljucevi[k] = popunaKljuca{granica: "f", broj: 1}
+							popuna = append(popuna, ledger.Version{NodeID: k, VersionID: "c"})
+						}
+					}
+					for _, k := range ledger.Ukrug(redovniKljucevi, salje.redovni) {
+						redovno = append(redovno, ledger.Version{NodeID: k, VersionID: "h"})
+					}
+					delta := append(redovno, popuna...)
+					if salje.popunaPrva {
+						delta = append(popuna, redovno...)
+					}
+					poslano := delta[:min(uDeltu, len(delta))]
+					skraceno := len(poslano) < len(delta)
+					salje = salje.iduci(plan, poslano, skraceno)
+					var stigla []string
+					for _, v := range poslano {
+						if plan.jePopuna(v) {
+							najdulje = max(najdulje, n-zadnji[v.NodeID])
+							zadnji[v.NodeID] = n
+							stigla = append(stigla, v.NodeID)
+						}
+					}
+					if skraceno {
+						trazi = trazi.nakonPune(iduci, stigla, false)
+					} else {
+						trazi = zapamcenoTrazenje{iza: iduci}
+					}
+				}
+				for k, n := range zadnji {
+					if n == 0 || razgovora-n > 40 {
+						t.Errorf("popuna ključa %s zadnji je put stigla u razgovoru %d od %d", k, n, razgovora)
+					}
+				}
+				t.Logf("najdulje čekanje: %d razgovora", najdulje)
+			})
+		}
+	}
+}
+
 // Što zbog zauzetog upisa propadne, traži se odmah ponovno, a ne tek kad
 // krug obiđe sve ključeve
 func TestTrazenjeUzZauzetUpis(t *testing.T) {
@@ -199,7 +342,7 @@ func TestTrazenjeUzZauzetUpis(t *testing.T) {
 		t.Fatalf("uz zauzet upis: %v", p.err)
 	}
 	b.pustiBravu()
-	if z := b.pocetakTrazenja(kljuc); z != (zapamcenoTrazenje{}) {
+	if z := b.pocetakTrazenja(kljuc); opisTrazenja(z) != opisTrazenja(zapamcenoTrazenje{}) {
 		t.Errorf("nakon zauzetog upisa traženje kreće %s", opisTrazenja(z))
 	}
 	razgovaraj(t, b, a)
@@ -233,8 +376,8 @@ func TestOkretanjeTrazenogNijeNapredak(t *testing.T) {
 // nepopunjeno, ključ iza njih mora svejedno doći na red. Vrijedi u obje
 // uloge.
 func TestTrazenaRupaIzaPunePoruke(t *testing.T) {
-	for _, zoveServer := range []bool{true, false} {
-		t.Run(fmt.Sprintf("zove tko traži %v", zoveServer), func(t *testing.T) {
+	for _, zoveA := range []bool{true, false} {
+		t.Run(fmt.Sprintf("zove tko traži %v", zoveA), func(t *testing.T) {
 			cv := mrezaRupe(t, nil, "cvor-a", "laptop-drugi", "uredsko-a")
 			a, d, c := cv[0], cv[1], cv[2]
 			d.Accept(odbijaStaro)
@@ -243,7 +386,7 @@ func TestTrazenaRupaIzaPunePoruke(t *testing.T) {
 			upisaoPrimatelj(t, a, d, true)
 			trajnoTrazi(t, a, najviseTrazenih)
 			for range 2 {
-				upisaoPrimatelj(t, a, c, zoveServer)
+				upisaoPrimatelj(t, a, c, zoveA)
 			}
 			if !imaVerziju(t, a, rupaStaroA.VersionID) {
 				t.Error("verzija iz rupe iza 4096 trajno traženih nije stigla")

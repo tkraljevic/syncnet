@@ -7,21 +7,25 @@ package sync
 // nikad. Zato sljedeće traženje od istog računala kreće iza zadnjeg
 // traženog ključa, pa ukrug.
 //
-// Nakon pune ili skraćene delte isti se ključevi traže dok popuna sužava
-// ijednu od tih rupa, a onda još jednom. Tako velika rupa stigne u jednom
-// krugu razgovora. Još jednom zato što druga strana popunu stavi ispred
-// redovnih ključeva tek u razgovoru nakon skraćene delte (pocetciDelte). Kad
-// bi tada već tražili druge ključeve, ona za njih možda nema popune, pa bi
-// redoslijed vratila, i popuna prvih ne bi došla na red nikad.
+// Delta je puna kad je iz nje upisano NajviseVerzijaPoRazmjeni ili više
+// verzija, a skraćena kad tako javi druga strana. Nakon takve delte traženje
+// opet kreće od istog početka, sve dok razgovor suzi ijednu traženu rupu ili
+// donese popunu ključa za koji otkad se kreće od tog početka još nije stigla,
+// a onda još jednom. Još jednom zato što druga strana popunu stavi ispred
+// redovnih ključeva tek u razgovoru nakon skraćene delte (pocetciDelte).
+//
+// Suženo je tu zato da velika rupa stigne u jednom krugu razgovora. Popuna
+// novog ključa tu je zbog verzija koje čekaju: one rupu ne suze, a mogu same
+// puniti deltu. Popuna druge strane kruži po ključevima koje je u tom
+// razgovoru dobila. Kad bi traženje otišlo na druge ključeve prije nego što
+// ona obiđe sve ove, krug bi joj se prekinuo, svaki put mogao stati na istom
+// mjestu, i ključ iza njega ne bi došao na red nikad. Ovako za svaki ključ
+// za koji druga strana ima popunu ona stigne prije nego što traženje ode
+// dalje.
 //
 // Pamti se kao i početak delte (pocetak_delte.go): po javnom ključu druge
 // strane, samo u memoriji, a tek kad je primljeno upisano. Na žici se ne
 // vidi.
-//
-// Jedno ostaje. Popuna druge strane kruži po ključevima koje je u tom
-// razgovoru dobila. Kad u više poruka rupa ima verzija koje čekaju, a svaka
-// sama puni deltu, ta se dva kruga mogu mimoići, pa neki ključ ne dođe na
-// red dok se one ne upišu.
 
 import (
 	"context"
@@ -48,8 +52,9 @@ func zaPoruku(sve map[string]raspon, pocetak *string) (trazeno map[string]raspon
 
 // zapamcenoTrazenje je odakle kreće sljedeća poruka rupa istom računalu
 type zapamcenoTrazenje struct {
-	iza        *string // ključ iza kojeg kreće; nil od prvog
-	ponovljeno bool    // isti su ključevi već traženi još jednom bez pomaka
+	iza        *string         // ključ iza kojeg kreće; nil od prvog
+	popunjeno  map[string]bool // ključevi čija je popuna stigla otkad se kreće odavde; ne mijenja se na mjestu
+	ponovljeno bool            // odavde se već krenulo još jednom bez pomaka
 }
 
 // pocetakTrazenja je zapamćeno traženje od druge strane, nulto bez njega
@@ -67,24 +72,39 @@ func (r *razgovorSCvorom) zapamtiTrazenje(ctx context.Context) {
 	case !r.rupe.dogovor:
 	case r.iduceTrazenje == nil:
 		r.s.poceciTrazenja.Delete(r.odbijene.kljuc)
+	case !r.stiglaSkracena && r.applied < NajviseVerzijaPoRazmjeni:
+		r.s.poceciTrazenja.Store(r.odbijene.kljuc, zapamcenoTrazenje{iza: r.iduceTrazenje})
 	default:
-		imaJos := r.stiglaSkracena || r.applied >= NajviseVerzijaPoRazmjeni
-		r.s.poceciTrazenja.Store(r.odbijene.kljuc, r.trazenje.sljedece(r.iduceTrazenje, imaJos, imaJos && r.suzeno(ctx)))
+		r.s.poceciTrazenja.Store(r.odbijene.kljuc, r.trazenje.nakonPune(r.iduceTrazenje, r.stiglaPopuna(), r.suzeno(ctx)))
 	}
 }
 
-// sljedece je traženje nakon ovoga: kad druga strana ima još (imaJos), isti
-// ključevi dok se rupe sužavaju, pa još jednom, a inače ključevi iza iduci.
-// Bez uvjeta imaJos rupa koja stalno nastaje i odmah se popuni zadržala bi
-// traženje na svojoj skupini.
-func (z zapamcenoTrazenje) sljedece(iduci *string, imaJos, suzeno bool) zapamcenoTrazenje {
-	switch {
-	case imaJos && suzeno:
-		return zapamcenoTrazenje{iza: z.iza}
-	case imaJos && !z.ponovljeno:
-		return zapamcenoTrazenje{iza: z.iza, ponovljeno: true}
+// nakonPune je traženje nakon pune ili skraćene delte: od istog početka dok
+// se rupe sužavaju ili stiže popuna novih ključeva (popuna), pa još jednom,
+// a onda iza iduci. Uz drukčiju deltu ovo se ne zove, inače bi rupa koja
+// stalno nastaje i odmah se popuni zadržala traženje na mjestu.
+func (z zapamcenoTrazenje) nakonPune(iduci *string, popuna []string, suzeno bool) zapamcenoTrazenje {
+	dosad := make(map[string]bool, len(z.popunjeno)+len(popuna))
+	maps.Copy(dosad, z.popunjeno)
+	for _, k := range popuna {
+		dosad[k] = true
 	}
-	return zapamcenoTrazenje{iza: iduci}
+	pomak := suzeno || len(dosad) > len(z.popunjeno)
+	if !pomak && z.ponovljeno {
+		return zapamcenoTrazenje{iza: iduci}
+	}
+	return zapamcenoTrazenje{iza: z.iza, popunjeno: dosad, ponovljeno: !pomak}
+}
+
+// stiglaPopuna su traženi ključevi čiju je popunu druga strana poslala, i
+// kad njezine verzije ovdje čekaju
+func (r *razgovorSCvorom) stiglaPopuna() (kljucevi []string) {
+	for k := range r.trazeno {
+		if !r.valjanaPopuna(k).prazan() {
+			kljucevi = append(kljucevi, k)
+		}
+	}
+	return kljucevi
 }
 
 // suzeno javlja da je nakon upisa barem jedna tražena rupa manja. Verzija

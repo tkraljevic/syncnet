@@ -177,8 +177,8 @@ izmišljeni. Verzije se u ishodima navode oznakom (`version_id`).
   idući početak imaju tri dijela (odjeljak 14.1): `redovni` i `popuna` su
   ključevi iza kojih kreće svaki dio, a `popunaPrva` znači da popuna ide
   ispred redovnog dijela. `procitano` je već tim redom. Popuna sa samo
-  neispravnim verzijama ne šalje ništa, ali se računa kao da je ima, pa
-  sljedeći put ide prva. Zadnji primjeri su poruke jedna za drugom, dok se
+  neispravnim verzijama ne šalje ništa, ali se računa kao da je ima, pa se
+  nakon skraćene delte izmjenjuje kao i druga popuna. Zadnji primjeri su poruke jedna za drugom, dok se
   počeci ne ponove, kad druga strana ništa ne upiše;
 - `oblikZaSlanje`: verzija kako ide žicom. Prazno znači da se ne šalje;
 - `primanje`: paket koji stigne u knjigu s jednim retkom, broj upisanih
