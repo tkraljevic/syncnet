@@ -734,12 +734,13 @@ func (r *Recorder) SinceByNode(ctx context.Context, nodeID, channel, afterVersio
 // redom nastanka, pa isti ulaz uvijek daje istu deltu i isti rez. Tko deltu
 // reže na veličinu poruke, sljedeću slaže s DeltaIza.
 func (r *Recorder) Delta(ctx context.Context, theirs map[string]string, wants func(channel string) bool, limitPerNode int) ([]Version, error) {
-	return r.DeltaIza(ctx, "", theirs, wants, limitPerNode)
+	return r.DeltaIza(ctx, nil, theirs, wants, limitPerNode)
 }
 
 // DeltaIza je Delta koja kreće od prvog ključa strogo većeg od pocetak i ide
-// ukrug, pa ključevi do njega, i on sam, dođu na kraj. Prazan pocetak daje
-// red od prvog ključa.
+// ukrug, pa ključevi do njega, i on sam, dođu na kraj. Bez početka (nil) red
+// je od prvog ključa. Prazan niz nije isto: to je ključ autora bez imena u
+// praznom kanalu, i delta tada kreće iza njega.
 //
 // Verzije koje druga strana ostavi na čekanju (npr. dok ne dobije članstvo
 // njihova autora) ne pomiču joj granicu, pa idu svaki put. Kad same popune
@@ -748,11 +749,12 @@ func (r *Recorder) Delta(ctx context.Context, theirs map[string]string, wants fu
 // pošiljatelj nakon skraćene poruke nastavi iza ključa zadnje poslane
 // verzije.
 //
-// Ovo ne pomaže unutar jednog ključa: iza limitPerNode verzija koje čekaju
+// Ovo ne pomaže unutar jednog ključa. Kad verzija koje čekaju, s neispravnima
+// među njima, ima limitPerNode, ili sljedeća uz njih ne stane u poruku,
 // ostatak ključa ne dođe na red dok ih druga strana ne upiše. Članstvo zato
 // mora stajati i u ključu onoga tko ga je izdao, a sažimanje ga ondje ne
 // smije obrisati (ZadrziPo).
-func (r *Recorder) DeltaIza(ctx context.Context, pocetak string, theirs map[string]string, wants func(channel string) bool, limitPerNode int) ([]Version, error) {
+func (r *Recorder) DeltaIza(ctx context.Context, pocetak *string, theirs map[string]string, wants func(channel string) bool, limitPerNode int) ([]Version, error) {
 	mine, err := r.Frontier(ctx)
 	if err != nil {
 		return nil, err
@@ -778,12 +780,12 @@ func (r *Recorder) DeltaIza(ctx context.Context, pocetak string, theirs map[stri
 }
 
 // Ukrug su poredani ključevi od prvog strogo većeg od pocetak, pa ukrug do
-// njega; prazan pocetak ne mijenja red
-func Ukrug(kljucevi []string, pocetak string) []string {
-	if pocetak == "" {
+// njega; bez početka (nil) red se ne mijenja
+func Ukrug(kljucevi []string, pocetak *string) []string {
+	if pocetak == nil {
 		return kljucevi
 	}
-	i, ima := slices.BinarySearch(kljucevi, pocetak)
+	i, ima := slices.BinarySearch(kljucevi, *pocetak)
 	if ima {
 		i++
 	}

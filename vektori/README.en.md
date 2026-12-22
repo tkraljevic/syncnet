@@ -177,12 +177,13 @@ names and payloads are made up. Results refer to versions by their id
   is not sent;
 - `delte`: what is sent to the other side for its frontier (`granica`) and
   its wants (`kanali`; `null` means everything). The delta starts from the
-  first key strictly after `pocetak` and wraps around; an empty `pocetak`
-  means from the first key. `iduciPocetak` is the `pocetak` of the next delta
-  for the same side: the key of the last version sent when the delta was cut,
-  otherwise empty. These examples have no gap filling; it has its own start
-  (section 14.1). The last examples are one full circle of messages when the
-  other side stores nothing. `najviseKljucu` is the
+  first key strictly after `pocetak` and wraps around; `null` means
+  from the first key. The empty string is not the same as `null`: it is the
+  key of an author without a name in the empty channel. `iduciPocetak` is the
+  `pocetak` of the next delta for the same side: the key of the last version
+  sent when the delta was cut, otherwise `null`. These examples have no gap
+  filling; it has its own start (section 14.1). The last examples are one full
+  circle of messages when the other side stores nothing. `najviseKljucu` is the
   most versions per key and `ogradaBajtova` is the largest delta.
   `procitano` is what the ledger returns, in order, `poslano` is what goes
   on the wire and `neispravne` is what is skipped. A version is invalid when

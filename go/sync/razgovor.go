@@ -97,7 +97,7 @@ type razgovorSCvorom struct {
 	trazeno, njihovaTrazenja   map[string]raspon
 	svaTrazenja                map[string]raspon
 	trazenje                   zapamcenoTrazenje
-	iduceTrazenje              string
+	iduceTrazenje              *string
 	traziPunu, stiglaSkracena  bool
 	popunjavam                 popunaDelte
 	njihoveRupe, njihovaPopuna map[string]raspon

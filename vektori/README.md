@@ -159,9 +159,10 @@ izmišljeni. Verzije se u ishodima navode oznakom (`version_id`).
   granicu, iako se ne šalje;
 - `delte`: što se pošalje drugoj strani uz njezinu granicu (`granica`) i
   želje (`kanali`; `null` znači sve). Delta kreće od prvog ključa strogo
-  iza `pocetak`, pa ukrug, a prazan `pocetak` znači od prvog ključa.
+  iza `pocetak`, pa ukrug, a `null` znači od prvog ključa. Prazan niz nije
+  isto što i `null`: to je ključ autora bez imena u praznom kanalu.
   `iduciPocetak` je `pocetak` sljedeće delte za istu stranu: ključ zadnje
-  poslane verzije kad je delta skraćena, inače prazan. Popune rupa u ovim
+  poslane verzije kad je delta skraćena, inače `null`. Popune rupa u ovim
   primjerima nema; ona ima svoj početak (odjeljak 14.1). Zadnji primjeri su
   jedan krug poruka kad druga strana ništa ne upiše. `najviseKljucu` je
   najviše verzija po ključu, a `ogradaBajtova` najveća delta. `procitano`

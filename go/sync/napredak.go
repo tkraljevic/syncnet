@@ -22,7 +22,8 @@ package sync
 // Početak delte namjerno nije u otisku. On se pomiče i kad druga strana
 // ništa ne upiše, pa bi krug inače obišao sve ključeve i svaka razmjena
 // slala sve što ondje čeka. Ovako razmjena bez napretka ima najviše tri
-// razgovora, a sljedeća nastavi od zapamćenog početka.
+// razgovora, a sljedeća nastavi od zapamćenog početka. Što je pomaknuo treći
+// od njih, više se ne vidi, pa krug tada stane i ako je baš on nešto donio.
 
 import (
 	"crypto/sha256"

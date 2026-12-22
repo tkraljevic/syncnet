@@ -31,23 +31,23 @@ import (
 
 // zaPoruku su traženi rasponi koji stanu u jednu poruku rupa, od prvog
 // ključa strogo iza pocetak, pa ukrug. Uz njih ide početak sljedeće poruke:
-// zadnji ključ u ovoj, a prazan kad je stalo sve.
-func zaPoruku(sve map[string]raspon, pocetak string) (trazeno map[string]raspon, iduci string) {
+// zadnji ključ u ovoj, a nil kad je stalo sve.
+func zaPoruku(sve map[string]raspon, pocetak *string) (trazeno map[string]raspon, iduci *string) {
 	if len(sve) <= najviseTrazenih {
-		return sve, ""
+		return sve, nil
 	}
 	kljucevi := ledger.Ukrug(slices.Sorted(maps.Keys(sve)), pocetak)[:najviseTrazenih]
 	trazeno = make(map[string]raspon, najviseTrazenih)
 	for _, k := range kljucevi {
 		trazeno[k] = sve[k]
 	}
-	return trazeno, kljucevi[najviseTrazenih-1]
+	return trazeno, new(kljucevi[najviseTrazenih-1])
 }
 
 // zapamcenoTrazenje je odakle kreće sljedeća poruka rupa istom računalu
 type zapamcenoTrazenje struct {
-	iza        string // ključ iza kojeg kreće; prazan od prvog
-	ponovljeno bool   // isti su ključevi već traženi još jednom
+	iza        *string // ključ iza kojeg kreće; nil od prvog
+	ponovljeno bool    // isti su ključevi već traženi još jednom
 }
 
 // pocetakTrazenja je zapamćeno traženje od druge strane, nulto bez njega
@@ -63,7 +63,7 @@ func (s *Service) pocetakTrazenja(kljuc string) zapamcenoTrazenje {
 func (r *razgovorSCvorom) zapamtiTrazenje() {
 	switch {
 	case !r.rupe.dogovor:
-	case r.iduceTrazenje == "":
+	case r.iduceTrazenje == nil:
 		r.s.poceciTrazenja.Delete(r.odbijene.kljuc)
 	case r.stiglaSkracena && !r.trazenje.ponovljeno:
 		r.s.poceciTrazenja.Store(r.odbijene.kljuc, zapamcenoTrazenje{iza: r.trazenje.iza, ponovljeno: true})

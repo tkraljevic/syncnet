@@ -36,48 +36,63 @@ func TestZaPoruku(t *testing.T) {
 	for i := range najviseTrazenih {
 		sve[kljuc(i)] = r("a", "b")
 	}
-	if got, iduci := zaPoruku(sve, kljuc(7)); len(got) != najviseTrazenih || iduci != "" {
-		t.Errorf("sve stane: %d, dalje %q", len(got), iduci)
+	if got, iduci := zaPoruku(sve, new(kljuc(7))); len(got) != najviseTrazenih || iduci != nil {
+		t.Errorf("sve stane: %d, dalje %s", len(got), opisPocetka(iduci))
 	}
 	for i := range 5 {
 		sve[kljuc(najviseTrazenih+i)] = r("a", "b")
 	}
-	pocetak, zatrazeno := "", map[string]raspon{}
+	pocetak, zatrazeno := (*string)(nil), map[string]raspon{}
 	for i, zelim := range []string{kljuc(najviseTrazenih - 1), kljuc(najviseTrazenih - 6)} {
 		var got map[string]raspon
-		if got, pocetak = zaPoruku(sve, pocetak); len(got) != najviseTrazenih || pocetak != zelim {
-			t.Errorf("poruka %d: %d ključeva, dalje %q, želim %q", i+1, len(got), pocetak, zelim)
+		if got, pocetak = zaPoruku(sve, pocetak); len(got) != najviseTrazenih || opisPocetka(pocetak) != opisPocetka(&zelim) {
+			t.Errorf("poruka %d: %d ključeva, dalje %s, želim %q", i+1, len(got), opisPocetka(pocetak), zelim)
 		}
 		maps.Copy(zatrazeno, got)
 	}
 	if len(zatrazeno) != len(sve) {
 		t.Errorf("u dvije poruke zatraženo %d od %d", len(zatrazeno), len(sve))
 	}
+	// poruka koja stane na ključu autora bez imena: iduća kreće iza njega
+	sve = map[string]raspon{"": r("a", "b")}
+	for i := range najviseTrazenih {
+		sve[kljuc(i)] = r("a", "b")
+	}
+	if _, iduci := zaPoruku(sve, new(kljuc(0))); opisPocetka(iduci) != opisPocetka(new("")) {
+		t.Errorf("zadnji je prazan ključ, a dalje %s", opisPocetka(iduci))
+	}
+	if got, _ := zaPoruku(sve, new("")); len(got) != najviseTrazenih || got[""] != (raspon{}) {
+		t.Errorf("iza praznog ključa: %d ključeva, prazan %+v", len(got), got[""])
+	}
+}
+
+func opisTrazenja(z zapamcenoTrazenje) string {
+	return fmt.Sprintf("%s, ponovljeno %v", opisPocetka(z.iza), z.ponovljeno)
 }
 
 func TestZapamtiTrazenje(t *testing.T) {
-	bilo := zapamcenoTrazenje{iza: "ured-a"}
-	ponovno := zapamcenoTrazenje{iza: "ured-a", ponovljeno: true}
+	bilo := zapamcenoTrazenje{iza: new("ured-a")}
+	ponovno := zapamcenoTrazenje{iza: new("ured-a"), ponovljeno: true}
 	for _, c := range []struct {
 		opis              string
 		bilo              zapamcenoTrazenje
 		dogovor, skraceno bool
-		iduce             string
+		iduce             *string
 		zelim             zapamcenoTrazenje
 	}{
-		{"idući ključevi", bilo, true, false, "ured-b", zapamcenoTrazenje{iza: "ured-b"}},
-		{"skraćena delta: isti još jednom", bilo, true, true, "ured-b", ponovno},
-		{"skraćena drugi put", ponovno, true, true, "ured-b", zapamcenoTrazenje{iza: "ured-b"}},
-		{"stalo je sve", ponovno, true, true, "", zapamcenoTrazenje{}},
-		{"bez dogovora ništa nije traženo", bilo, false, false, "ured-b", bilo},
+		{"idući ključevi", bilo, true, false, new("ured-b"), zapamcenoTrazenje{iza: new("ured-b")}},
+		{"skraćena delta: isti još jednom", bilo, true, true, new("ured-b"), ponovno},
+		{"skraćena drugi put", ponovno, true, true, new("ured-b"), zapamcenoTrazenje{iza: new("ured-b")}},
+		{"stalo je sve", ponovno, true, true, nil, zapamcenoTrazenje{}},
+		{"bez dogovora ništa nije traženo", bilo, false, false, new("ured-b"), bilo},
 	} {
 		s := &Service{}
 		s.poceciTrazenja.Store("kljuc", c.bilo)
 		r := &razgovorSCvorom{s: s, trazenje: c.bilo, iduceTrazenje: c.iduce, stiglaSkracena: c.skraceno}
 		r.odbijene.kljuc, r.rupe.dogovor = "kljuc", c.dogovor
 		r.zapamtiTrazenje()
-		if got := s.pocetakTrazenja("kljuc"); got != c.zelim {
-			t.Errorf("%s: %+v, želim %+v", c.opis, got, c.zelim)
+		if got := s.pocetakTrazenja("kljuc"); opisTrazenja(got) != opisTrazenja(c.zelim) {
+			t.Errorf("%s: %s, želim %s", c.opis, opisTrazenja(got), opisTrazenja(c.zelim))
 		}
 	}
 }
@@ -98,11 +113,11 @@ func TestTrazenjeUzZauzetUpis(t *testing.T) {
 	}
 	b.pustiBravu()
 	if z := b.pocetakTrazenja(kljuc); z != (zapamcenoTrazenje{}) {
-		t.Errorf("nakon zauzetog upisa traženje kreće %+v", z)
+		t.Errorf("nakon zauzetog upisa traženje kreće %s", opisTrazenja(z))
 	}
 	razgovaraj(t, b, a)
-	if z, zelim := b.pocetakTrazenja(kljuc), fmt.Sprintf("autor-%05d", najviseTrazenih-1); z.iza != zelim {
-		t.Errorf("nakon upisa traženje kreće %+v, želim iza %s", z, zelim)
+	if z, zelim := b.pocetakTrazenja(kljuc), fmt.Sprintf("autor-%05d", najviseTrazenih-1); opisPocetka(z.iza) != opisPocetka(&zelim) {
+		t.Errorf("nakon upisa traženje kreće %s, želim iza %s", opisTrazenja(z), zelim)
 	}
 }
 
