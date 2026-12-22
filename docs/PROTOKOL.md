@@ -1354,7 +1354,9 @@ put same popunile poruku, a ključ s članstvom koje čekaju ne bi došao na
 red. Odakle kreće, pošiljatelj pamti po javnom ključu druge strane. Dovoljna
 je memorija, a na žici se to ne vidi. „Kreće od prvog ključa” treba pamtiti
 zasebno, a ne kao prazan niz: prazan niz je ključ autora bez imena u praznom
-kanalu.
+kanalu. Zadnja poslana verzija može biti i iz ključa pročitanog preko
+neispravnih, koji ide iza ostalih redovnih. Sljedeća delta tada kreće iza
+njega, a ne iza zadnjeg od ostalih.
 
 Popuna rupa (odjeljak 14.3) ima svoj početak, po istom pravilu. Inače ide
 iza redovnih ključeva. Kad je delta skraćena, a popune ima, u sljedećoj
