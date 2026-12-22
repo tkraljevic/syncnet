@@ -1586,8 +1586,10 @@ requested, when its key gets its turn.
 Two limits remain. With 4096 or more requested keys, gap filling alone does not
 prolong a run of conversations started by the side that fills (section 10). The
 rest then arrives with a run started by the other side, or with the next
-exchanges. With more than 4096, a gap that keeps opening and being filled again
-holds the requests on its keys as long as every delta is full or cut.
+exchanges. With more than 4096 requested keys, a gap that keeps opening and
+being filled again holds the requests on the keys of the same `rupe` message as
+long as every delta is full or cut. The other keys are not requested in the
+meantime.
 
 A pending version that is not recorded as asked for shortens the other side's
 guarantee for its key. The guarantee then holds only up to the highest version

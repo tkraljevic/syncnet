@@ -1467,8 +1467,9 @@ ključ dođe na red.
 Ostaju dva ograničenja. Uz 4096 ili više traženih ključeva popuna sama ne
 produžuje krug razgovora koji je počeo pošiljatelj popune (odjeljak 10).
 Ostatak tada stiže krugom koji počne druga strana ili sljedećim razmjenama.
-Uz više od 4096 rupa koja se stalno iznova otvara i popunjava zadrži traženje
-na svojim ključevima dok je god svaka delta puna ili skraćena.
+Uz više od 4096 traženih ključeva, rupa koja se stalno iznova otvara i
+popunjava zadrži traženje na ključevima iz iste poruke `rupe` dok je god svaka
+delta puna ili skraćena. Ostali ključevi za to vrijeme nisu traženi.
 
 Verzija koja čeka, a ne zapiše se kao tražena, skraćuje jamstvo druge
 strane za svoj ključ. Jamstvo tada vrijedi samo do najveće verzije
