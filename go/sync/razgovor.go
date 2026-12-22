@@ -63,6 +63,7 @@ type razgovorSCvorom struct {
 	// za upis i bira želje
 	myWants Wants
 	moja    frontierMsg // granica ovog čvora, složena prije prve poruke
+	pocetak string      // iza kojeg ključa kreće delta ovog čvora (pocetak_delte.go)
 	// prekoTailscalea se odluči jednom, prije prve poruke
 	prekoTailscalea bool
 	// theirs je granica druge strane; nakon delti pomaknuta za poslano i
@@ -123,6 +124,7 @@ func (s *Service) zapocniRazgovor(ctx context.Context, c *syncnet.Conn, initiato
 	r := &razgovorSCvorom{s: s, c: c, initiator: initiator, myWants: myWants}
 	r.moja = r.mojaGranica(mine, s.mojeZnanje(ctx))
 	r.prekoTailscalea = s.prekoTailscalea(c.LocalAddr(), c.RemoteAddr())
+	r.pocetak = s.pocetakDelte(syncnet.PublicKeyString(c.PeerKey))
 	r.odbijene = s.pocetakOdbijenih(syncnet.PublicKeyString(c.PeerKey), mine)
 	r.rupe = s.pocetakRupa(ctx)
 	r.trazeno = r.rupe.trazim(s.wantsFunc(ctx, &myWants))
@@ -339,6 +341,7 @@ func (r *razgovorSCvorom) mojaDelta(ctx context.Context) (deltaMsg, []ledger.Ver
 func (r *razgovorSCvorom) zapamtiDelte(moja, stigla deltaMsg, neispravne []ledger.Version) {
 	r.sent = len(moja.Versions)
 	r.pokriveno = pokriveno(moja, neispravne)
+	r.s.zapamtiPocetak(r.odbijene.kljuc, iduciPocetak(moja.Versions, moja.Skraceno))
 	r.theirs.tailscale = primljeniTailscale(r.prekoTailscalea, stigla.Tailscale)
 	r.zapamtiJamstvo(stigla)
 	// Bilo koja strana je skratila deltu: ima još, razgovor se ponavlja odmah

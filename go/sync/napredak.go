@@ -6,8 +6,18 @@ package sync
 // sljedeći razgovor poslao isto, i tako do najviseKrugovaZaRedom. Zato se
 // pamti otisak stanja obiju strana na početku razgovora: granice, granice
 // odbijenih i tražene rupe. Kad je isti kao na početku prethodnog razgovora,
-// prethodni nije ništa pomaknuo, pa ni sljedeći ne bi, i krug staje. Otisak
+// prethodni nije ništa pomaknuo. Nakon dva takva zaredom krug staje. Otisak
 // ne putuje i ništa ne mijenja na žici.
+//
+// Dva, a ne jedan, jer skraćena delta sljedeći put kreće iza zadnjeg
+// poslanog ključa (pocetak_delte.go): kad jedna poruka nosi samo ono što kod
+// druge strane čeka, sljedeća može nositi novo. Krug tako u jednoj razmjeni
+// dostavi i velik zaostatak iza takvog ključa.
+//
+// Početak delte namjerno nije u otisku. On se pomiče i kad druga strana
+// ništa ne upiše, pa bi krug inače obišao sve ključeve i svaka razmjena
+// slala sve što ondje čeka. Ovako razmjena bez napretka ima najviše tri
+// razgovora, a sljedeća nastavi od zapamćenog početka.
 
 import (
 	"crypto/sha256"
@@ -37,24 +47,38 @@ func (r *razgovorSCvorom) otisakStanja() string {
 	return hex.EncodeToString(h[:])
 }
 
-// josVerzija javlja da je razgovor bio pun ili skraćen, a stanje se od
-// početka prethodnog razgovora pomaknulo (pomaklo)
-func (s *Service) josVerzija(nodeID string, applied, sent int, otisak *string) bool {
+// najviseBezNapretka je koliko razgovora zaredom smije ne pomaknuti ništa
+// prije nego što krug stane
+const najviseBezNapretka = 2
+
+// napredakKruga je što krug razgovora s jednim čvorom pamti o napretku
+type napredakKruga struct {
+	otisak      string // stanje s početka zadnjeg razgovora
+	bezNapretka int    // koliko razgovora zaredom nije pomaknulo ništa
+}
+
+// josVerzija javlja da je razgovor bio pun ili skraćen, a krug još nije
+// ostao bez napretka (pomaklo)
+func (s *Service) josVerzija(nodeID string, applied, sent int, n *napredakKruga) bool {
 	skraceno := s.imaJos(nodeID)
-	pomak := s.pomaklo(nodeID, otisak)
+	pomak := s.pomaklo(nodeID, n)
 	return pomak && (skraceno || applied >= NajviseVerzijaPoRazmjeni || sent >= NajviseVerzijaPoRazmjeni)
 }
 
 // pomaklo usporedi otisak s početka zadnjeg razgovora s čvorom s otiskom
-// prethodnog (prethodni) i zapamti novi. Bez otiska (razgovor nije stigao
-// do granica) javlja da se pomaklo, kao i prije otiska.
-func (s *Service) pomaklo(nodeID string, prethodni *string) bool {
+// prethodnog i zapamti novi. Javlja false kad najviseBezNapretka razgovora
+// zaredom nije pomaknulo ništa. Bez otiska (razgovor nije stigao do granica)
+// javlja da se pomaklo, kao i prije otiska.
+func (s *Service) pomaklo(nodeID string, n *napredakKruga) bool {
 	v, ok := s.otisci.LoadAndDelete(nodeID)
 	novi, _ := v.(string) // spremaju se samo stringovi
 	if !ok || novi == "" {
 		return true
 	}
-	isto := novi == *prethodni
-	*prethodni = novi
-	return !isto
+	if novi == n.otisak {
+		n.bezNapretka++
+	} else {
+		n.otisak, n.bezNapretka = novi, 0
+	}
+	return n.bezNapretka < najviseBezNapretka
 }

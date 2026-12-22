@@ -131,7 +131,7 @@ func TestIzvozCopaBezKasneVerzije(t *testing.T) {
 	}
 }
 
-// Krug razgovora s istim čvorom staje kad razgovor ništa nije pomaknuo:
+// Krug razgovora s istim čvorom staje kad dva zaredom ništa ne pomaknu:
 // druga strana preskoči sve poslano (verzije s njezinim imenom i
 // vremenom ispred njezina sata), pa bi skraćena delta inače išla 200 puta.
 // Skraćena delta koju druga strana upiše i dalje ide dok ne stigne sve.
@@ -152,7 +152,7 @@ func TestKrugBezNapretkaStane(t *testing.T) {
 		upisiStalno(t, a, stalnaVerzija(oznakaVremena(time.Now().Add(2*time.Minute), i), b.node.ID, kanal, fmt.Sprint("z", i), `{"n":1}`))
 	}
 	out := a.syncPeers(ctxRub, []Peer{*peer})
-	if got := out[b.node.ID]; got != (IshodRazmjene{Poslano: 2, Krugova: 2}) {
+	if got := out[b.node.ID]; got != (IshodRazmjene{Poslano: 3, Krugova: 3}) {
 		t.Errorf("krug bez napretka: %+v", got)
 	}
 
@@ -171,20 +171,20 @@ func TestKrugBezNapretkaStane(t *testing.T) {
 }
 
 // Razgovor koji nije stigao do granica nema otisak, pa se krug ne prekida
-// zbog njega; isti otisak dvaput zaredom prekida
+// zbog njega; prekida ga isti otisak triput zaredom, a novi broji iznova
 func TestPomakloBezOtiska(t *testing.T) {
 	s := rubniCvor(t, "laptop-a")
-	var prethodni string
-	if !s.pomaklo("cvor-a", &prethodni) {
+	var n napredakKruga
+	if !s.pomaklo("cvor-a", &n) {
 		t.Error("bez otiska nije pomaknuto")
 	}
 	s.otisci.Store("cvor-a", "")
-	if !s.pomaklo("cvor-a", &prethodni) {
+	if !s.pomaklo("cvor-a", &n) {
 		t.Error("prazan otisak nije pomaknuto")
 	}
-	for i, ocekivano := range []bool{true, false, true} {
-		s.otisci.Store("cvor-a", []string{"a", "a", "b"}[i])
-		if got := s.pomaklo("cvor-a", &prethodni); got != ocekivano {
+	for i, ocekivano := range []bool{true, true, true, true, false} {
+		s.otisci.Store("cvor-a", []string{"a", "a", "b", "b", "b"}[i])
+		if got := s.pomaklo("cvor-a", &n); got != ocekivano {
 			t.Errorf("otisak %d: pomaknuto %v", i, got)
 		}
 	}

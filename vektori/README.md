@@ -139,8 +139,9 @@ izmišljeni. Verzije se u ishodima navode oznakom (`version_id`).
 
 - `shema`: stupci tablice `record_versions` i indeksi iz naredbi `CREATE
   INDEX`. Obje izvedbe moraju moći otvoriti istu bazu, pa tablica mora
-  biti ista. Tekst naredbe smije biti drukčiji, a aplikacija smije dodati
-  svoje indekse;
+  biti ista. Tekst naredbe smije biti drukčiji, ali ime, stupci, uvjet i
+  jedinstvenost svakog indeksa moraju biti isti. Aplikacija smije dodati
+  svoje indekse, ali ne pod imenom s ovog popisa;
 - `kljucGranice`: ključ granice za autora i kanal;
 - `provjeraPrimljene`: tablica rubova provjere primljene verzije uz sat
   `ulaz.sada`. Ishod je `prima`, `bez-oznake` (nema oznake, vrste ili
@@ -157,13 +158,17 @@ izmišljeni. Verzije se u ishodima navode oznakom (`version_id`).
   Verzija bez vrste zapisa ili sa sadržajem koji nije JSON zato pomiče
   granicu, iako se ne šalje;
 - `delte`: što se pošalje drugoj strani uz njezinu granicu (`granica`) i
-  želje (`kanali`; `null` znači sve). `najviseKljucu` je najviše verzija po
-  ključu, a `ogradaBajtova` najveća delta. `procitano` je redom ono što
-  knjiga da, `poslano` ono što ide žicom, a `neispravne` ono što se
-  preskoči. Neispravna je verzija koja ne prolazi `provjeraPrimljene` ili
-  joj sadržaj nije JSON. `skraceno` znači da je ograda bajtova presjekla
-  deltu. Slaganje staje na prvoj ispravnoj verziji koja ne stane, pa
-  neispravnih iza nje nema na popisu;
+  želje (`kanali`; `null` znači sve). Delta kreće od prvog ključa strogo
+  iza `pocetak`, pa ukrug, a prazan `pocetak` znači od prvog ključa.
+  `iduciPocetak` je `pocetak` sljedeće delte za istu stranu: ključ zadnje
+  poslane verzije kad je delta skraćena, inače prazan. Zadnji primjeri su
+  jedan krug poruka kad druga strana ništa ne upiše. `najviseKljucu` je
+  najviše verzija po ključu, a `ogradaBajtova` najveća delta. `procitano`
+  je redom ono što knjiga da, `poslano` ono što ide žicom, a `neispravne`
+  ono što se preskoči. Neispravna je verzija koja ne prolazi
+  `provjeraPrimljene` ili joj sadržaj nije JSON. `skraceno` znači da je
+  ograda bajtova presjekla deltu. Slaganje staje na prvoj ispravnoj verziji
+  koja ne stane, pa neispravnih iza nje nema na popisu;
 - `oblikZaSlanje`: verzija kako ide žicom. Prazno znači da se ne šalje;
 - `primanje`: paket koji stigne u knjigu s jednim retkom, broj upisanih
   verzija i stanje baze poslije. `vrsta_created_at` je
@@ -171,6 +176,9 @@ izmišljeni. Verzije se u ishodima navode oznakom (`version_id`).
   `primljeno` u ishodu nema, jer u njega ide pravi sat primatelja, u istom
   obliku kao `created_at`. Vlastita verzija pri upisu u oba stupca dobije
   isto vrijeme, a `NULL` imaju samo verzije starije od tog stupca;
+- `vrijeme`: `vlastita` je što u bazi piše uz vlastitu verziju nastalu kad
+  je sat pokazivao `sat`. `citanje` je kako se čita tekst zatečen u
+  `created_at`; `greska` znači da se verzija ne da pročitati;
 - `sazimanje`: što sažimanje obriše iz zadane knjige. Pravila su niže.
 
 Sažimanje obriše verziju kojoj je `created_at` strogo prije `starijeOd`,
@@ -197,8 +205,9 @@ Još četiri stvari na koje treba paziti:
   slanje i po jedan bajt za zarez. Prva ispravna verzija ide uvijek.
 - **Vrijeme u bazi.** `created_at` je tekst `2025-10-09 08:53:21.12 +0000
   UTC`: uvijek UTC, dijelovi sekunde bez nula na kraju, a bez njih kad su
-  nula. Sažimanje uspoređuje vremena kao tekst, pa bi drugi oblik u istoj
-  bazi dao kriv ishod.
+  nula. Verzija bez vremena nastanka ima `0001-01-01 00:00:00 +0000 UTC`.
+  Sažimanje uspoređuje vremena kao tekst, pa bi drugi oblik u istoj bazi dao
+  kriv ishod.
 - **Sadržaj u bazi** ostaje kakav je stigao, s razmacima. Zbija se tek pri
   slanju.
 

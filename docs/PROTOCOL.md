@@ -1447,6 +1447,26 @@ For each key, the sender sends a contiguous sequence above the receiver's
 frontier, and the delta cut cuts only the end of the sequence. So the
 receiver's frontier does not skip anything. Keys in the delta go in byte order.
 
+When a delta is cut, the next one for the same computer starts from the first
+key strictly after the key of the last version sent, and wraps around. When it is
+not cut, the next one starts from the first key. Without this the exchange can
+stall: versions that wait for signature verification (section 11) do not move the
+receiver's frontier, so they could fill the message every time, and the key with
+the membership they wait for would never get its turn. The sender remembers where
+to start by the public key of the other side. Memory is enough, and nothing of
+this is visible on the wire. The last version sent can also come from gap filling
+(section 14.3); the next delta then starts after its key.
+
+This does not help within one key. If 5000 or more versions wait in it, what comes
+after them does not arrive until they are applied. So a membership must also stay
+in the ledger under the key of the computer that issued it. History pruning must
+not delete it there.
+
+Nor does it help what goes after all the keys. That is gap filling, and a key whose
+first 5000 versions are invalid, so it is read further. While waiting versions fill
+the message by themselves, that part does not get its turn. A membership that is in
+a gap of the other side then does not arrive this way.
+
 The highest version per key stays in the ledger even after history pruning.
 Without it, the other side would send that version back in every conversation.
 

@@ -15,6 +15,12 @@ package ledger
 // potpisana, oba base64; prazni za verziju bez potpisa. primljeno je kad je
 // ovo računalo verziju primilo, NULL za sve otprije stupca; vlastitoj
 // verziji to je created_at. Postojećim bazama dodaje ih ista migracija kao channel.
+//
+// Bazi starijoj od stupca channel aplikacija ga mora dodati prije nego što
+// izvede Schema: idx_versions_channel inače ne nastane, a naredba padne.
+//
+// Indeksi su dio sheme, isti u svakoj izvedbi. Aplikacija smije dodati
+// svoje, ali ne pod imenom odavde.
 const Schema = `
 CREATE TABLE IF NOT EXISTS record_versions (
 	version_id TEXT PRIMARY KEY,
@@ -33,6 +39,9 @@ CREATE TABLE IF NOT EXISTS record_versions (
 );
 CREATE INDEX IF NOT EXISTS idx_versions_entity ON record_versions(entity, entity_id, version_id);
 CREATE INDEX IF NOT EXISTS idx_versions_node ON record_versions(node_id, version_id);
+-- granica (najveća oznaka po autoru i kanalu), delta, sažimanje i rupe: bez
+-- njega svaka razmjena čita cijelu knjigu
+CREATE INDEX IF NOT EXISTS idx_versions_channel ON record_versions(node_id, channel, version_id);
 -- zapisi novije sheme su rijetki; djelomičan indeks ih nađe bez prolaska knjige
 CREATE INDEX IF NOT EXISTS idx_versions_shema ON record_versions(entity, schema_version) WHERE schema_version > 1;
 -- i brisanja su rijetka; obnova površine njime nađe obrisan zapis koji još

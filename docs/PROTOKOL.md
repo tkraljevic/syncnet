@@ -1340,6 +1340,25 @@ Pošiljatelj za svaki ključ šalje neprekinut niz iznad granice primatelja, a
 rez delte reže samo kraj niza. Granica primatelja tako ne preskače ništa.
 Ključevi u delti idu redom bajtova.
 
+Kad je delta skraćena, sljedeća za isto računalo kreće od prvog ključa
+strogo iza ključa zadnje poslane verzije, pa ukrug. Kad nije, sljedeća
+kreće od prvog ključa. Bez toga razmjena može zapeti: verzije koje čekaju
+provjeru potpisa (odjeljak 11) ne pomiču granicu primatelja, pa bi svaki
+put same popunile poruku, a ključ s članstvom koje čekaju ne bi došao na
+red. Odakle kreće, pošiljatelj pamti po javnom ključu druge strane. Dovoljna
+je memorija, a na žici se to ne vidi. Zadnja poslana verzija može biti i iz
+popune rupa (odjeljak 14.3), pa sljedeća delta tada kreće iza njezina ključa.
+
+To ne pomaže unutar jednog ključa. Ako u njemu čeka 5000 ili više verzija,
+ono iza njih ne stiže dok se one ne upišu. Zato članstvo mora ostati u
+knjizi i u ključu računala koje ga je izdalo. Čišćenje povijesti ondje ga
+ne smije obrisati.
+
+Ne pomaže ni onome što ide iza svih ključeva. To su popuna rupa i ključ
+kojem je prvih 5000 verzija neispravno, pa se čita dalje. Dok verzije koje
+čekaju same pune poruku, taj dio ne dođe na red. Članstvo koje je drugoj
+strani u rupi tada ne stigne ovim putem.
+
 Najveća verzija po ključu ostaje u knjizi i nakon čišćenja povijesti. Bez
 nje bi je druga strana slala natrag svakim razgovorom.
 

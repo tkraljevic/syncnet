@@ -105,7 +105,7 @@ func ocekujIliNista[T any](r *razgovorSCvorom, kind string) (T, error) {
 // na kraju: rez delte (ogradiDeltu) tako uvijek prvo reže popunu, a
 // redovna dostava ostaje kakva je i bez nje
 func (r *razgovorSCvorom) deltaSPopunom(ctx context.Context, g frontierMsg) ([]ledger.Version, error) {
-	delta, err := r.s.deltaZa(ctx, g)
+	delta, err := r.s.deltaZa(ctx, r.pocetak, g)
 	if err != nil {
 		return nil, err
 	}
