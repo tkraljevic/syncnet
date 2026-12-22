@@ -55,7 +55,7 @@ func TestZeljeniSadrzajPremaPretplatiIOgradi(t *testing.T) {
 
 	tudji := blobs.Otisak([]byte("izvornik dnevnika iz drugog područja"))
 	prvi := blobs.Otisak([]byte("prvi izvornik prijave, Ime Prezime"))
-	drugi := blobs.Otisak([]byte("drugi izvornik prijave, Ana Anić"))
+	drugi := blobs.Otisak([]byte("drugi izvornik prijave, Drugo Prezime"))
 	velicina := najviseBajtovaPoRazmjeni/2 + 1
 	for _, z := range []struct {
 		otisak, kanal string

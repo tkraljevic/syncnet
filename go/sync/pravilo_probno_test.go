@@ -89,7 +89,7 @@ func citajProbno(ctx context.Context, q Upitnik) (p probnoCuvanje, zapisano bool
 
 func (p probnoCuvanje) Ograduje() bool { return p.mjeseci > 0 }
 
-// ProsirenoOd: dulje ili neograničeno razdoblje, nova praćena letva ili rub
+// ProsirenoOd: dulje ili neograničeno razdoblje, nova praćena postaja ili rub
 // unatrag više od 96 sati
 func (p probnoCuvanje) ProsirenoOd(s StanjePravila) bool {
 	staro := kaoProbnog(s)

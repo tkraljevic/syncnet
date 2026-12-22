@@ -66,7 +66,7 @@ func TestBrisanjeKanalaISadrzaja(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	nas, err := sp.Upisi(ctxRub, "image/jpeg", []byte("fotografija Ive Ivića"), "", blobs.Veza{Entitet: "prijave", EntitetID: "p-ivo", Uloga: "slika:1", Kanal: kanal})
+	nas, err := sp.Upisi(ctxRub, "image/jpeg", []byte("fotografija nasipa"), "", blobs.Veza{Entitet: "prijave", EntitetID: "p-ivo", Uloga: "slika:1", Kanal: kanal})
 	if err != nil {
 		t.Fatal(err)
 	}

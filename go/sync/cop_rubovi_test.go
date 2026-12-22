@@ -94,7 +94,7 @@ type gradnjaCopa struct {
 	dodatno  []datotekaCopa
 }
 
-var pdfIzvornika = []byte("%PDF-1.4 izvornik prijave, Ana Anić")
+var pdfIzvornika = []byte("%PDF-1.4 izvornik prijave, Drugo Prezime")
 
 // slikaUKazalu je otisak slike koju paket samo navodi, bez bajtova.
 var slikaUKazalu = blobs.Otisak([]byte("slika prijave"))
@@ -302,8 +302,7 @@ func upisiOcitanja(t *testing.T, s *Service, kanal string, ids ...string) {
 	}
 }
 
-// Paket izdavača izvan mreže čvor u mreži odbija (čvor bez mreže:
-// cop_mreza_test.go).
+// Paket izdavača izvan mreže čvor u mreži odbija.
 func TestUvozCopaOdIzdavacaIzvanMreze(t *testing.T) {
 	b := rubnaMreza(t, "laptop-a")
 	stranac := rubniCvor(t, "tudji-laptop")

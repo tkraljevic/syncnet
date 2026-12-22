@@ -89,7 +89,7 @@ func upisaoLaptop(b, pozivatelj *Service, p, z ishodRazgovora) int {
 
 // serverILaptop su članovi iste mreže koji prate sve i već su razmijenili ono
 // što postava upiše (članstva, zapise čvorova); laptop odbija svako očitanje
-// čiji zapis počinje sa „staro” stara očitanja
+// čiji zapis počinje sa „staro”
 func serverILaptop(t *testing.T) (a, b *Service) {
 	t.Helper()
 	cv := clanovi(t, "cvor-a", "laptop-a")

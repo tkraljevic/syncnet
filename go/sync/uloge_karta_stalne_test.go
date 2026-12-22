@@ -53,7 +53,7 @@ func prijaviProbnoPoljeKarte(t *testing.T, s *Service, moja ...*string) {
 // Uloge su u ovim testovima doslovni nizovi "izdaje" i "preuzima", jer to ide
 // žicom i u bazu.
 
-// postaviProbneUloge postavi uloge čvora kao na stranici Postavke; jedino
+// postaviProbneUloge postavi uloge čvora kao što radi aplikacija; jedino
 // mjesto u ovim testovima koje zna kako se uloge zadaju
 func postaviProbneUloge(t *testing.T, s *Service, izdaje, preuzima bool) {
 	t.Helper()
@@ -160,8 +160,7 @@ func stupciUlogaIKarte(t *testing.T, s *Service, cvor string) string {
 // Zaključava sirove stupce peer_sync.uloge i peer_sync.karta: JSON kakav
 // je stigao, očišćen, a prazno je prazan tekst. Brisanje zapisa računala
 // (obrisiZapisCvora) briše uloge, a kartu ostavlja. Što uloge znače i da
-// nestanu nakon brisanja već drži TestZapamceneUlogeDrugogCvora, a bajtove
-// stupca karta TestKartaUStupcuRazmjene. Ovaj test dodaje sirov stupac
+// nestanu nakon brisanja već drži TestZapamceneUlogeDrugogCvora. Ovaj test dodaje sirov stupac
 // uloge, ograđen broj dijelova, kriv otisak i to da karta ostaje nakon
 // obrisiZapisCvora.
 func TestUlogeIKartaDrugogCvoraUStupcima(t *testing.T) {

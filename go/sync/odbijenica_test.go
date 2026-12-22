@@ -9,7 +9,7 @@ import (
 )
 
 // Odbijenice koje šalje čvor 0.0.38 (v0.0.38-alfa, c0162ca9), zamrznute kao
-// literali, kao omotnica0038 u paketu razmjena. Čvor 0.0.38 šalje samo
+// literali, kao omotnica0038 u paketu syncnet. Čvor 0.0.38 šalje samo
 // razlog, a novi čvor kod uzme iz njega (kodoviStarijih). Čvor 0.0.38 i
 // isključen Tailscale prepoznaje samo po tekstu. Ne mijenjaju se s
 // konstantama programa.
@@ -35,7 +35,7 @@ func TestOdbijeniceCvora0038(t *testing.T) {
 	for _, p := range []struct {
 		ime, tekst, tekst0038 string
 	}{
-		{"razmjena.RazlogZauzet", syncnet.RazlogZauzet, zauzet0038},
+		{"syncnet.RazlogZauzet", syncnet.RazlogZauzet, zauzet0038},
 		{"razlogUpisZauzet", razlogUpisZauzet, upisZauzet0038},
 		{"razlogBezTailscalea", razlogBezTailscalea, bezTailscalea0038},
 	} {
