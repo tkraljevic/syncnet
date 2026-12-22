@@ -163,7 +163,7 @@ izmišljeni. Verzije se u ishodima navode oznakom (`version_id`).
   isto što i `null`: to je ključ autora bez imena u praznom kanalu.
   `iduciPocetak` je `pocetak` sljedeće delte za istu stranu: ključ zadnje
   poslane verzije kad je delta skraćena, inače `null`. Popune rupa u ovim
-  primjerima nema; ona ima svoj početak (odjeljak 14.1). Zadnji primjeri su
+  primjerima nema, ona je u `delteSPopunom`. Zadnji primjeri su
   jedan krug poruka kad druga strana ništa ne upiše. `najviseKljucu` je
   najviše verzija po ključu, a `ogradaBajtova` najveća delta. `procitano`
   je redom ono što knjiga da, `poslano` ono što ide žicom, a `neispravne`
@@ -171,6 +171,15 @@ izmišljeni. Verzije se u ishodima navode oznakom (`version_id`).
   `provjeraPrimljene` ili joj sadržaj nije JSON. `skraceno` znači da je
   ograda bajtova presjekla deltu. Slaganje staje na prvoj ispravnoj verziji
   koja ne stane, pa neispravnih iza nje nema na popisu;
+- `delteSPopunom`: isto, kad druga strana uz granicu traži i rupe (`trazi`,
+  po ključu raspon iza `od` do uključivo `do`). Želi sve kanale, a po ključu
+  ide najviše 5000 verzija. Ovo računalo jamči za sve što ima. Početak i
+  idući početak imaju tri dijela (odjeljak 14.1): `redovni` i `popuna` su
+  ključevi iza kojih kreće svaki dio, a `popunaPrva` znači da popuna ide
+  ispred redovnog dijela. `procitano` je već tim redom. Popuna sa samo
+  neispravnim verzijama ne šalje ništa, ali se računa kao da je ima, pa
+  sljedeći put ide prva. Zadnji primjeri su poruke jedna za drugom, dok se
+  počeci ne ponove, kad druga strana ništa ne upiše;
 - `oblikZaSlanje`: verzija kako ide žicom. Prazno znači da se ne šalje;
 - `primanje`: paket koji stigne u knjigu s jednim retkom, broj upisanih
   verzija i stanje baze poslije. `vrsta_created_at` je

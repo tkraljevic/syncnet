@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -99,6 +100,31 @@ type vektorDelte struct {
 	IduciPocetak *string `json:"iduciPocetak"`
 }
 
+// vektorPocetaka je odakle kreće delta s popunom rupa (pocetciDelte)
+type vektorPocetaka struct {
+	Redovni    *string `json:"redovni"`    // iza kojeg ključa kreće redovni dio; null od prvog
+	Popuna     *string `json:"popuna"`     // iza kojeg ključa kreće popuna; null od prvog
+	PopunaPrva bool    `json:"popunaPrva"` // popuna ide ispred redovnog dijela
+}
+
+func (p vektorPocetaka) pocetci() pocetciDelte {
+	return pocetciDelte{redovni: p.Redovni, popuna: p.Popuna, popunaPrva: p.PopunaPrva}
+}
+
+// vektorPopune je delta drugoj strani koja uz granicu traži i rupe
+type vektorPopune struct {
+	Opis          string            `json:"opis"`
+	Pocetak       vektorPocetaka    `json:"pocetak"`
+	Granica       map[string]string `json:"granica"` // tuđa
+	Trazi         map[string]raspon `json:"trazi"`   // tuđe rupe, (od, do]
+	Procitano     []string          `json:"procitano"`
+	OgradaBajtova int               `json:"ogradaBajtova"`
+	Poslano       []string          `json:"poslano"`
+	Neispravne    []string          `json:"neispravne"`
+	Skraceno      bool              `json:"skraceno"`
+	IduciPocetak  vektorPocetaka    `json:"iduciPocetak"`
+}
+
 type vektorSlanja struct {
 	Opis   string `json:"opis"`
 	Oznaka string `json:"version_id"`
@@ -174,6 +200,7 @@ type vektoriKnjige struct {
 	Knjiga            []redakKnjige     `json:"knjiga"`
 	Granica           map[string]string `json:"granica"`
 	Delte             []vektorDelte     `json:"delte"`
+	DelteSPopunom     []vektorPopune    `json:"delteSPopunom"`
 	OblikZaSlanje     []vektorSlanja    `json:"oblikZaSlanje"`
 	Primanje          struct {
 		Pocetak []redakKnjige `json:"pocetak"`
@@ -494,6 +521,10 @@ func delteVektora(t *testing.T, rec *ledger.Recorder) []vektorDelte {
 		vektorDelte{Opis: "ograda bajt manja od triju verzija", Najvise: 5000, OgradaBajtova: triVerzije - 1},
 		vektorDelte{Opis: "preskočena verzija se ne broji u ogradu", Najvise: 5000, OgradaBajtova: izaNeispravne},
 		vektorDelte{Opis: "ograda bajt manja, a zadnja iza preskočene ne stane", Najvise: 5000, OgradaBajtova: izaNeispravne - 1})
+	bezPocetka, err := deltaIzKnjige(ctx, rec, nil, nil, nil, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
 	const c8 = "racunalo-c|" + kanal8
 	for _, p := range []struct{ opis, pocetak string }{
 		{"početak usred popisa", "racunalo-b|" + kanal7},
@@ -515,21 +546,16 @@ func delteVektora(t *testing.T, rec *ledger.Recorder) []vektorDelte {
 		vektorDelte{Opis: "prvi ključ iza početka ima samo neispravne verzije", Pocetak: new(c8), Najvise: 5000, OgradaBajtova: 1},
 		vektorDelte{Opis: "ključ pročitan preko neispravnih ide na kraj, a krug kreće iza početka", Pocetak: new("racunalo-b|" + kanal7), Najvise: 2, OgradaBajtova: mb},
 		vektorDelte{Opis: "rez iza prve verzije ključa pročitanog preko neispravnih: sljedeća delta kreće iza tog ključa, a ne iza zadnjeg redovnog",
-			Najvise: 2, OgradaBajtova: ogradaURepu(t, rec, 2, oznakaU(16*time.Second, 17))})
+			Najvise: 2, OgradaBajtova: ogradaDo(t, bezPocetka, oznakaU(16*time.Second, 17))})
 	for i := range delte {
 		izracunajDeltu(t, rec, &delte[i])
 	}
 	return append(delte, krugDelti(t, rec)...)
 }
 
-// ogradaURepu je ograda u koju stane točno do zadane verzije delte bez
-// početka
-func ogradaURepu(t *testing.T, rec *ledger.Recorder, najvise int, oznaka string) (zbroj int) {
+// ogradaDo je ograda u koju pročitano stane točno do zadane verzije
+func ogradaDo(t *testing.T, procitano []ledger.Version, oznaka string) (zbroj int) {
 	t.Helper()
-	procitano, err := deltaIzKnjige(context.Background(), rec, nil, nil, nil, najvise)
-	if err != nil {
-		t.Fatal(err)
-	}
 	poslano, _, _ := ogradiDeltu(procitano, najviseBajtovaDelte)
 	for _, v := range poslano {
 		b, err := zaSlanje(v)
@@ -593,7 +619,109 @@ func izracunajDeltu(t *testing.T, rec *ledger.Recorder, d *vektorDelte) {
 	}
 	poslano, neispravne, skraceno := ogradiDeltu(procitano, d.OgradaBajtova)
 	d.Procitano, d.Poslano, d.Neispravne, d.Skraceno = oznakeOd(procitano), oznakeOd(poslano), oznakeOd(neispravne), skraceno
-	d.IduciPocetak = iduciPocetak(poslano, skraceno)
+	d.IduciPocetak = pocetciDelte{redovni: d.Pocetak}.iduci(popunaDelte{}, poslano, skraceno).redovni
+}
+
+// delteSPopunom su delte drugoj strani koja ima rupe. Redovno joj nedostaju
+// tri ključa, a u rupama su dva ključa s po dvije verzije.
+func delteSPopunom(t *testing.T, rec *ledger.Recorder, ovajCvor string, granica map[string]string) []vektorPopune {
+	t.Helper()
+	const a7, a8, c8 = "racunalo-a|" + kanal7, "racunalo-a|" + kanal8, "racunalo-c|" + kanal8
+	tudja := maps.Clone(granica)
+	for _, k := range []string{"racunalo-a1", a8, "racunalo-f"} {
+		delete(tudja, k)
+	}
+	rupe := map[string]raspon{
+		"racunalo-a": {Od: oznakaU(0, 1), Do: oznakaU(2*time.Second, 3)},
+		a7:           {Do: oznakaU(4*time.Second, 5)},
+	}
+	// u ovoj su rupi samo verzije koje se ne šalju
+	neispravna := map[string]raspon{c8: {Do: oznakaU(15*time.Second, 16)}}
+	redovni1, redovni2, redovni3 := oznakaU(8*time.Second, 9), oznakaU(7*time.Second, 8), oznakaU(21*time.Second, 22)
+	popuna1, popuna3 := oznakaU(time.Second, 2), oznakaU(3*time.Second, 4)
+	var out []vektorPopune
+	for _, c := range []struct {
+		opis    string
+		pocetak vektorPocetaka
+		rupe    map[string]raspon
+		zadnja  string // zadnja koja stane; prazno: stane sve
+	}{
+		{"stane sve: popuna ide iza redovnog dijela", vektorPocetaka{}, rupe, ""},
+		{"stane sve, a popuna je prva", vektorPocetaka{Redovni: new(a8), Popuna: new("racunalo-a"), PopunaPrva: true}, rupe, ""},
+		{"rez u redovnom dijelu: popuna ide prva", vektorPocetaka{}, rupe, redovni1},
+		{"rez u redovnom dijelu, a popuna zadrži svoj početak", vektorPocetaka{Popuna: new("racunalo-a")}, rupe, redovni2},
+		{"rez u redovnom dijelu, a popune nema", vektorPocetaka{}, nil, redovni2},
+		{"rez točno na kraju redovnog dijela: kreće iza zadnjeg ključa, a ne od prvog", vektorPocetaka{}, rupe, redovni3},
+		{"rez u popuni iza redovnog dijela: redovni dio kreće od prvog ključa", vektorPocetaka{Redovni: new("racunalo-a1")}, rupe, popuna1},
+		{"rez u popuni koja je prva: redovni dio zadrži početak", vektorPocetaka{Redovni: new("racunalo-a1"), PopunaPrva: true}, rupe, popuna1},
+		{"rez u popuni koja je prva i kreće iza svojeg ključa", vektorPocetaka{Popuna: new("racunalo-a"), PopunaPrva: true}, rupe, popuna3},
+		{"rez točno na kraju popune koja je prva", vektorPocetaka{Popuna: new(a7), PopunaPrva: true}, rupe, oznakaU(4*time.Second, 5)},
+		{"rez u redovnom dijelu iza popune: popuna kreće od prvog ključa", vektorPocetaka{Redovni: new("racunalo-a1"), Popuna: new(a7), PopunaPrva: true}, rupe, redovni2},
+		{"popuna je trebala biti prva, a više je nema", vektorPocetaka{Popuna: new("racunalo-a"), PopunaPrva: true}, nil, redovni1},
+		{"popuna ima samo neispravne verzije: ipak ide prva", vektorPocetaka{}, neispravna, redovni1},
+		{"popuna koja je prva ima samo neispravne verzije: opet kreće od prvog ključa", vektorPocetaka{Popuna: new("racunalo-a"), PopunaPrva: true}, neispravna, redovni1},
+	} {
+		d := vektorPopune{Opis: c.opis, Pocetak: c.pocetak, Granica: tudja, Trazi: c.rupe}
+		procitano, _ := deltaPopune(t, rec, ovajCvor, granica, d)
+		d.OgradaBajtova = najviseBajtovaDelte
+		if c.zadnja != "" {
+			d.OgradaBajtova = ogradaDo(t, procitano, c.zadnja)
+		}
+		izracunajPopunu(t, rec, ovajCvor, granica, &d)
+		if c.zadnja != "" && d.Poslano[len(d.Poslano)-1] != c.zadnja {
+			t.Fatalf("%s: zadnja poslana je %s", c.opis, d.Poslano[len(d.Poslano)-1])
+		}
+		out = append(out, d)
+	}
+	return append(out, krugPopune(t, rec, ovajCvor, granica, vektorPopune{Granica: tudja, Trazi: rupe, OgradaBajtova: 1})...)
+}
+
+// krugPopune su poruke jedna za drugom kad druga strana ništa ne upiše, a u
+// poruku stane jedna verzija. Krug je gotov kad se počeci ponove, a do tada
+// svaki ključ, i redovni i u rupi, mora doći na red.
+func krugPopune(t *testing.T, rec *ledger.Recorder, ovajCvor string, granica map[string]string, prva vektorPopune) []vektorPopune {
+	t.Helper()
+	var krug []vektorPopune
+	bilo, poslano := map[string]bool{}, map[string]bool{}
+	for d := prva; !bilo[opisPocetaka(d.Pocetak.pocetci())]; d.Pocetak = d.IduciPocetak {
+		bilo[opisPocetaka(d.Pocetak.pocetci())] = true
+		d.Opis = fmt.Sprintf("krug kad druga strana ništa ne upiše, %d. poruka", len(krug)+1)
+		izracunajPopunu(t, rec, ovajCvor, granica, &d)
+		krug = append(krug, d)
+		poslano[d.Poslano[0]] = true
+	}
+	for _, v := range []string{oznakaU(8*time.Second, 9), oznakaU(7*time.Second, 8), oznakaU(21*time.Second, 22), oznakaU(time.Second, 2), oznakaU(3*time.Second, 4)} {
+		if !poslano[v] {
+			t.Fatalf("verzija %s u krugu nije došla na red", v)
+		}
+	}
+	return krug
+}
+
+// deltaPopune složi deltu kao u razgovoru, na računalu koje jamči za sve
+// što ima
+func deltaPopune(t *testing.T, rec *ledger.Recorder, ovajCvor string, granica map[string]string, d vektorPopune) ([]ledger.Version, popunaDelte) {
+	t.Helper()
+	r := &razgovorSCvorom{s: &Service{rec: rec}, pocetak: d.Pocetak.pocetci(), njihovaTrazenja: d.Trazi}
+	r.moja.Frontier, r.rupe = granica, pocetakRupa{ja: ovajCvor, poznato: true}
+	procitano, err := r.deltaSPopunom(context.Background(), frontierMsg{Frontier: d.Granica})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return procitano, r.popunjavam
+}
+
+// izracunajPopunu popuni ishod delte s popunom za zadani ulaz
+func izracunajPopunu(t *testing.T, rec *ledger.Recorder, ovajCvor string, granica map[string]string, d *vektorPopune) {
+	t.Helper()
+	if d.Trazi == nil {
+		d.Trazi = map[string]raspon{}
+	}
+	procitano, plan := deltaPopune(t, rec, ovajCvor, granica, *d)
+	poslano, neispravne, skraceno := ogradiDeltu(procitano, d.OgradaBajtova)
+	d.Procitano, d.Poslano, d.Neispravne, d.Skraceno = oznakeOd(procitano), oznakeOd(poslano), oznakeOd(neispravne), skraceno
+	p := d.Pocetak.pocetci().iduci(plan, poslano, skraceno)
+	d.IduciPocetak = vektorPocetaka{Redovni: p.redovni, Popuna: p.popuna, PopunaPrva: p.popunaPrva}
 }
 
 func slanjeVektora(t *testing.T, rec *ledger.Recorder) []vektorSlanja {
@@ -876,6 +1004,7 @@ func izradiVektoreKnjige(t *testing.T) []byte {
 		t.Fatal(err)
 	}
 	k.Delte = delteVektora(t, rec)
+	k.DelteSPopunom = delteSPopunom(t, rec, k.Ulaz.OvajCvor, k.Granica)
 	k.OblikZaSlanje = slanjeVektora(t, rec)
 	primanjeVektora(t, &k)
 	vlastitaVektora(t, &k)
