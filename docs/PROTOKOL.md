@@ -1371,6 +1371,10 @@ Ne pomaže ni ključu kojem je prvih 5000 verzija neispravno, pa se čita
 dalje. On ide iza ostalih redovnih ključeva i ne dođe na red dok verzije
 koje čekaju same pune poruku.
 
+Pošiljatelj početak pamti prije nego što zna je li primatelj poslano upisao,
+pa ono što primatelj ne upiše dođe na red tek kad se redoslijed opet okrene,
+a ne stigne dok god upis pada baš tada.
+
 Najveća verzija po ključu ostaje u knjizi i nakon čišćenja povijesti. Bez
 nje bi je druga strana slala natrag svakim razgovorom.
 
