@@ -36,7 +36,7 @@ func TestUpozorenjaPloce(t *testing.T) {
 			State: SyncState{Program: "0.0.36", LastOK: &davno}},
 		{Peer: Peer{NodeID: "laptop-a"}, Clanstvo: Nevazenje{ZastoNevazi: NevaziBezPotvrde},
 			State: SyncState{Fails: 3, LastError: "veza odbijena"}},
-		{Peer: Peer{NodeID: "laptop-ilok", Name: "Laptop E", Addresses: []string{"192.0.2.11:4710"}}, Member: true,
+		{Peer: Peer{NodeID: "laptop-e", Name: "Laptop E", Addresses: []string{"192.0.2.11:4710"}}, Member: true,
 			State: SyncState{Fails: 4, LastOK: &davno, LastError: "istek roka", ProgramPoznat: true}},
 		{Peer: Peer{NodeID: "stari-cvor", Name: "Stari čvor", Addresses: []string{"192.0.2.12:4710"}}, Member: true,
 			State: SyncState{ProgramPoznat: true}},
