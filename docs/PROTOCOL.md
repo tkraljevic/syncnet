@@ -1484,6 +1484,11 @@ Nor does it help a key whose first 5000 versions are invalid, so it is read
 further. It goes after the other regular keys and does not get its turn while
 waiting versions fill the message by themselves.
 
+The sender remembers the start before it knows whether the receiver applied what
+was sent, so what the receiver does not apply gets its turn only when the order
+comes around again, and it does not arrive as long as applying fails exactly
+then.
+
 The highest version per key stays in the ledger even after history pruning.
 Without it, the other side would send that version back in every conversation.
 
