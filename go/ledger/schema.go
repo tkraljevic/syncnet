@@ -13,8 +13,9 @@ package ledger
 //
 // potpis i kljuc_autora su potpis autora verzije i javni ključ kojim je
 // potpisana, oba base64; prazni za verziju bez potpisa. primljeno je kad je
-// ovo računalo verziju primilo, NULL za sve otprije stupca; vlastitoj
-// verziji to je created_at. Postojećim bazama dodaje ih ista migracija kao channel.
+// ovo računalo verziju primilo; potpisanoj vlastitoj verziji to je
+// created_at. NULL je za sve otprije stupca i za vlastitu verziju upisanu
+// bez potpisa. Postojećim bazama dodaje ih ista migracija kao channel.
 //
 // Bazi starijoj od stupca channel aplikacija ga mora dodati prije nego što
 // izvede Schema: idx_versions_channel inače ne nastane, a naredba padne.

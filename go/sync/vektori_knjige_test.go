@@ -823,6 +823,8 @@ func vlastitaVektora(t *testing.T, k *vektoriKnjige) {
 	synctest.Test(t, func(t *testing.T) {
 		db := bazaVektora(t)
 		rec := ledger.New(db, k.Ulaz.OvajCvor)
+		// vrijeme primanja ima samo potpisana vlastita verzija
+		rec.PostaviPotpisnika(func(ledger.Version) (string, string, error) { return "UA==", "Sw==", nil })
 		for _, iza := range []time.Duration{0, 1100 * time.Millisecond, 2*time.Second + 123456789, 3*time.Second + 50*time.Microsecond} {
 			sat := vrijemeVektora.Add(iza)
 			time.Sleep(time.Until(sat))

@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -38,9 +39,8 @@ func redakStarih(t *testing.T, rec *Recorder, id string) Version {
 // Stare vlastite verzije strogih entiteta dobiju potpis koji vrijedi nad
 // retkom iz knjige. Tuđi redak, nestrog entitet, već potpisan redak,
 // vlastiti redak primljen od drugih i redak koji razmjena ne bi primila
-// ostaju kakvi jesu. Verzije bez vremena primanja (prije 0.0.70) potpisuju
-// se samo uz prijePrimanja, i ono se pozove za svaku od njih. Drugi poziv i
-// poziv bez potpisnika ne rade ništa.
+// ostaju kakvi jesu. Potpisuje se samo uz prijePrimanja, i ono se pozove za
+// svaku potpisanu verziju. Drugi poziv i poziv bez potpisnika ne rade ništa.
 func TestPotpisiVlastiteStare(t *testing.T) {
 	ctx := context.Background()
 	db := openTestDB(t)
@@ -55,12 +55,9 @@ func TestPotpisiVlastiteStare(t *testing.T) {
 		return id
 	}
 
-	// kao u 0.0.69: bez potpisnika; jedna verzija bez vremena primanja
-	staro := upisi("", "users", "u1")
-	prijeStupca := upisi("", "duties", "d1")
-	if _, err := db.Exec(`UPDATE record_versions SET primljeno = NULL WHERE version_id = ?`, prijeStupca); err != nil {
-		t.Fatal(err)
-	}
+	// bez potpisnika, pa i bez vremena primanja
+	korisnik := upisi("", "users", "u1")
+	duznost := upisi("", "duties", "d1")
 	nestrog := upisi("", "stations", "st1")
 	krivKanal := upisi("a|b", "users", "u2")
 	tudja := fiksna("01950000-0000-7000-8000-000000000001", "users", "u3", "laptop-a", "", pocetak)
@@ -74,8 +71,8 @@ func TestPotpisiVlastiteStare(t *testing.T) {
 	}
 	// vlastita verzija s oznakom ispred sata (ErrVlastitaUnaprijed)
 	buduca := fiksna(oznakaZa(time.Now().Add(time.Hour)), "users", "u5", "cvor-a", "", pocetak)
-	if _, err := db.Exec(`INSERT INTO record_versions (version_id, entity, entity_id, node_id, payload, created_at, primljeno)
-		VALUES (?, ?, ?, ?, ?, ?, ?)`, buduca.VersionID, buduca.Entity, buduca.EntityID, buduca.NodeID, string(buduca.Payload), pocetak, pocetak); err != nil {
+	if _, err := db.Exec(`INSERT INTO record_versions (version_id, entity, entity_id, node_id, payload, created_at)
+		VALUES (?, ?, ?, ?, ?, ?)`, buduca.VersionID, buduca.Entity, buduca.EntityID, buduca.NodeID, string(buduca.Payload), pocetak); err != nil {
 		t.Fatal(err)
 	}
 
@@ -84,7 +81,7 @@ func TestPotpisiVlastiteStare(t *testing.T) {
 	if n, err := rec.PotpisiVlastiteStare(ctx, stroge, zabiljezi); err != nil || n != 0 {
 		t.Fatalf("bez potpisnika: %d, %v", n, err)
 	}
-	if v := redakStarih(t, rec, staro); v.Potpis != "" {
+	if v := redakStarih(t, rec, korisnik); v.Potpis != "" {
 		t.Fatalf("bez potpisnika potpisano: %+v", v)
 	}
 
@@ -99,23 +96,23 @@ func TestPotpisiVlastiteStare(t *testing.T) {
 		return syncnet.PotpisiVerziju(kljuc, protokolStarih, podaciStarih(v))
 	})
 	prije := map[string]Version{}
-	for _, id := range []string{nestrog, krivKanal, tudja.VersionID, primljenaVlastita.VersionID, buduca.VersionID, potpisan, prijeStupca} {
+	for _, id := range []string{nestrog, krivKanal, tudja.VersionID, primljenaVlastita.VersionID, buduca.VersionID, potpisan} {
 		prije[id] = redakStarih(t, rec, id)
 	}
 
-	if n, err := rec.PotpisiVlastiteStare(ctx, stroge, nil); err != nil || n != 1 {
-		t.Fatalf("bez verzija otprije 0.0.70: potpisano %d, %v", n, err)
+	if n, err := rec.PotpisiVlastiteStare(ctx, stroge, nil); err != nil || n != 0 {
+		t.Fatalf("bez prijePrimanja: potpisano %d, %v", n, err)
 	}
-	if v := redakStarih(t, rec, prijeStupca); v.Potpis != "" {
-		t.Error("verzija bez vremena primanja potpisana bez prijePrimanja")
+	if v := redakStarih(t, rec, korisnik); v.Potpis != "" {
+		t.Error("verzija potpisana bez prijePrimanja")
 	}
-	if n, err := rec.PotpisiVlastiteStare(ctx, stroge, zabiljezi); err != nil || n != 1 {
-		t.Fatalf("s verzijama otprije 0.0.70: potpisano %d, %v", n, err)
+	if n, err := rec.PotpisiVlastiteStare(ctx, stroge, zabiljezi); err != nil || n != 2 {
+		t.Fatalf("potpisano %d, %v", n, err)
 	}
-	if fmt.Sprint(prijePrimanja) != fmt.Sprint([]string{prijeStupca}) {
-		t.Errorf("javljene verzije otprije 0.0.70: %v, a potpisana je %s", prijePrimanja, prijeStupca)
+	if fmt.Sprint(prijePrimanja) != fmt.Sprint([]string{korisnik, duznost}) {
+		t.Errorf("javljene verzije %v, a potpisane su %s i %s", prijePrimanja, korisnik, duznost)
 	}
-	for _, id := range []string{staro, prijeStupca} {
+	for _, id := range []string{korisnik, duznost} {
 		v := redakStarih(t, rec, id)
 		if v.Potpis == "" {
 			t.Fatalf("%s/%s nije potpisana", v.Entity, v.EntityID)
@@ -124,13 +121,12 @@ func TestPotpisiVlastiteStare(t *testing.T) {
 			t.Errorf("%s/%s: potpis ne vrijedi nad retkom iz knjige: %v", v.Entity, v.EntityID, err)
 		}
 	}
-	delete(prije, prijeStupca)
 	for id, bilo := range prije {
 		if sad := redakStarih(t, rec, id); fmt.Sprintf("%+v", sad) != fmt.Sprintf("%+v", bilo) {
 			t.Errorf("redak se promijenio:\n%+v\n%+v", bilo, sad)
 		}
 	}
-	if n, err := rec.PotpisiVlastiteStare(ctx, stroge, zabiljezi); err != nil || n != 0 || len(prijePrimanja) != 1 {
+	if n, err := rec.PotpisiVlastiteStare(ctx, stroge, zabiljezi); err != nil || n != 0 || len(prijePrimanja) != 2 {
 		t.Errorf("drugi poziv: %d, %v, javljeno %v", n, err, prijePrimanja)
 	}
 }
@@ -178,7 +174,7 @@ func TestPotpisiVlastiteStareUSerijama(t *testing.T) {
 				}
 				return "UA==", "Sw==", nil
 			})
-			n, err := rec.PotpisiVlastiteStare(ctx, []string{"users"}, nil)
+			n, err := rec.PotpisiVlastiteStare(ctx, []string{"users"}, func(Version) {})
 			if n != tc.ukupno-nevaljanih || !errors.Is(err, kvar) {
 				t.Fatalf("potpisano %d od %d, %v", n, tc.ukupno-nevaljanih, err)
 			}
@@ -236,7 +232,7 @@ func TestPotpisiVlastiteStareGreskeBaze(t *testing.T) {
 			}
 			rec.PostaviPotpisnika(potpisnik)
 			tc.pokvari(t, db)
-			n, err := rec.PotpisiVlastiteStare(ctx, []string{"users"}, nil)
+			n, err := rec.PotpisiVlastiteStare(ctx, []string{"users"}, func(Version) {})
 			if n != 0 || err == nil || !strings.Contains(err.Error(), tc.greska) {
 				t.Fatalf("potpisano %d, %v; treba greška s %q", n, err, tc.greska)
 			}
@@ -255,11 +251,74 @@ func TestPotpisiVlastiteStarePrazanPotpis(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec.PostaviPotpisnika(func(Version) (string, string, error) { return "UA==", "", nil })
-	n, err := rec.PotpisiVlastiteStare(ctx, []string{"users"}, nil)
+	n, err := rec.PotpisiVlastiteStare(ctx, []string{"users"}, func(Version) {})
 	if n != 0 || err == nil || !strings.Contains(err.Error(), "users/u1 je prazan") {
 		t.Fatalf("potpisano %d, %v", n, err)
 	}
 	if v := redakStarih(t, rec, id); v.Potpis != "" || v.KljucAutora != "" {
 		t.Errorf("prazan potpis upisan: %+v", v)
+	}
+}
+
+// Verzija pod imenom ovog računala koja je stigla od drugih ne dobije
+// naknadni potpis ni kad joj je vrijeme nastanka jednako vremenu primanja
+func TestNaknadniPotpisNeDiraPrimljene(t *testing.T) {
+	ctx := context.Background()
+	db := openTestDB(t)
+	rec := New(db, "cvor-a")
+	if _, err := db.Exec(`CREATE TRIGGER isto_vrijeme AFTER INSERT ON record_versions
+		BEGIN UPDATE record_versions SET created_at = NEW.primljeno WHERE version_id = NEW.version_id; END`); err != nil {
+		t.Fatal(err)
+	}
+	v := fiksna("01950000-0000-7000-8000-000000000001", "users", "u1", "cvor-a", "", pocetak)
+	if n, err := rec.Apply(ctx, []Version{v}); err != nil || n != 1 {
+		t.Fatalf("primanje: %d, %v", n, err)
+	}
+	var isto int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM record_versions WHERE primljeno = created_at`).Scan(&isto); err != nil || isto != 1 {
+		t.Fatalf("vrijeme nastanka i primanja nije isto, test ne vrijedi: %d, %v", isto, err)
+	}
+	rec.PostaviPotpisnika(func(Version) (string, string, error) { return "UA==", "Sw==", nil })
+	if n, err := rec.PotpisiVlastiteStare(ctx, []string{"users"}, func(Version) {}); err != nil || n != 0 {
+		t.Fatalf("potpisano %d, %v", n, err)
+	}
+	if r := redakStarih(t, rec, v.VersionID); r.Potpis != "" || r.KljucAutora != "" {
+		t.Errorf("primljena verzija je potpisana: %+v", r)
+	}
+}
+
+// Baza iz programa bez potpisa: nakon dodavanja stupaca stare verzije
+// nemaju vrijeme primanja, pa vlastita dobije naknadni potpis
+func TestNaknadniPotpisNakonNadogradnje(t *testing.T) {
+	ctx := context.Background()
+	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "stara.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	const id = "01950000-0000-7000-8000-000000000001"
+	for _, q := range []string{
+		`CREATE TABLE record_versions (version_id TEXT PRIMARY KEY, entity TEXT NOT NULL, entity_id TEXT NOT NULL,
+			node_id TEXT NOT NULL, supersedes TEXT NOT NULL DEFAULT '', archived INTEGER NOT NULL DEFAULT 0,
+			payload TEXT NOT NULL, created_at DATETIME NOT NULL, schema_version INTEGER NOT NULL DEFAULT 1,
+			channel TEXT NOT NULL DEFAULT '')`,
+		`INSERT INTO record_versions (version_id, entity, entity_id, node_id, payload, created_at)
+			VALUES ('` + id + `', 'users', 'u1', 'cvor-a', '{"ime":"Ana Horvat"}', '2025-10-09 08:53:20 +0000 UTC')`,
+		`ALTER TABLE record_versions ADD COLUMN potpis TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE record_versions ADD COLUMN kljuc_autora TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE record_versions ADD COLUMN primljeno DATETIME`,
+		Schema,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rec := New(db, "cvor-a")
+	rec.PostaviPotpisnika(func(Version) (string, string, error) { return "UA==", "Sw==", nil })
+	if n, err := rec.PotpisiVlastiteStare(ctx, []string{"users"}, func(Version) {}); err != nil || n != 1 {
+		t.Fatalf("potpisano %d, %v", n, err)
+	}
+	if v := redakStarih(t, rec, id); v.Potpis != "UA==" || v.KljucAutora != "Sw==" {
+		t.Errorf("stara verzija bez potpisa: %+v", v)
 	}
 }

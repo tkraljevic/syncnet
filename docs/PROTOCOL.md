@@ -1276,12 +1276,14 @@ An author may also sign afterwards its own versions written before it
 started signing, with the same bytes and its own key, but only those it
 wrote itself, not those it received under its own name. It then sends
 them signed, and a receiver that requires a signature for that record
-type accepts them. Go can tell these apart only since it started storing
-the receive time with each version. It cannot tell apart older versions
-under its own name. It therefore signs afterwards all such versions of
-the record types for which it requires a signature, except when under
-that name there is a membership with a different key or the memberships
-cannot be read.
+type accepts them. Go stores the receive time with every version it
+receives, and leaves it empty for its own version written without a
+signature. It signs afterwards only versions under its own name that have
+no receive time, and only of the record types for which it requires a
+signature. Versions written before Go started storing the receive time do
+not have it either, so for them the ledger does not show who wrote them.
+Go therefore signs nothing afterwards when under that name there is a
+membership with a different key or the memberships cannot be read.
 
 ### Conflict between two edits
 

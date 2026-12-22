@@ -46,6 +46,10 @@ func TestPotpisnikKnjige(t *testing.T) {
 	if v, err := rec.Latest(ctx, "probni", "p2"); err != nil || v.Potpis != "" || v.KljucAutora != "" {
 		t.Errorf("bez potpisnika: %+v, %v", v, err)
 	}
+	var bezPrimanja int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM record_versions WHERE entity_id = 'p2' AND primljeno IS NULL`).Scan(&bezPrimanja); err != nil || bezPrimanja != 1 {
+		t.Errorf("verzija bez potpisa ima vrijeme primanja: %d, %v", bezPrimanja, err)
+	}
 
 	kvar := errors.New("nema ključa")
 	rec.PostaviPotpisnika(func(Version) (string, string, error) { return "", "", kvar })

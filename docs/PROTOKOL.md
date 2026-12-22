@@ -1181,11 +1181,13 @@ Autor smije naknadno potpisati i svoje verzije napisane prije nego što je
 počeo potpisivati, istim bajtovima i svojim ključem, ali samo one koje je
 sam napisao, ne one koje je pod svojim imenom primio. Tada ih šalje
 potpisane, a primatelj koji traži potpis za tu vrstu zapisa prima ih.
-Go to razlikuje tek otkad uz verziju pamti vrijeme primanja. Starije
-verzije pod svojim imenom ne može razlikovati. Zato naknadno potpiše sve
-takve verzije onih vrsta zapisa za koje traži potpis, osim kad pod tim
-imenom postoji članstvo s drugim ključem ili se članstva ne daju
-pročitati.
+Go uz svaku primljenu verziju pamti vrijeme primanja, a uz vlastitu
+upisanu bez potpisa ne upiše ga. Naknadno potpisuje samo verzije pod
+svojim imenom koje to vrijeme nemaju, i to onih vrsta zapisa za koje traži
+potpis. Vrijeme primanja nemaju ni verzije upisane prije nego što ga je
+Go počeo pamtiti, pa se za njih ne vidi tko ih je napisao. Zato Go
+naknadno ne potpisuje ništa kad pod tim imenom postoji članstvo s drugim
+ključem ili se članstva ne daju pročitati.
 
 ### Sukob dviju izmjena
 

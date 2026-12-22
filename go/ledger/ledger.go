@@ -298,12 +298,17 @@ func (r *Recorder) write(ctx context.Context, tx Execer, channel, entity, entity
 }
 
 // upisiVlastitu potpiše verziju ovog računala i upiše je u knjigu.
-// Potpisuje se točno ono što ide u knjigu, i vrijeme koje se upisuje;
-// vlastita verzija je primljena kad je nastala.
+// Potpisuje se točno ono što ide u knjigu, i vrijeme koje se upisuje.
+// Potpisana verzija je primljena kad je nastala. Bez potpisa ostaje bez
+// vremena primanja, pa je PotpisiVlastiteStare poslije može potpisati.
 func (r *Recorder) upisiVlastitu(ctx context.Context, tx Execer, v Version) error {
 	potpis, kljuc, err := r.potpisi(v)
 	if err != nil {
 		return err
+	}
+	var primljeno any
+	if potpis != "" {
+		primljeno = v.CreatedAt
 	}
 	_, err = tx.ExecContext(ctx, `
 		INSERT INTO record_versions (
@@ -311,7 +316,7 @@ func (r *Recorder) upisiVlastitu(ctx context.Context, tx Execer, v Version) erro
 			potpis, kljuc_autora, primljeno
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`, v.VersionID, v.Entity, v.EntityID, v.NodeID, v.Supersedes, boolInt(v.Archived), string(v.Payload), v.CreatedAt,
-		v.SchemaVersion, v.Channel, potpis, kljuc, v.CreatedAt)
+		v.SchemaVersion, v.Channel, potpis, kljuc, primljeno)
 	if err != nil {
 		return fmt.Errorf("greška pri upisu verzije %s/%s: %w", v.Entity, v.EntityID, err)
 	}
@@ -567,14 +572,13 @@ func (r *Recorder) query(ctx context.Context, query string, args ...any) ([]Vers
 	return out, rows.Err()
 }
 
-// procitajVerziju čita jedan redak upita sa stupcima columns; stupci iza
-// njih idu u dodatni
-func procitajVerziju(rows *sql.Rows, dodatni ...any) (Version, error) {
+// procitajVerziju čita jedan redak upita sa stupcima columns
+func procitajVerziju(rows *sql.Rows) (Version, error) {
 	var v Version
 	var archived int
 	var payload string
-	if err := rows.Scan(append([]any{&v.VersionID, &v.Entity, &v.EntityID, &v.NodeID, &v.Supersedes,
-		&archived, &payload, &v.CreatedAt, &v.SchemaVersion, &v.Channel, &v.Potpis, &v.KljucAutora}, dodatni...)...); err != nil {
+	if err := rows.Scan(&v.VersionID, &v.Entity, &v.EntityID, &v.NodeID, &v.Supersedes,
+		&archived, &payload, &v.CreatedAt, &v.SchemaVersion, &v.Channel, &v.Potpis, &v.KljucAutora); err != nil {
 		return Version{}, err
 	}
 	v.Archived = archived != 0
