@@ -217,6 +217,12 @@ func knjigaVektora() []redakKnjige {
 	// pomiče: ona gleda samo oznaku, autora i kanal
 	bezEntiteta := redak(17, 18, "racunalo-e", "", "s-14", `{"n":5}`)
 	bezEntiteta.Entity = ""
+	// najveća oznaka ključa je krivog oblika, pa granicu daje ona ispod nje
+	inacica4 := redak(24, 25, "racunalo-g", "", "s-20", `{"n":16}`)
+	inacica4.VersionID = inacicaCetiri(inacica4.VersionID)
+	// jedina verzija ključa je krivog oblika, pa ključa u granici nema
+	samoVelika := redak(25, 0xabd, "racunalo-h", "", "s-21", `{"n":17}`)
+	samoVelika.VersionID = strings.ToUpper(samoVelika.VersionID)
 	return []redakKnjige{
 		redak(0, 1, "racunalo-a", "", "s-1", `{"naziv":"prva"}`),
 		druga,
@@ -239,6 +245,10 @@ func knjigaVektora() []redakKnjige {
 		redak(20, 21, "racunalo-c", kanal8, "s-17", `{"n":13}`),
 		redak(21, 22, "racunalo-f", "", "s-18", `{"n":14}`),
 		redak(22, 23, "racunalo-f", "", "s-18", `[1`),
+		redak(23, 24, "racunalo-g", "", "s-19", `{"n":15}`),
+		inacica4,
+		samoVelika,
+		redak(26, 27, "racunalo-i", "primjer|9", "s-22", `{"n":18}`),
 		bezEntiteta,
 		redak(18, 19, "Racunalo-z", "", "s-15", `{"n":8}`),
 		redak(19, 20, "računalo-č", kanal8, "s-16", `{"n":9}`),
@@ -253,6 +263,8 @@ func knjigaZaSazimanje() []redakKnjige {
 	drugeVrste := func(r redakKnjige) redakKnjige { r.Entity = "drugo"; return r }
 	kasnije := redak(9, 10, "racunalo-c", "", "s-4", `{"n":1}`)
 	kasnije.VersionID = oznakaNa(time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC), 10)
+	krivaOznaka := redak(22, 25, "racunalo-d", "", "s-10", `{"n":2}`)
+	krivaOznaka.VersionID = inacicaCetiri(krivaOznaka.VersionID)
 	return []redakKnjige{
 		redak(0, 1, "racunalo-a", "", "s-1", `{"n":1}`),
 		redak(1, 2, "racunalo-b", "", "s-1", `{"n":2}`), // zadnja verzija autora u kanalu
@@ -276,8 +288,22 @@ func knjigaZaSazimanje() []redakKnjige {
 		redak(15, 18, "racunalo-a", "", "s-6", `{"kod":`), // nije JSON: skupina bez vrijednosti
 		redak(16, 19, "racunalo-a", "", "s-6", `{"n":1}`),
 		redak(17, 20, "racunalo-a", "", "s-7", `{"n":1}`),
+		// racunalo-b ima zadnju verziju u svakom od dva kanala, a zapis s-8
+		// je poslije izmijenio drugi autor
+		redak(18, 21, "racunalo-b", kanal7, "s-8", `{"n":1}`),
+		redak(19, 22, "racunalo-a", kanal7, "s-8", `{"n":2}`),
+		redak(20, 23, "racunalo-b", kanal8, "s-9", `{"n":1}`),
+		// zadnja verzija autora ima oznaku krivog oblika, a zapis je poslije
+		// izmijenio drugi autor: ostaju i ona i zadnja ispravna
+		redak(21, 24, "racunalo-d", "", "s-10", `{"n":1}`),
+		krivaOznaka,
+		redak(23, 26, "racunalo-a", "", "s-10", `{"n":3}`),
 	}
 }
+
+// inacicaCetiri je ista oznaka s inačicom 4: krivog oblika, a i dalje u
+// poretku na svom mjestu po vremenu
+func inacicaCetiri(oznaka string) string { return oznaka[:14] + "4" + oznaka[15:] }
 
 func bazaVektora(t *testing.T) *sql.DB {
 	t.Helper()
@@ -296,14 +322,22 @@ func bazaVektora(t *testing.T) *sql.DB {
 func knjigaOd(t *testing.T, cvor string, retci []redakKnjige) *ledger.Recorder {
 	t.Helper()
 	db := bazaVektora(t)
+	tx, err := db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
 	for _, r := range retci {
 		v := r.verzija(t)
-		if _, err := db.Exec(`INSERT INTO record_versions (version_id, entity, entity_id, node_id, supersedes, archived,
+		if _, err := tx.Exec(`INSERT INTO record_versions (version_id, entity, entity_id, node_id, supersedes, archived,
 			payload, created_at, schema_version, channel, potpis, kljuc_autora) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			v.VersionID, v.Entity, v.EntityID, v.NodeID, v.Supersedes, v.Archived, string(v.Payload), v.CreatedAt.UTC(),
 			v.SchemaVersion, v.Channel, v.Potpis, v.KljucAutora); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
 	}
 	return ledger.New(db, cvor)
 }
@@ -403,23 +437,35 @@ func delteVektora(t *testing.T, rec *ledger.Recorder) []vektorDelte {
 		{Opis: "najviše jedna verzija po ključu", Najvise: 1, OgradaBajtova: mb},
 		{Opis: "ograda manja od prve verzije: prva ide uvijek", Najvise: 5000, OgradaBajtova: 1},
 	}
-	// ograda točno na zbroju prvih triju poslanih, i bajt ispod njega
+	// ograda točno na zbroju poslanih do zadane, i bajt ispod njega
 	sve, err := rec.Delta(ctx, nil, nil, 5000)
 	if err != nil {
 		t.Fatal(err)
 	}
 	poslati, _, _ := ogradiDeltu(sve, mb)
-	zbroj := 0
-	for _, v := range poslati[:3] {
-		b, err := zaSlanje(v)
-		if err != nil {
-			t.Fatal(err)
+	zbrojDo := func(oznaka string) int {
+		zbroj := 0
+		for _, v := range poslati {
+			b, err := zaSlanje(v)
+			if err != nil {
+				t.Fatal(err)
+			}
+			zbroj += len(b) + 1
+			if v.VersionID == oznaka {
+				return zbroj
+			}
 		}
-		zbroj += len(b) + 1
+		t.Fatalf("verzije %s nema među poslanima", oznaka)
+		return 0
 	}
+	triVerzije := zbrojDo(poslati[2].VersionID)
+	// ispred ove je u istom ključu verzija koja nije JSON
+	izaNeispravne := zbrojDo(oznakaU(6*time.Second, 7))
 	delte = append(delte,
-		vektorDelte{Opis: "ograda u koju stanu točno tri verzije", Najvise: 5000, OgradaBajtova: zbroj},
-		vektorDelte{Opis: "ograda bajt manja od triju verzija", Najvise: 5000, OgradaBajtova: zbroj - 1})
+		vektorDelte{Opis: "ograda u koju stanu točno tri verzije", Najvise: 5000, OgradaBajtova: triVerzije},
+		vektorDelte{Opis: "ograda bajt manja od triju verzija", Najvise: 5000, OgradaBajtova: triVerzije - 1},
+		vektorDelte{Opis: "preskočena verzija se ne broji u ogradu", Najvise: 5000, OgradaBajtova: izaNeispravne},
+		vektorDelte{Opis: "ograda bajt manja, a zadnja iza preskočene ne stane", Najvise: 5000, OgradaBajtova: izaNeispravne - 1})
 	for i := range delte {
 		d := &delte[i]
 		if d.Granica == nil {
@@ -429,10 +475,7 @@ func delteVektora(t *testing.T, rec *ledger.Recorder) []vektorDelte {
 		if d.Kanali != nil {
 			zeli = func(k string) bool { return slices.Contains(d.Kanali, k) }
 		}
-		procitano, err := rec.Delta(ctx, d.Granica, zeli, d.Najvise)
-		if err == nil {
-			procitano, err = prekoNeispravnih(ctx, procitano, d.Najvise, rec.SinceByNode)
-		}
+		procitano, err := deltaIzKnjige(ctx, rec, d.Granica, zeli, d.Najvise)
 		if err != nil {
 			t.Fatal(err)
 		}

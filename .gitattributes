@@ -1,0 +1,2 @@
+# Testovi vektore uspoređuju bajt po bajt, pa i na Windowsu ostaju s LF
+*.json text eol=lf

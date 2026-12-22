@@ -169,9 +169,10 @@ names and payloads are made up. Results refer to versions by their id
   could have been stored before receiving checked for it, and receiving
   still does not look at a payload that is not JSON;
 - `granica`: the frontier of that ledger. It looks only at the form and the
-  time of the id and at the character `|` in the author and the channel. So
-  a version without an entity, or with a payload that is not JSON, moves
-  the frontier although it is not sent;
+  time of the id and at the character `|` in the author and the channel. A
+  key without any such version is not in it. So a version without an
+  entity, or with a payload that is not JSON, moves the frontier although it
+  is not sent;
 - `delte`: what is sent to the other side for its frontier (`granica`) and
   its wants (`kanali`; `null` means everything). `najviseKljucu` is the
   most versions per key and `ogradaBajtova` is the largest delta.

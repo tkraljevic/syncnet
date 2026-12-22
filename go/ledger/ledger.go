@@ -725,7 +725,10 @@ func (r *Recorder) SinceByNode(ctx context.Context, nodeID, channel, afterVersio
 // drži. wants kaže koje kanale drugi uopće želi; nil znači sve.
 //
 // Ključevi granice (FrontierKey) idu redom bajtova, a verzije istog ključa
-// redom nastanka, pa isti ulaz uvijek daje istu deltu i isti rez.
+// redom nastanka, pa isti ulaz uvijek daje istu deltu i isti rez. Zato i
+// verzije koje druga strana ostavi na čekanju (npr. dok ne dobije članstvo
+// njihova autora) svaki put idu istim redom: kad same popune cijelu poruku,
+// ključevi iza njih ne dođu na red.
 func (r *Recorder) Delta(ctx context.Context, theirs map[string]string, wants func(channel string) bool, limitPerNode int) ([]Version, error) {
 	mine, err := r.Frontier(ctx)
 	if err != nil {

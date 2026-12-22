@@ -1449,11 +1449,17 @@ const najviseKrugovaPrekoNeispravnih = 20
 // deltaZa je ono što drugi čvor prema svojoj granici još nema, samo u
 // kanalima koje prati, s ključevima pročitanima preko neispravnih verzija
 func (s *Service) deltaZa(ctx context.Context, theirs frontierMsg) ([]ledger.Version, error) {
-	delta, err := s.rec.Delta(ctx, theirs.Frontier, s.wantsFunc(ctx, theirs.Wants), NajviseVerzijaPoRazmjeni)
+	return deltaIzKnjige(ctx, s.rec, theirs.Frontier, s.wantsFunc(ctx, theirs.Wants), NajviseVerzijaPoRazmjeni)
+}
+
+// deltaIzKnjige je delta prema granici druge strane, s najviše najvise
+// verzija po ključu, a ključ bez ijedne ispravne pročitan je dalje
+func deltaIzKnjige(ctx context.Context, rec *ledger.Recorder, granica map[string]string, zeli func(string) bool, najvise int) ([]ledger.Version, error) {
+	delta, err := rec.Delta(ctx, granica, zeli, najvise)
 	if err != nil {
 		return nil, err
 	}
-	return prekoNeispravnih(ctx, delta, NajviseVerzijaPoRazmjeni, s.rec.SinceByNode)
+	return prekoNeispravnih(ctx, delta, najvise, rec.SinceByNode)
 }
 
 // citacKljuca čita verzije jednog autora u jednom kanalu iza zadane, kao

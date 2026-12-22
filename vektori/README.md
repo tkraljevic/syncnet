@@ -153,8 +153,9 @@ izmišljeni. Verzije se u ishodima navode oznakom (`version_id`).
   prije nego što je primanje to provjeravalo, a sadržaj koji nije JSON
   primanje ne gleda ni danas;
 - `granica`: granica te knjige. Gleda samo oblik i vrijeme oznake te znak
-  `|` u autoru i kanalu. Verzija bez vrste zapisa ili sa sadržajem koji
-  nije JSON zato pomiče granicu, iako se ne šalje;
+  `|` u autoru i kanalu. Ključa bez ijedne takve verzije u njoj nema.
+  Verzija bez vrste zapisa ili sa sadržajem koji nije JSON zato pomiče
+  granicu, iako se ne šalje;
 - `delte`: što se pošalje drugoj strani uz njezinu granicu (`granica`) i
   želje (`kanali`; `null` znači sve). `najviseKljucu` je najviše verzija po
   ključu, a `ogradaBajtova` najveća delta. `procitano` je redom ono što
