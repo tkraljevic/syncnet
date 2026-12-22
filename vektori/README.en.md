@@ -154,7 +154,9 @@ names and payloads are made up. Results refer to versions by their id
 - `shema`: columns of the table `record_versions` and the indexes made with
   `CREATE INDEX`. Both implementations must be able to open the same
   database, so the table must be the same. The text of the SQL statement
-  may differ, and an application may add its own indexes;
+  may differ, but the name, columns, condition and uniqueness of every index
+  must be the same. An application may add its own indexes, but not under a
+  name from this list;
 - `kljucGranice`: the frontier key for an author and a channel;
 - `provjeraPrimljene`: edge cases of the check of a received version, with
   the clock at `ulaz.sada`. The outcome is `prima` (accepted),
@@ -174,7 +176,14 @@ names and payloads are made up. Results refer to versions by their id
   entity, or with a payload that is not JSON, moves the frontier although it
   is not sent;
 - `delte`: what is sent to the other side for its frontier (`granica`) and
-  its wants (`kanali`; `null` means everything). `najviseKljucu` is the
+  its wants (`kanali`; `null` means everything). The delta starts from the
+  first key strictly after `pocetak` and wraps around; `null` means
+  from the first key. The empty string is not the same as `null`: it is the
+  key of an author without a name in the empty channel. `iduciPocetak` is the
+  `pocetak` of the next delta for the same side: the key of the last version
+  sent when the delta was cut, otherwise `null`. These examples have no gap
+  filling; it is in `delteSPopunom`. The last examples are one full
+  circle of messages when the other side stores nothing. `najviseKljucu` is the
   most versions per key and `ogradaBajtova` is the largest delta.
   `procitano` is what the ledger returns, in order, `poslano` is what goes
   on the wire and `neispravne` is what is skipped. A version is invalid when
@@ -182,6 +191,16 @@ names and payloads are made up. Results refer to versions by their id
   `skraceno` means that the byte limit cut the delta. Processing stops at
   the first valid version that does not fit, so invalid versions after it
   are not listed;
+- `delteSPopunom`: the same, when the other side also asks for gaps (`trazi`,
+  per key the range after `od` up to and including `do`). It wants all
+  channels, and at most 5000 versions go per key. This computer vouches for
+  everything it has. The start and the next start have three parts (section
+  14.1): `redovni` and `popuna` are the keys after which each part starts, and
+  `popunaPrva` means that gap filling goes before the regular part.
+  `procitano` is already in that order. Gap filling with only invalid versions
+  sends nothing, but it counts as present, so it goes first the next time. The
+  last examples are messages one after another, until the starts repeat, when
+  the other side stores nothing;
 - `oblikZaSlanje`: a version as it goes on the wire. Empty means that it is
   not sent;
 - `primanje`: a batch that arrives at a ledger with one row, the number of
@@ -191,6 +210,9 @@ names and payloads are made up. Results refer to versions by their id
   real clock, in the same form as `created_at`. A computer's own version
   gets the same time in both columns when it is written, and only versions
   older than that column have `NULL`;
+- `vrijeme`: `vlastita` is what the database holds for a computer's own
+  version made when the clock showed `sat`. `citanje` is how a text already
+  in `created_at` is read; `greska` means that the version cannot be read;
 - `sazimanje`: what compaction deletes from the given ledger. The rules are
   below.
 
@@ -220,7 +242,8 @@ Four more things to watch:
   valid version always goes.
 - **Time in the database.** `created_at` is the text `2025-10-09
   08:53:21.12 +0000 UTC`: always UTC, fractions of a second without
-  trailing zeros, and no fraction when it is zero. Compaction compares
+  trailing zeros, and no fraction when it is zero. A version without a
+  creation time has `0001-01-01 00:00:00 +0000 UTC`. Compaction compares
   times as text, so another form in the same database would give a wrong
   result.
 - **The payload in the database** stays as it arrived, with its spaces. It

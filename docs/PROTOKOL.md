@@ -1351,8 +1351,17 @@ put same popunile poruku, a ključ s članstvom koje čekaju ne bi došao na
 red. Odakle kreće, pošiljatelj pamti po javnom ključu druge strane. Dovoljna
 je memorija, a na žici se to ne vidi. „Kreće od prvog ključa” treba pamtiti
 zasebno, a ne kao prazan niz: prazan niz je ključ autora bez imena u praznom
-kanalu. Zadnja poslana verzija može biti i iz popune rupa (odjeljak 14.3), pa
-sljedeća delta tada kreće iza njezina ključa.
+kanalu. Zadnja poslana verzija može biti i iz ključa pročitanog preko
+neispravnih, koji ide iza ostalih redovnih. Sljedeća delta tada kreće iza
+njega, a ne iza zadnjeg od ostalih.
+
+Popuna rupa (odjeljak 14.3) ima svoj početak, po istom pravilu. Inače ide
+iza redovnih ključeva. Kad je delta skraćena, a popune ima, u sljedećoj
+delti popuna i redovni ključevi zamijene mjesta. Dio u kojem je rez
+nastavlja iza svojeg zadnjeg poslanog ključa, a dio do kojeg rez nije pustio
+zadrži svoj početak. Dio iza kojeg je poslano i nešto iz drugog dijela kreće
+opet od prvog ključa. Tako ni članstvo koje je drugoj strani u rupi ne zapne
+iza verzija koje čekaju.
 
 To ne pomaže unutar jednog ključa. Verzije koje čekaju zaustave ono iza
 sebe, dok se ne upišu, u dva slučaja: kad ih je, zajedno s neispravnima među
@@ -1360,10 +1369,13 @@ njima, 5000 ili više, i kad uz njih sljedeća verzija ne stane u poruku
 (32 MiB). Zato članstvo mora ostati u knjizi i u ključu računala koje ga je
 izdalo. Čišćenje povijesti ondje ga ne smije obrisati.
 
-Ne pomaže ni onome što ide iza svih ključeva. To su popuna rupa i ključ
-kojem je prvih 5000 verzija neispravno, pa se čita dalje. Dok verzije koje
-čekaju same pune poruku, taj dio ne dođe na red. Članstvo koje je drugoj
-strani u rupi tada ne stigne ovim putem.
+Ne pomaže ni ključu kojem je prvih 5000 verzija neispravno, pa se čita
+dalje. On ide iza ostalih redovnih ključeva i ne dođe na red dok verzije
+koje čekaju same pune poruku.
+
+Pošiljatelj početak pamti prije nego što zna je li primatelj poslano upisao,
+pa ono što primatelj ne upiše dođe na red tek kad se redoslijed opet okrene,
+a ne stigne dok god upis pada baš tada.
 
 Najveća verzija po ključu ostaje u knjizi i nakon čišćenja povijesti. Bez
 nje bi je druga strana slala natrag svakim razgovorom.
@@ -1410,7 +1422,8 @@ Uz oznaku `rupe/1`:
 
 - svaka strana u poruci `rupe` javi što traži;
 - pošiljatelj koji jamči za verzije tik iza početka tuđe rupe pošalje
-  ključ od početka rupe, na kraju delte. Šalje samo kanal koji druga
+  ključ od početka rupe, iza redovnih ključeva ili ispred njih (odjeljak
+  14.1). Šalje samo kanal koji druga
   strana želi, najviše 5000 verzija, i samo do manjeg od tri: kraja rupe,
   granice druge strane po kojoj slaže deltu i svoje granice. U `popuna`
   javi raspon kojem je `od` točno traženi `od`, a `do` dokle je ključ

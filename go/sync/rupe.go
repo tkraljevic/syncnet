@@ -48,7 +48,7 @@ package sync
 // Uz oznaku rupe/1 (rupe_razgovor.go):
 //   - iza granice odbijenih obje strane javi gdje traže (poruka rupe);
 //   - pošiljatelj koji tik iza početka tuđe rupe jamči šalje ključ od
-//     početka rupe, na kraju delte (popuna), i to javi (Popuna u delti);
+//     početka rupe (popuna, deltaSPopunom), i to javi (Popuna u delti);
 //   - uz deltu pošiljatelj javi dio poslanoga za koji ne jamči (Rupe);
 //   - primatelj prije upisa trajno zapiše što je odbio i što mu je stiglo s
 //     rupom (prosiri), a tek nakon uspješnog upisa makne ono što mu je

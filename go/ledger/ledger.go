@@ -749,19 +749,18 @@ func (r *Recorder) Delta(ctx context.Context, theirs map[string]string, wants fu
 // pošiljatelj nakon skraćene poruke nastavi iza ključa zadnje poslane
 // verzije.
 //
-// Ovo ne pomaže unutar jednog ključa. Kad verzija koje čekaju, s neispravnima
-// među njima, ima limitPerNode, ili sljedeća uz njih ne stane u poruku,
-// ostatak ključa ne dođe na red dok ih druga strana ne upiše. Članstvo zato
-// mora stajati i u ključu onoga tko ga je izdao, a sažimanje ga ondje ne
-// smije obrisati (ZadrziPo). Ne pomaže ni onome što pozivatelj doda iza
-// delte.
+// Ovo ne pomaže unutar jednog ključa. Kad je verzija koje čekaju, zajedno s
+// neispravnima, limitPerNode ili više, ili kad sljedeća uz njih ne stane u
+// poruku, ostatak ključa ne dođe na red dok ih druga strana ne upiše.
+// Članstvo zato mora stajati i u ključu onoga tko ga je izdao, a sažimanje
+// ga ondje ne smije obrisati (ZadrziPo).
 func (r *Recorder) DeltaIza(ctx context.Context, pocetak *string, theirs map[string]string, wants func(channel string) bool, limitPerNode int) ([]Version, error) {
 	mine, err := r.Frontier(ctx)
 	if err != nil {
 		return nil, err
 	}
 	var out []Version
-	for _, key := range ukrug(slices.Sorted(maps.Keys(mine)), pocetak) {
+	for _, key := range Ukrug(slices.Sorted(maps.Keys(mine)), pocetak) {
 		myMax := mine[key]
 		node, channel := SplitFrontierKey(key)
 		if wants != nil && !wants(channel) {
@@ -780,9 +779,9 @@ func (r *Recorder) DeltaIza(ctx context.Context, pocetak *string, theirs map[str
 	return out, nil
 }
 
-// ukrug su poredani ključevi od prvog strogo većeg od pocetak, pa ukrug do
+// Ukrug su poredani ključevi od prvog strogo većeg od pocetak, pa ukrug do
 // njega; bez početka (nil) red se ne mijenja
-func ukrug(kljucevi []string, pocetak *string) []string {
+func Ukrug(kljucevi []string, pocetak *string) []string {
 	if pocetak == nil {
 		return kljucevi
 	}

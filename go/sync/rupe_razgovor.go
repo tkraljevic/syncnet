@@ -1,8 +1,8 @@
 package sync
 
 // Rupe u razgovoru (rupe.go). Uz oznaku rupe/1 obje strane odmah iza
-// granice odbijenih javi što traže (poruka rupe). Pošiljatelj na kraj delte
-// doda popunu tuđih rupa za koje jamči, a uz deltu javi za koji dio
+// granice odbijenih javi što traže (poruka rupe). Pošiljatelj u deltu
+// doda popunu tuđih rupa za koje jamči, a uz nju javi za koji dio
 // poslanoga ne jamči (Rupe) i dokle je koju tuđu rupu popunio (Popuna).
 // Primatelj vjeruje da je niz cijel samo pošiljatelju s oznakom: od
 // pošiljatelja bez nje (0.0.38) trazi se ne smanjuje, kao i prije.
@@ -101,25 +101,32 @@ func ocekujIliNista[T any](r *razgovorSCvorom, kind string) (T, error) {
 	return stiglo, nil
 }
 
-// deltaSPopunom je delta za drugu stranu (deltaZa) s popunom njezinih rupa
-// na kraju: rez delte (ogradiDeltu) tako uvijek prvo reže popunu, a
-// redovna dostava ostaje kakva je i bez nje
+// deltaSPopunom je delta za drugu stranu (deltaZa) s popunom njezinih rupa.
+// Popuna ide na kraj, pa rez delte (ogradiDeltu) prvo reže nju. Nakon
+// skraćene delte u kojoj je bila na kraju ide na početak, a nakon nje opet
+// na kraj (pocetciDelte.iduci), inače uz pune poruke ne bi došla na red
+// nikad.
 func (r *razgovorSCvorom) deltaSPopunom(ctx context.Context, g frontierMsg) ([]ledger.Version, error) {
-	delta, err := r.s.deltaZa(ctx, r.pocetak, g)
+	delta, err := r.s.deltaZa(ctx, r.pocetak.redovni, g)
 	if err != nil {
 		return nil, err
 	}
-	return append(delta, r.popunaZa(ctx, g, r.s.rec.SinceByNode)...), nil
+	popuna := r.popunaZa(ctx, g, r.s.rec.SinceByNode)
+	if r.pocetak.popunaPrva {
+		return append(popuna, delta...), nil
+	}
+	return append(delta, popuna...), nil
 }
 
 // popunaZa su verzije koje popunjavaju ono što je druga strana zatražila,
-// redom ključa. Ključ se čita od početka tražene rupe, a zapamti se samo
-// kad je čitanje uspjelo; ključ koji se ne da pročitati ide bez popune.
+// redom ključa od zapamćenog početka popune, pa ukrug. Ključ se čita od
+// početka tražene rupe, a zapamti se samo kad je čitanje uspjelo; ključ koji
+// se ne da pročitati ide bez popune.
 func (r *razgovorSCvorom) popunaZa(ctx context.Context, g frontierMsg, citaj citacKljuca) []ledger.Version {
 	r.popunjavam = popunaDelte{granica: g.Frontier, kljucevi: map[string]popunaKljuca{}}
 	prati := r.s.wantsFunc(ctx, r.theirs.Wants)
 	var out []ledger.Version
-	for _, k := range slices.Sorted(maps.Keys(r.njihovaTrazenja)) {
+	for _, k := range ledger.Ukrug(slices.Sorted(maps.Keys(r.njihovaTrazenja)), r.pocetak.popuna) {
 		t := r.njihovaTrazenja[k]
 		granica, ok := r.granicaPopune(k, t, g.Frontier, prati)
 		if !ok {
@@ -195,15 +202,31 @@ type obradjenaPopuna struct {
 	zadnja string
 }
 
+// jePopuna javlja da je verzija iz popune svojeg ključa, a ne iz redovnog
+// dijela: ispod granice po kojoj ide delta
+func (p popunaDelte) jePopuna(v ledger.Version) bool {
+	plan, ok := p.kljucevi[kljucVerzije(v)]
+	return ok && v.VersionID <= plan.granica
+}
+
+// ima javlja da popuna ima barem jednu verziju
+func (p popunaDelte) ima() bool {
+	for _, plan := range p.kljucevi {
+		if plan.broj > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // rasporedi dijeli obrađeno na redovni dio (najveća verzija po ključu) i
-// popunu (po ključu koliko je verzija i koja je zadnja). Popuna ključa je
-// ispod granice po kojoj ide delta, a redovni dio iznad nje. Neispravne su
+// popunu (po ključu koliko je verzija i koja je zadnja). Neispravne su
 // iza poslanih, pa se zadnja uzima kao najveća, a ne po redu.
 func (p popunaDelte) rasporedi(obradjeno []ledger.Version) (map[string]string, map[string]obradjenaPopuna) {
 	redovno, popunjeno := map[string]string{}, map[string]obradjenaPopuna{}
 	for _, v := range obradjeno {
 		k := ledger.FrontierKey(v.NodeID, v.Channel)
-		if plan, ok := p.kljucevi[k]; ok && v.VersionID <= plan.granica {
+		if p.jePopuna(v) {
 			popunjeno[k] = obradjenaPopuna{broj: popunjeno[k].broj + 1, zadnja: max(popunjeno[k].zadnja, v.VersionID)}
 			continue
 		}
