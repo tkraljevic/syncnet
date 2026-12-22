@@ -1,11 +1,9 @@
 package sync
 
-// Probno pravilo čuvanja za testove rupa. goCOP-ovo pravilo je u
-// paketu pravilocuvanja, koji uvozi peers, pa ga testovi ovdje ne mogu
-// uvesti. Probno ponavlja njegovo ponašanje (mjeseci, praćene letve, rub
-// ograde s tolerancijom, kanali očitanja pod ogradom), da testovi jezgre
-// rupa ostanu isti, ali se zapisuje u vlastitu tablicu probno_cuvanje.
-// Samo goCOP-ovo pravilo testira paket pravilocuvanja.
+// Probno pravilo čuvanja za testove rupa. Pravilo inače daje
+// aplikacija. Ovo ograđuje kanale očitanja po broju mjeseci, uz praćene
+// postaje i rub ograde s tolerancijom, i zapisuje se u vlastitu tablicu
+// probno_cuvanje.
 
 import (
 	"context"
@@ -18,7 +16,7 @@ import (
 )
 
 // probnoCuvanje je pravilo u jednom trenutku: koliko mjeseci tuđih očitanja
-// računalo prima (0: sva), letve koje prati u cijelosti i rub ograde
+// računalo prima (0: sva), postaje koje prati u cijelosti i rub ograde
 type probnoCuvanje struct {
 	mjeseci int
 	pracene []string
@@ -111,7 +109,7 @@ func (p probnoCuvanje) ZaZapis(s StanjePravila, sire bool) StanjePravila {
 }
 
 // probnoPravilo je probno pravilo čuvanja ovog servisa (fn: mjeseci i
-// praćene letve), uz rub ograde iz PostaviStanjePrihvata, kao goCOP-ovo;
+// praćene postaje), uz rub ograde iz PostaviStanjePrihvata;
 // napravi i njegovu tablicu
 func (s *Service) probnoPravilo(fn func() (mjeseci int, pracene []string)) PraviloPrihvata {
 	if _, err := s.db.Exec(probnaTablicaSQL); err != nil {

@@ -25,9 +25,11 @@ uvoza, imena paketa i ono što je trebalo da modul stoji sam.
 | `nettest/natsim` | oponašanje NAT-a za testove | `internal/natsim` |
 | `internal/adresabaze`, `internal/tailscale` | pomoćni paketi | isto ime |
 
-Paket `sync` za sada još treba tablice iz goCOP-ove sheme baze. Većina
-njegovih testova zato je ostala u goCOP-u; popis i ono što time ostaje bez
-pokrića su u [IZOSTAVLJENI-TESTOVI.md](IZOSTAVLJENI-TESTOVI.md).
+Paket `sync` ne stvara tablice koje koristi, nego ih mora stvoriti
+aplikacija. Testovima ih daje `internal/ispitnabaza`. S `-race` ti testovi
+traju nekoliko minuta, pa je u naredbi niže rok dulji od zadanih deset. Dio
+testova ostao je u goCOP-u; popis i ono što time ostaje bez pokrića su u
+[IZOSTAVLJENI-TESTOVI.md](IZOSTAVLJENI-TESTOVI.md).
 
 ## Testovi
 
@@ -35,7 +37,7 @@ pokrića su u [IZOSTAVLJENI-TESTOVI.md](IZOSTAVLJENI-TESTOVI.md).
 cd go
 go build ./...
 go vet ./...
-go test -race ./...
+go test -race -timeout 20m ./...
 ```
 
 Test vektora žice čita `../vektori/vektori-zice.json` iz korijena

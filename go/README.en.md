@@ -27,10 +27,11 @@ to stand on its own were changed. Names and comments are in Croatian.
 | `nettest/natsim` | NAT simulation for tests | `internal/natsim` |
 | `internal/adresabaze`, `internal/tailscale` | helper packages | same name |
 
-For now the `sync` package still needs tables from goCOP's database schema.
-Most of its tests therefore stayed in goCOP. The list, and what is left
-without coverage, is in [IZOSTAVLJENI-TESTOVI.md](IZOSTAVLJENI-TESTOVI.md)
-(in Croatian).
+The `sync` package does not create the tables it uses; the application has
+to create them. The tests get them from `internal/ispitnabaza`. With `-race`
+they take several minutes, so the command below sets a longer timeout than
+the default ten. Some of the tests stayed in goCOP. The list, and what is left without coverage, is in
+[IZOSTAVLJENI-TESTOVI.md](IZOSTAVLJENI-TESTOVI.md) (in Croatian).
 
 ## Tests
 
@@ -38,7 +39,7 @@ without coverage, is in [IZOSTAVLJENI-TESTOVI.md](IZOSTAVLJENI-TESTOVI.md)
 cd go
 go build ./...
 go vet ./...
-go test -race ./...
+go test -race -timeout 20m ./...
 ```
 
 The wire vector test reads `../vektori/vektori-zice.json` from the
