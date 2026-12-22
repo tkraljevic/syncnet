@@ -196,11 +196,11 @@ names and payloads are made up. Results refer to versions by their id
   channels, and at most 5000 versions go per key. This computer vouches for
   everything it has. The start and the next start have three parts (section
   14.1): `redovni` and `popuna` are the keys after which each part starts, and
-  `popunaPrva` means that gap filling goes before the regular part.
-  `procitano` is already in that order. Gap filling with only invalid versions
-  sends nothing, but it counts as present, so after a cut delta it swaps places
-  like any other gap filling. The last examples are messages one after another, until the starts repeat, when
-  the other side stores nothing;
+  `popunaPrva` means that gap filling goes before the regular part. `procitano`
+  is already in that order. Gap filling with only invalid versions sends
+  nothing, but it counts as present, so after a cut delta it swaps places like
+  any other gap filling. The last examples are messages one after another,
+  until the starts repeat, when the other side stores nothing;
 - `oblikZaSlanje`: a version as it goes on the wire. Empty means that it is
   not sent;
 - `primanje`: a batch that arrives at a ledger with one row, the number of

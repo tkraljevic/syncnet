@@ -252,6 +252,27 @@ func TestSuzenoGledaSamoTrazeno(t *testing.T) {
 	}
 }
 
+// Popuna se broji samo za ključ koji je tražen i za koji je druga strana
+// javila valjan raspon. Inače bi traženje ostalo na skupini i kad nove
+// popune nema.
+func TestStiglaPopuna(t *testing.T) {
+	r := &razgovorSCvorom{
+		trazeno: map[string]raspon{"": {Od: "b", Do: "f"}, "ured-a": {Od: "b", Do: "f"}, "ured-b": {Od: "b", Do: "f"},
+			"ured-c": {Od: "b", Do: "f"}, "ured-d": {Od: "b", Do: "f"}, "ured-e": {Od: "b", Do: "f"}},
+		njihovaPopuna: map[string]raspon{
+			"":       {Od: "b", Do: "d"},
+			"ured-a": {Od: "b", Do: "f"},
+			"ured-b": {Od: "c", Do: "f"}, // ne počinje gdje i tražena rupa
+			"ured-c": {Od: "b", Do: "g"}, // ide iza kraja rupe
+			"ured-d": {Od: "b", Do: "b"}, // prazna
+			"ured-f": {Od: "b", Do: "f"}, // nije tražen
+		}, // za ured-e popune nema
+	}
+	if got, zelim := slices.Sorted(slices.Values(r.stiglaPopuna())), []string{"", "ured-a"}; !slices.Equal(got, zelim) {
+		t.Errorf("stigla popuna za %q, želim %q", got, zelim)
+	}
+}
+
 // Najgori slučaj bez mreže: popuna svih zadanih ključeva čeka zauvijek i
 // puni deltu, a uz nju i redovni dio. Kako god ključevi pali u poruke,
 // popuna svakoga mora stizati opet i opet.

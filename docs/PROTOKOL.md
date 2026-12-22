@@ -1438,10 +1438,10 @@ Uz oznaku `rupe/1`:
   se kreće od tog početka još nije stigla. Nakon toga od istog početka kreće
   još jednom, jer pošiljatelj popunu stavi ispred redovnih ključeva tek u
   sljedećoj delti, a tek onda ide dalje. Tako popuna druge strane obiđe sve
-  zatražene ključeve prije nego što traženje ode s njih. Bez toga bi verzije
-  koje čekaju, a rupu ne suze, mogle zauvijek zadržati ključ iza svojih.
-  Istu poruku to ne znači: kad se neka rupa popuni, u poruku stane i ključ
-  iza dotadašnjeg zadnjeg;
+  zatražene ključeve koje ona može popuniti prije nego što traženje ode s
+  njih. Bez toga bi verzije koje čekaju, a rupu ne suze, mogle zauvijek
+  zadržati ključ iza svojih. Istu poruku to ne znači: kad se neka rupa
+  popuni, u poruku stane i ključ iza dotadašnjeg zadnjeg;
 - pošiljatelj koji jamči za verzije tik iza početka tuđe rupe pošalje
   ključ od početka rupe, iza redovnih ključeva ili ispred njih (odjeljak
   14.1). Šalje samo kanal koji druga
@@ -1464,9 +1464,11 @@ uglavnom samo nju. Dok čeka, takva verzija stiže svakom razmjenom s
 računalom koje za nju jamči, a kad se traži više od 4096 ključeva, kad joj
 ključ dođe na red.
 
-Jedno ograničenje ostaje. Uz 4096 ili više traženih ključeva popuna sama ne
+Ostaju dva ograničenja. Uz 4096 ili više traženih ključeva popuna sama ne
 produžuje krug razgovora koji je počeo pošiljatelj popune (odjeljak 10).
 Ostatak tada stiže krugom koji počne druga strana ili sljedećim razmjenama.
+Uz više od 4096 rupa koja se stalno iznova otvara i popunjava zadrži traženje
+na svojim ključevima dok je god svaka delta puna ili skraćena.
 
 Verzija koja čeka, a ne zapiše se kao tražena, skraćuje jamstvo druge
 strane za svoj ključ. Jamstvo tada vrijedi samo do najveće verzije

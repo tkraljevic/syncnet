@@ -1554,10 +1554,10 @@ With the tag `rupe/1`:
   since messages started from that place. Then it starts from the same place
   once more, because the sender puts gap filling before the regular keys only in
   the next delta, and only then moves on. So the gap filling of the other side
-  goes around all requested keys before the requests leave them. Without this,
-  waiting versions, which do not narrow a gap, could hold back a key behind
-  them forever. This does not mean the same message: when a gap is filled, the
-  key after the previous last one fits in the message too;
+  goes around all requested keys that it can fill before the requests leave
+  them. Without this, waiting versions, which do not narrow a gap, could hold
+  back a key behind them forever. This does not mean the same message: when a
+  gap is filled, the key after the previous last one fits in the message too;
 - a sender that vouches for the versions right after the start of the other
   side's gap sends the key from the start of the gap, after the regular keys or
   before them (section 14.1).
@@ -1583,10 +1583,11 @@ only that version. While it is pending, such a version arrives with every
 exchange with a computer that vouches for it or, when more than 4096 keys are
 requested, when its key gets its turn.
 
-One limit remains. With 4096 or more requested keys, gap filling alone does not
+Two limits remain. With 4096 or more requested keys, gap filling alone does not
 prolong a run of conversations started by the side that fills (section 10). The
 rest then arrives with a run started by the other side, or with the next
-exchanges.
+exchanges. With more than 4096, a gap that keeps opening and being filled again
+holds the requests on its keys as long as every delta is full or cut.
 
 A pending version that is not recorded as asked for shortens the other side's
 guarantee for its key. The guarantee then holds only up to the highest version
