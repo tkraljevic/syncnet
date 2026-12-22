@@ -147,7 +147,7 @@ func TestPonavljanjeZbogKarteImaGranicu(t *testing.T) {
 	zbogKarte, ponovljeno := 0, 0
 	for range 20 {
 		s.josKoraka.Store("cvor-a", true)
-		if !s.dalje("cvor-a", 0, 0, nil, &zbogKarte, new(string)) {
+		if !s.dalje("cvor-a", 0, 0, nil, &zbogKarte, new(napredakKruga)) {
 			break
 		}
 		ponovljeno++
@@ -156,13 +156,13 @@ func TestPonavljanjeZbogKarteImaGranicu(t *testing.T) {
 		t.Errorf("zbog karte ponovljeno %d puta", ponovljeno)
 	}
 	s.josKoraka.Store("cvor-a", true)
-	if !s.dalje("cvor-a", NajviseVerzijaPoRazmjeni, 0, nil, &zbogKarte, new(string)) {
+	if !s.dalje("cvor-a", NajviseVerzijaPoRazmjeni, 0, nil, &zbogKarte, new(napredakKruga)) {
 		t.Error("pun razgovor se ponavlja i nakon ograde karte")
 	}
 	if _, ima := s.josKoraka.Load("cvor-a"); ima {
 		t.Error("zapis o karti nije potrošen")
 	}
-	if s.dalje("cvor-a", NajviseVerzijaPoRazmjeni, 0, context.Canceled, &zbogKarte, new(string)) || s.dalje("cvor-a", 0, 0, nil, new(int), new(string)) {
+	if s.dalje("cvor-a", NajviseVerzijaPoRazmjeni, 0, context.Canceled, &zbogKarte, new(napredakKruga)) || s.dalje("cvor-a", 0, 0, nil, new(int), new(napredakKruga)) {
 		t.Error("greška ili prazan razgovor ne ponavljaju se")
 	}
 	if _, _, krugova, err := s.razgovoriZaRedom(ctxRub, "nepoznat"); krugova != 1 || err == nil {

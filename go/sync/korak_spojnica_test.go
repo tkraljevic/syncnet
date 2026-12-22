@@ -545,7 +545,7 @@ func TestKorakImaJosSamoPozivatelj(t *testing.T) {
 		t.Errorf("bez prijave: %d razgovora, %v", krugova, err)
 	}
 	l.josKoraka.Store(a.node.ID, true)
-	if l.dalje(a.node.ID, 0, 0, nil, new(int), new(string)) || !prazno(&l.josKoraka) {
+	if l.dalje(a.node.ID, 0, 0, nil, new(int), new(napredakKruga)) || !prazno(&l.josKoraka) {
 		t.Error("bez prijave zapis koraka ponavlja razgovor ili ostaje")
 	}
 }

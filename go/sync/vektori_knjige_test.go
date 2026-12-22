@@ -25,6 +25,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/tkraljevic/syncnet/go/ledger"
@@ -79,6 +80,7 @@ type vektorProvjere struct {
 
 type vektorDelte struct {
 	Opis    string            `json:"opis"`
+	Pocetak *string           `json:"pocetak"` // iza kojeg ključa delta kreće; null od prvog
 	Granica map[string]string `json:"granica"` // tuđa
 	Kanali  []string          `json:"kanali"`  // što druga strana želi; null znači sve
 	Najvise int               `json:"najviseKljucu"`
@@ -91,6 +93,10 @@ type vektorDelte struct {
 	Poslano       []string `json:"poslano"`
 	Neispravne    []string `json:"neispravne"`
 	Skraceno      bool     `json:"skraceno"`
+	// IduciPocetak je pocetak sljedeće delte: ključ zadnje poslane verzije
+	// kad je delta skraćena, inače null. Prazan niz je ključ autora bez
+	// imena u zajedničkom kanalu.
+	IduciPocetak *string `json:"iduciPocetak"`
 }
 
 type vektorSlanja struct {
@@ -120,6 +126,22 @@ type vektorSazimanja struct {
 	Cuvaj    []string       `json:"cuvajZapise"`
 	Zadrzi   []vektorZadrzi `json:"zadrziPo"`
 	Obrisano []string       `json:"obrisano"`
+}
+
+// vektorVlastite je što u bazi piše uz vlastitu verziju nastalu kad je sat
+// računala pokazivao Sat
+type vektorVlastite struct {
+	Sat       string `json:"sat"` // RFC 3339
+	CreatedAt string `json:"created_at"`
+	Primljeno string `json:"primljeno"`
+}
+
+// vektorCitanja je kako se čita tekst zatečen u created_at
+type vektorCitanja struct {
+	Opis    string `json:"opis"`
+	Tekst   string `json:"tekst"`
+	Vrijeme string `json:"vrijeme"` // RFC 3339, UTC; prazno uz grešku
+	Greska  bool   `json:"greska"`
 }
 
 type vektorStupca struct {
@@ -159,6 +181,10 @@ type vektoriKnjige struct {
 		Upisano int           `json:"upisano"`
 		Baza    []redakBaze   `json:"baza"` // nakon upisa, redom oznaka
 	} `json:"primanje"`
+	Vrijeme struct {
+		Vlastita []vektorVlastite `json:"vlastita"`
+		Citanje  []vektorCitanja  `json:"citanje"`
+	} `json:"vrijeme"`
 	Sazimanje struct {
 		Knjiga   []redakKnjige     `json:"knjiga"`
 		Primjeri []vektorSazimanja `json:"primjeri"`
@@ -252,6 +278,8 @@ func knjigaVektora() []redakKnjige {
 		bezEntiteta,
 		redak(18, 19, "Racunalo-z", "", "s-15", `{"n":8}`),
 		redak(19, 20, "računalo-č", kanal8, "s-16", `{"n":9}`),
+		// autor bez imena u zajedničkom kanalu: ključ je prazan niz
+		redak(27, 28, "", "", "s-23", `{"n":19}`),
 	}
 }
 
@@ -466,23 +494,106 @@ func delteVektora(t *testing.T, rec *ledger.Recorder) []vektorDelte {
 		vektorDelte{Opis: "ograda bajt manja od triju verzija", Najvise: 5000, OgradaBajtova: triVerzije - 1},
 		vektorDelte{Opis: "preskočena verzija se ne broji u ogradu", Najvise: 5000, OgradaBajtova: izaNeispravne},
 		vektorDelte{Opis: "ograda bajt manja, a zadnja iza preskočene ne stane", Najvise: 5000, OgradaBajtova: izaNeispravne - 1})
+	const c8 = "racunalo-c|" + kanal8
+	for _, p := range []struct{ opis, pocetak string }{
+		{"početak usred popisa", "racunalo-b|" + kanal7},
+		{"početak kojeg nema među ključevima", "racunalo-a0"},
+		{"početak iza svih ključeva daje red od prvog", "z"},
+		{"prazan početak je ključ autora bez imena: taj ključ ide na kraj", ""},
+		{"početak između praznog ključa i sljedećeg", "A"},
+		{"iza racunalo-a ide racunalo-a1", "racunalo-a"},
+		{"iza racunalo-a1 ide racunalo-a|primjer/7/2026", "racunalo-a1"},
+		{"iza zadnjeg ključa u ASCII-ju ide ključ s č", "racunalo-i"},
+		{"početak je zadnji ključ, s č", "računalo-č|" + kanal8},
+	} {
+		delte = append(delte, vektorDelte{Opis: p.opis, Pocetak: &p.pocetak, Najvise: 5000, OgradaBajtova: mb})
+	}
+	delte = append(delte,
+		vektorDelte{Opis: "početak uz želje i granicu druge strane", Pocetak: new("racunalo-a|" + kanal7), Najvise: 5000, OgradaBajtova: mb,
+			Kanali: []string{"", kanal7}, Granica: map[string]string{"racunalo-a": oznakaU(0, 1)}},
+		vektorDelte{Opis: "rez usred ključa: sljedeća delta kreće iza tog ključa", Pocetak: new("racunalo-a1"), Najvise: 5000, OgradaBajtova: 300},
+		vektorDelte{Opis: "prvi ključ iza početka ima samo neispravne verzije", Pocetak: new(c8), Najvise: 5000, OgradaBajtova: 1},
+		vektorDelte{Opis: "ključ pročitan preko neispravnih ide na kraj, a krug kreće iza početka", Pocetak: new("racunalo-b|" + kanal7), Najvise: 2, OgradaBajtova: mb},
+		vektorDelte{Opis: "rez iza prve verzije ključa pročitanog preko neispravnih: sljedeća delta kreće iza tog ključa, a ne iza zadnjeg redovnog",
+			Najvise: 2, OgradaBajtova: ogradaURepu(t, rec, 2, oznakaU(16*time.Second, 17))})
 	for i := range delte {
-		d := &delte[i]
-		if d.Granica == nil {
-			d.Granica = map[string]string{}
-		}
-		var zeli func(string) bool
-		if d.Kanali != nil {
-			zeli = func(k string) bool { return slices.Contains(d.Kanali, k) }
-		}
-		procitano, err := deltaIzKnjige(ctx, rec, d.Granica, zeli, d.Najvise)
+		izracunajDeltu(t, rec, &delte[i])
+	}
+	return append(delte, krugDelti(t, rec)...)
+}
+
+// ogradaURepu je ograda u koju stane točno do zadane verzije delte bez
+// početka
+func ogradaURepu(t *testing.T, rec *ledger.Recorder, najvise int, oznaka string) (zbroj int) {
+	t.Helper()
+	procitano, err := deltaIzKnjige(context.Background(), rec, nil, nil, nil, najvise)
+	if err != nil {
+		t.Fatal(err)
+	}
+	poslano, _, _ := ogradiDeltu(procitano, najviseBajtovaDelte)
+	for _, v := range poslano {
+		b, err := zaSlanje(v)
 		if err != nil {
 			t.Fatal(err)
 		}
-		poslano, neispravne, skraceno := ogradiDeltu(procitano, d.OgradaBajtova)
-		d.Procitano, d.Poslano, d.Neispravne, d.Skraceno = oznakeOd(procitano), oznakeOd(poslano), oznakeOd(neispravne), skraceno
+		zbroj += len(b) + 1
+		if v.VersionID == oznaka {
+			return zbroj
+		}
 	}
-	return delte
+	t.Fatalf("verzije %s nema među poslanima", oznaka)
+	return 0
+}
+
+// krugDelti su poruke jedna za drugom kad druga strana ništa ne upiše, a u
+// poruku stane jedna verzija: svaka kreće gdje je prethodna stala. Krug je
+// gotov kad se početak ponovi, a do tada svaki ključ s ispravnom verzijom
+// mora doći na red.
+func krugDelti(t *testing.T, rec *ledger.Recorder) []vektorDelte {
+	t.Helper()
+	var krug []vektorDelte
+	bilo := map[string]bool{}
+	for pocetak := (*string)(nil); pocetak == nil || !bilo[*pocetak]; {
+		if pocetak != nil {
+			bilo[*pocetak] = true
+		}
+		d := vektorDelte{Opis: fmt.Sprintf("krug kad druga strana ništa ne upiše, %d. poruka", len(krug)+1), Pocetak: pocetak, Najvise: 5000, OgradaBajtova: 1}
+		izracunajDeltu(t, rec, &d)
+		krug = append(krug, d)
+		if pocetak = d.IduciPocetak; pocetak == nil {
+			t.Fatalf("%s: delta nije skraćena", d.Opis)
+		}
+	}
+	sve, err := rec.Delta(context.Background(), nil, nil, 5000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ispravne, _, _ := ogradiDeltu(sve, najviseBajtovaDelte)
+	for _, v := range ispravne {
+		if k := ledger.FrontierKey(v.NodeID, v.Channel); !bilo[k] {
+			t.Fatalf("ključ %q u krugu nije došao na red", k)
+		}
+	}
+	return krug
+}
+
+// izracunajDeltu popuni ishod delte za zadani ulaz
+func izracunajDeltu(t *testing.T, rec *ledger.Recorder, d *vektorDelte) {
+	t.Helper()
+	if d.Granica == nil {
+		d.Granica = map[string]string{}
+	}
+	var zeli func(string) bool
+	if d.Kanali != nil {
+		zeli = func(k string) bool { return slices.Contains(d.Kanali, k) }
+	}
+	procitano, err := deltaIzKnjige(context.Background(), rec, d.Pocetak, d.Granica, zeli, d.Najvise)
+	if err != nil {
+		t.Fatal(err)
+	}
+	poslano, neispravne, skraceno := ogradiDeltu(procitano, d.OgradaBajtova)
+	d.Procitano, d.Poslano, d.Neispravne, d.Skraceno = oznakeOd(procitano), oznakeOd(poslano), oznakeOd(neispravne), skraceno
+	d.IduciPocetak = iduciPocetak(poslano, skraceno)
 }
 
 func slanjeVektora(t *testing.T, rec *ledger.Recorder) []vektorSlanja {
@@ -526,7 +637,12 @@ func primanjeVektora(t *testing.T, k *vektoriKnjige) {
 	kriva := redak(4, 5, "racunalo-b", "", "s-4", `{}`)
 	kriva.VersionID = "x"
 	autor := redak(5, 6, "racunalo|b", "", "s-5", `{}`)
-	p.Paket = []redakKnjige{brisanje, zona, zona, ista, kriva, autor, bezSheme}
+	// bez vremena nastanka: na žici je to godina 1
+	bezVremena := redak(6, 7, "racunalo-b", "", "s-6", `{}`)
+	bezVremena.CreatedAt = "0001-01-01T00:00:00Z"
+	nule := redak(7, 8, "racunalo-b", "", "s-7", `{}`)
+	nule.CreatedAt = "2025-10-09T08:53:27.100000Z"
+	p.Paket = []redakKnjige{brisanje, zona, zona, ista, kriva, autor, bezSheme, bezVremena, nule}
 
 	db := bazaVektora(t)
 	rec := ledger.New(db, k.Ulaz.OvajCvor)
@@ -564,6 +680,66 @@ func primanjeVektora(t *testing.T, k *vektoriKnjige) {
 	}
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// vlastitaVektora zapiše vlastite verzije dok sat računala pokazuje zadana
+// vremena; sat je probni (synctest), pa knjiga čita time.Now kao i inače
+func vlastitaVektora(t *testing.T, k *vektoriKnjige) {
+	t.Helper()
+	synctest.Test(t, func(t *testing.T) {
+		db := bazaVektora(t)
+		rec := ledger.New(db, k.Ulaz.OvajCvor)
+		for _, iza := range []time.Duration{0, 1100 * time.Millisecond, 2*time.Second + 123456789, 3*time.Second + 50*time.Microsecond} {
+			sat := vrijemeVektora.Add(iza)
+			time.Sleep(time.Until(sat))
+			id, err := rec.Record(context.Background(), db, "stavke", "s-1", map[string]int{"n": 1})
+			if err != nil {
+				t.Fatal(err)
+			}
+			v := vektorVlastite{Sat: sat.Format(time.RFC3339Nano)}
+			if err := db.QueryRow(`SELECT created_at || '', primljeno || '' FROM record_versions WHERE version_id = ?`, id).Scan(&v.CreatedAt, &v.Primljeno); err != nil {
+				t.Fatal(err)
+			}
+			if v.CreatedAt != v.Primljeno || v.CreatedAt != sat.String() {
+				t.Fatalf("vlastita verzija u %s: created_at %q, primljeno %q", v.Sat, v.CreatedAt, v.Primljeno)
+			}
+			k.Vrijeme.Vlastita = append(k.Vrijeme.Vlastita, v)
+		}
+	})
+}
+
+// citanjeVektora pročita kroz knjigu verziju kojoj u created_at stoji
+// zadani tekst
+func citanjeVektora(t *testing.T, k *vektoriKnjige) {
+	t.Helper()
+	k.Vrijeme.Citanje = []vektorCitanja{
+		{Opis: "kako piše Go", Tekst: "2025-10-09 08:53:21.12 +0000 UTC"},
+		{Opis: "kako piše Go, bez dijela sekunde", Tekst: "2025-10-09 08:53:21 +0000 UTC"},
+		{Opis: "kako piše Go, bez vremena nastanka", Tekst: "0001-01-01 00:00:00 +0000 UTC"},
+		{Opis: "RFC 3339", Tekst: "2025-10-09T08:53:21.12Z"},
+		{Opis: "RFC 3339 iz druge zone", Tekst: "2025-10-09T10:53:21+02:00"},
+		{Opis: "SQLite CURRENT_TIMESTAMP", Tekst: "2025-10-09 08:53:21"},
+		{Opis: "SQLite s dijelom sekunde", Tekst: "2025-10-09 08:53:21.120"},
+		{Opis: "nije vrijeme", Tekst: "jučer"},
+		{Opis: "prazan tekst", Tekst: ""},
+	}
+	for i := range k.Vrijeme.Citanje {
+		c := &k.Vrijeme.Citanje[i]
+		r := redak(0, 1, "racunalo-a", "", "s-1", `{}`)
+		db := bazaVektora(t)
+		if _, err := db.Exec(`INSERT INTO record_versions (version_id, entity, entity_id, node_id, payload, created_at)
+			VALUES (?, ?, ?, ?, ?, ?)`, r.VersionID, r.Entity, r.EntityID, r.NodeID, r.Payload, c.Tekst); err != nil {
+			t.Fatal(err)
+		}
+		vv, err := ledger.New(db, k.Ulaz.OvajCvor).Verzije(context.Background(), []string{r.VersionID})
+		if c.Greska = err != nil; c.Greska {
+			continue
+		}
+		if len(vv) != 1 {
+			t.Fatalf("čitanje „%s”: %d verzija", c.Opis, len(vv))
+		}
+		c.Vrijeme = vv[0].CreatedAt.UTC().Format(time.RFC3339Nano)
 	}
 }
 
@@ -702,6 +878,8 @@ func izradiVektoreKnjige(t *testing.T) []byte {
 	k.Delte = delteVektora(t, rec)
 	k.OblikZaSlanje = slanjeVektora(t, rec)
 	primanjeVektora(t, &k)
+	vlastitaVektora(t, &k)
+	citanjeVektora(t, &k)
 	sazimanjeVektora(t, &k)
 
 	var b bytes.Buffer

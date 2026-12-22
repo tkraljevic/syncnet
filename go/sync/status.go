@@ -573,11 +573,11 @@ func label(p Peer) string {
 // dodatnih razgovora (dalje).
 func (s *Service) razgovoriZaRedom(ctx context.Context, nodeID string) (applied, sent, krugova int, err error) {
 	zbogKoraka := 0
-	var otisak string
+	var napredak napredakKruga
 	for krugova < najviseKrugovaZaRedom && ctx.Err() == nil {
 		a, sn, e := s.SyncWith(ctx, nodeID)
 		applied, sent, krugova, err = applied+a, sent+sn, krugova+1, e
-		if !s.dalje(nodeID, a, sn, e, &zbogKoraka, &otisak) {
+		if !s.dalje(nodeID, a, sn, e, &zbogKoraka, &napredak) {
 			break
 		}
 	}
@@ -585,11 +585,11 @@ func (s *Service) razgovoriZaRedom(ctx context.Context, nodeID string) (applied,
 }
 
 // dalje javlja treba li odmah još jedan razgovor: razgovor je bio pun ili
-// skraćen, a stanje se od prethodnog pomaknulo (josVerzija), ili je dodatni
+// skraćen, a krug nije ostao bez napretka (josVerzija), ili je dodatni
 // korak javio da ima još, a ponavljanja zbog koraka još nije bilo
 // NajviseDodatnih. Zapis koraka troši se uvijek.
-func (s *Service) dalje(nodeID string, applied, sent int, err error, zbogKoraka *int, otisak *string) bool {
-	pun := s.josVerzija(nodeID, applied, sent, otisak)
+func (s *Service) dalje(nodeID string, applied, sent int, err error, zbogKoraka *int, napredak *napredakKruga) bool {
+	pun := s.josVerzija(nodeID, applied, sent, napredak)
 	korak := s.imaJosKoraka(nodeID)
 	switch {
 	case err != nil:

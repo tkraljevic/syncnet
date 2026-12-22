@@ -672,11 +672,17 @@ func (r *Recorder) PurgeChannel(ctx context.Context, tx Execer, channel string, 
 	if channel == "" {
 		return 0, 0, fmt.Errorf("zajednički kanal se ne briše")
 	}
-	const tudje = ` FROM record_versions WHERE channel = ? AND node_id <> ?`
+	// Autori se nabroje iz indeksa, pa se kanal traži po (node_id, channel).
+	// Uz node_id <> ? SQLite bi prošao cijelu knjigu.
+	const autori = `WITH RECURSIVE autori(n) AS (
+		SELECT min(node_id) FROM record_versions
+		UNION ALL
+		SELECT (SELECT min(node_id) FROM record_versions WHERE node_id > autori.n) FROM autori WHERE autori.n IS NOT NULL) `
+	const tudje = ` FROM record_versions WHERE channel = ? AND node_id IN (SELECT n FROM autori WHERE n <> ?)`
 	if obrisi {
-		tudjih, err = obrisiRetke(ctx, tx, `DELETE`+tudje, channel, r.nodeID)
+		tudjih, err = obrisiRetke(ctx, tx, autori+`DELETE`+tudje, channel, r.nodeID)
 	} else {
-		err = tx.QueryRowContext(ctx, `SELECT count(*)`+tudje, channel, r.nodeID).Scan(&tudjih)
+		err = tx.QueryRowContext(ctx, autori+`SELECT count(*)`+tudje, channel, r.nodeID).Scan(&tudjih)
 	}
 	if err != nil {
 		return 0, 0, err
@@ -725,17 +731,37 @@ func (r *Recorder) SinceByNode(ctx context.Context, nodeID, channel, afterVersio
 // drži. wants kaže koje kanale drugi uopće želi; nil znači sve.
 //
 // Ključevi granice (FrontierKey) idu redom bajtova, a verzije istog ključa
-// redom nastanka, pa isti ulaz uvijek daje istu deltu i isti rez. Zato i
-// verzije koje druga strana ostavi na čekanju (npr. dok ne dobije članstvo
-// njihova autora) svaki put idu istim redom: kad same popune cijelu poruku,
-// ključevi iza njih ne dođu na red.
+// redom nastanka, pa isti ulaz uvijek daje istu deltu i isti rez. Tko deltu
+// reže na veličinu poruke, sljedeću slaže s DeltaIza.
 func (r *Recorder) Delta(ctx context.Context, theirs map[string]string, wants func(channel string) bool, limitPerNode int) ([]Version, error) {
+	return r.DeltaIza(ctx, nil, theirs, wants, limitPerNode)
+}
+
+// DeltaIza je Delta koja kreće od prvog ključa strogo većeg od pocetak i ide
+// ukrug, pa ključevi do njega, i on sam, dođu na kraj. Bez početka (nil) red
+// je od prvog ključa. Prazan niz nije isto: to je ključ autora bez imena u
+// praznom kanalu, i delta tada kreće iza njega.
+//
+// Verzije koje druga strana ostavi na čekanju (npr. dok ne dobije članstvo
+// njihova autora) ne pomiču joj granicu, pa idu svaki put. Kad same popune
+// cijelu poruku, a delta uvijek kreće od istog ključa, ključevi iza njih ne
+// dođu na red nikad, ni onaj s članstvom koje bi ih pustilo. Zato
+// pošiljatelj nakon skraćene poruke nastavi iza ključa zadnje poslane
+// verzije.
+//
+// Ovo ne pomaže unutar jednog ključa. Kad verzija koje čekaju, s neispravnima
+// među njima, ima limitPerNode, ili sljedeća uz njih ne stane u poruku,
+// ostatak ključa ne dođe na red dok ih druga strana ne upiše. Članstvo zato
+// mora stajati i u ključu onoga tko ga je izdao, a sažimanje ga ondje ne
+// smije obrisati (ZadrziPo). Ne pomaže ni onome što pozivatelj doda iza
+// delte.
+func (r *Recorder) DeltaIza(ctx context.Context, pocetak *string, theirs map[string]string, wants func(channel string) bool, limitPerNode int) ([]Version, error) {
 	mine, err := r.Frontier(ctx)
 	if err != nil {
 		return nil, err
 	}
 	var out []Version
-	for _, key := range slices.Sorted(maps.Keys(mine)) {
+	for _, key := range ukrug(slices.Sorted(maps.Keys(mine)), pocetak) {
 		myMax := mine[key]
 		node, channel := SplitFrontierKey(key)
 		if wants != nil && !wants(channel) {
@@ -752,6 +778,19 @@ func (r *Recorder) Delta(ctx context.Context, theirs map[string]string, wants fu
 		out = append(out, batch...)
 	}
 	return out, nil
+}
+
+// ukrug su poredani ključevi od prvog strogo većeg od pocetak, pa ukrug do
+// njega; bez početka (nil) red se ne mijenja
+func ukrug(kljucevi []string, pocetak *string) []string {
+	if pocetak == nil {
+		return kljucevi
+	}
+	i, ima := slices.BinarySearch(kljucevi, *pocetak)
+	if ima {
+		i++
+	}
+	return slices.Concat(kljucevi[i:], kljucevi[:i])
 }
 
 // ---------- održavanje knjige ----------
@@ -882,7 +921,9 @@ func (r *Recorder) Stats(ctx context.Context) (Stats, error) {
 
 // Recent vraća najnovije verzije zadanih entiteta, najnovija prva — za zid
 // događanja. Prije sužava na verzije starije od te (listanje unatrag), a
-// od i do na zidni sat nastanka; nula znači bez granice.
+// od i do na zidni sat nastanka; nula znači bez granice. Indeks za ovaj
+// upit (entity, version_id) nije u Schema: dodaje ga aplikacija koja ga
+// zove. Bez njega baza slaže sve verzije tih entiteta da bi uzela najnovije.
 func (r *Recorder) Recent(ctx context.Context, entities []string, prije string, od, do time.Time, limit int) ([]Version, error) {
 	if len(entities) == 0 {
 		return nil, nil

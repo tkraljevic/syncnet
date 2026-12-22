@@ -874,7 +874,10 @@ Razgovor je uspješan i kad odgovor ne stigne.
 Poruka koja nije ona koju razgovor čeka je greška razgovora.
 
 Razgovor s istim računalom ponavlja se odmah dok je delta puna ili
-skraćena, ali samo dok se stanje pomiče.
+skraćena. Na početku svakog razgovora uspoređuje se stanje obiju strana:
+granice, granice odbijenih i tražene rupe. Kad tri razgovora zaredom krenu iz
+istog stanja, krug staje nakon trećeg. Dva nisu dovoljna: poruka je mogla
+nositi samo verzije koje čekaju, a sljedeća kreće iza njih (odjeljak 14.1).
 
 ## 11. Poruke i polja
 
@@ -1339,6 +1342,28 @@ razumije putuje dalje i čeka noviju aplikaciju.
 Pošiljatelj za svaki ključ šalje neprekinut niz iznad granice primatelja, a
 rez delte reže samo kraj niza. Granica primatelja tako ne preskače ništa.
 Ključevi u delti idu redom bajtova.
+
+Kad je delta skraćena, sljedeća za isto računalo kreće od prvog ključa
+strogo iza ključa zadnje poslane verzije, pa ukrug. Kad nije, sljedeća
+kreće od prvog ključa. Bez toga razmjena može zapeti: verzije koje čekaju
+provjeru potpisa (odjeljak 11) ne pomiču granicu primatelja, pa bi svaki
+put same popunile poruku, a ključ s članstvom koje čekaju ne bi došao na
+red. Odakle kreće, pošiljatelj pamti po javnom ključu druge strane. Dovoljna
+je memorija, a na žici se to ne vidi. „Kreće od prvog ključa” treba pamtiti
+zasebno, a ne kao prazan niz: prazan niz je ključ autora bez imena u praznom
+kanalu. Zadnja poslana verzija može biti i iz popune rupa (odjeljak 14.3), pa
+sljedeća delta tada kreće iza njezina ključa.
+
+To ne pomaže unutar jednog ključa. Verzije koje čekaju zaustave ono iza
+sebe, dok se ne upišu, u dva slučaja: kad ih je, zajedno s neispravnima među
+njima, 5000 ili više, i kad uz njih sljedeća verzija ne stane u poruku
+(32 MiB). Zato članstvo mora ostati u knjizi i u ključu računala koje ga je
+izdalo. Čišćenje povijesti ondje ga ne smije obrisati.
+
+Ne pomaže ni onome što ide iza svih ključeva. To su popuna rupa i ključ
+kojem je prvih 5000 verzija neispravno, pa se čita dalje. Dok verzije koje
+čekaju same pune poruku, taj dio ne dođe na red. Članstvo koje je drugoj
+strani u rupi tada ne stigne ovim putem.
 
 Najveća verzija po ključu ostaje u knjizi i nakon čišćenja povijesti. Bez
 nje bi je druga strana slala natrag svakim razgovorom.

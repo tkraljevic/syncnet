@@ -154,3 +154,31 @@ func TestBrisanjeKanalaBezKnjige(t *testing.T) {
 		}
 	}
 }
+
+// Tuđih autora može biti više, s imenom ispred i iza vlastitoga, i bez
+// imena: brisanje kanala nađe svakoga, a ostale kanale ne dira
+func TestBrisanjeKanalaSvihAutora(t *testing.T) {
+	db := openTestDB(t)
+	ctx := context.Background()
+	const kanal = "primjer/7/2026"
+	var paket []Version
+	for i, autor := range []string{"", "Cvor-z", "cvor-a", "cvor-m", "cvor-m1", "čvor"} {
+		for j, k := range []string{"", kanal, "primjer/8/2026"} {
+			id := fmt.Sprintf("01950000-0000-7000-8000-0000000000%d%d", i, j)
+			paket = append(paket, fiksna(id, "probni", id, autor, k, pocetak))
+		}
+	}
+	rec := New(db, "cvor-m")
+	if n, err := rec.Apply(ctx, paket); err != nil || n != len(paket) {
+		t.Fatalf("primanje: %d, %v", n, err)
+	}
+	for _, obrisi := range []bool{false, true} {
+		if n, v, err := rec.PurgeChannel(ctx, db, kanal, obrisi); err != nil || n != 5 || v != 1 {
+			t.Errorf("obrisi=%v: %d tuđih, %d vlastitih, %v", obrisi, n, v, err)
+		}
+	}
+	c, err := rec.CountByChannel(ctx)
+	if err != nil || c[kanal] != 1 || c[""] != 6 || c["primjer/8/2026"] != 6 {
+		t.Errorf("ostalo: %v, %v", c, err)
+	}
+}
