@@ -1460,7 +1460,10 @@ the membership they wait for would never get its turn. The sender remembers wher
 to start by the public key of the other side. Memory is enough, and nothing of
 this is visible on the wire. "Start from the first key" must be remembered
 separately, not as an empty string: the empty string is the key of an author
-without a name in the empty channel.
+without a name in the empty channel. The last version sent can also come from a
+key that was read past invalid versions, which goes after the other regular
+keys. The next delta then starts after that key, not after the last of the
+others.
 
 Gap filling (section 14.3) has its own start, by the same rule. It normally goes
 after the regular keys. When a delta is cut and there is something to fill, gap
