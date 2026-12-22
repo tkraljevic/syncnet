@@ -1519,7 +1519,11 @@ missing but needs.
 
 With the tag `rupe/1`:
 
-- each side reports in the `rupe` message what it asks for;
+- each side reports in the `rupe` message what it asks for. When it asks for
+  more than 4096 keys, the next message to the same computer starts after the
+  last requested key and wraps around. Without this, keys after the first 4096
+  that the other side cannot fill would never be requested. Where to start is
+  remembered as for the delta (section 14.1) and is not visible on the wire;
 - a sender that vouches for the versions right after the start of the other
   side's gap sends the key from the start of the gap, after the regular keys or
   before them (section 14.1).

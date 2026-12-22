@@ -131,6 +131,9 @@ type Service struct {
 	josIma   sync.Map // nodeID → bool, iz zadnjeg SyncWith
 	// poceci: iza kojeg ključa kreće sljedeća delta za čvor (pocetak_delte.go)
 	poceci sync.Map // javni ključ druge strane → pocetciDelte
+	// poceciTrazenja: iza kojeg ključa kreće sljedeća poruka rupa
+	// (pocetak_trazenja.go)
+	poceciTrazenja sync.Map // javni ključ druge strane → string
 	// otisci: otisak stanja s početka zadnjeg razgovora po čvoru
 	// (napredak.go), iz zadnjeg SyncWith
 	otisci sync.Map // nodeID → string

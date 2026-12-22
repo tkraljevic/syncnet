@@ -83,8 +83,10 @@ type razgovorSCvorom struct {
 	odbijeno        map[string]string
 	pokriveno       map[string]string
 	// rupe u nizu (rupe.go): rupe je zapis s početka razgovora, trazeno
-	// ono što ovaj čvor traži, a njihovaTrazenja ono što traži druga
-	// strana; popunjavam je po čemu je delta složena i što je u njoj
+	// ono što ovaj čvor u ovom razgovoru traži, a njihovaTrazenja ono što
+	// traži druga strana (traziPunu: poruka joj je bila puna, pa možda traži
+	// i više); svaTrazenja je sve što bi ovaj čvor tražio, a iduceTrazenje
+	// početak sljedeće poruke (pocetak_trazenja.go); popunjavam je po čemu je delta složena i što je u njoj
 	// popuna; njihoveRupe i njihovaPopuna su iz delte druge strane; bacio
 	// je po ključu najmanja i najveća verzija koju je ovaj čvor odbio, ceka
 	// isto za verzije koje čekaju članstvo ili potpisanu inačicu i idu u
@@ -92,6 +94,9 @@ type razgovorSCvorom struct {
 	// upisao
 	rupe                       pocetakRupa
 	trazeno, njihovaTrazenja   map[string]raspon
+	svaTrazenja                map[string]raspon
+	iduceTrazenje              string
+	traziPunu                  bool
 	popunjavam                 popunaDelte
 	njihoveRupe, njihovaPopuna map[string]raspon
 	bacio                      map[string]baceno
@@ -127,7 +132,8 @@ func (s *Service) zapocniRazgovor(ctx context.Context, c *syncnet.Conn, initiato
 	r.pocetak = s.pocetakDelte(syncnet.PublicKeyString(c.PeerKey))
 	r.odbijene = s.pocetakOdbijenih(syncnet.PublicKeyString(c.PeerKey), mine)
 	r.rupe = s.pocetakRupa(ctx)
-	r.trazeno = r.rupe.trazim(s.wantsFunc(ctx, &myWants))
+	r.svaTrazenja = r.rupe.trazim(s.wantsFunc(ctx, &myWants))
+	r.trazeno, r.iduceTrazenje = zaPoruku(r.svaTrazenja, s.pocetakTrazenja(r.odbijene.kljuc))
 	return r, nil
 }
 
@@ -344,6 +350,7 @@ func (r *razgovorSCvorom) zapamtiDelte(moja, stigla deltaMsg, neispravne []ledge
 	r.s.zapamtiPocetak(r.odbijene.kljuc, r.pocetak.iduci(r.popunjavam, moja.Versions, moja.Skraceno))
 	r.theirs.tailscale = primljeniTailscale(r.prekoTailscalea, stigla.Tailscale)
 	r.zapamtiJamstvo(stigla)
+	r.zapamtiTrazenje()
 	// Bilo koja strana je skratila deltu: ima još, razgovor se ponavlja odmah
 	if moja.Skraceno || stigla.Skraceno {
 		r.s.skracene.Store(r.c, true)

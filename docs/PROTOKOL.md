@@ -1408,7 +1408,11 @@ samo odbilo (za to drugima ne jamči) i što možda nema, a treba.
 
 Uz oznaku `rupe/1`:
 
-- svaka strana u poruci `rupe` javi što traži;
+- svaka strana u poruci `rupe` javi što traži. Kad traži više od 4096
+  ključeva, sljedeća poruka istom računalu kreće iza zadnjeg traženog
+  ključa, pa ukrug. Bez toga ključevi iza prvih 4096 koje druga strana ne
+  može popuniti ne bi bili zatraženi nikad. Odakle kreće, pamti se kao i za
+  deltu (odjeljak 14.1), a na žici se ne vidi;
 - pošiljatelj koji jamči za verzije tik iza početka tuđe rupe pošalje
   ključ od početka rupe, iza redovnih ključeva ili ispred njih (odjeljak
   14.1). Šalje samo kanal koji druga

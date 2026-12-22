@@ -67,12 +67,7 @@ package sync
 // brojač od početka razgovora promijenio, pošiljatelj ne jamči ni za što
 // iznad svoje granice knjige s početka razgovora.
 
-import (
-	"maps"
-	"slices"
-
-	"github.com/tkraljevic/syncnet/go/ledger"
-)
+import "github.com/tkraljevic/syncnet/go/ledger"
 
 // kindRupe je poruka rupa, odmah iza granice odbijenih (nakonGranica)
 const kindRupe = "rupe"
@@ -214,12 +209,12 @@ func (p pocetakRupa) jamciIza(k, od string) bool {
 }
 
 // trazim su rasponi koje ovo računalo traži: trazi tuđih ključeva u
-// kanalima koje prati (prati nil: svi), poredano po ključu, najviše
-// najviseTrazenih; ostali čekaju red
+// kanalima koje prati (prati nil: svi). U jednu poruku stane ih
+// najviseTrazenih (zaPoruku).
 func (p pocetakRupa) trazim(prati func(string) bool) map[string]raspon {
 	out := map[string]raspon{}
-	for _, k := range slices.Sorted(maps.Keys(p.kljucevi)) {
-		if t := p.kljucevi[k].trazi; !t.prazan() && p.tudjPracen(k, prati) && len(out) < najviseTrazenih {
+	for k, rupa := range p.kljucevi {
+		if t := rupa.trazi; !t.prazan() && p.tudjPracen(k, prati) {
 			out[k] = t
 		}
 	}

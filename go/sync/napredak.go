@@ -39,13 +39,25 @@ type stanjeRazgovora struct {
 	Traze           map[string]raspon `json:"traze"`
 }
 
+// zaOtisak je ono što se o traženim rupama druge strane uspoređuje. Kad joj
+// je poruka rupa puna, ona u svakom razgovoru traži druge ključeve
+// (pocetak_trazenja.go), pa se iz njih ne vidi je li se išta pomaknulo i ne
+// uspoređuju se. Popuna tada ne produži krug koji je počeo ovaj čvor;
+// ostatak ide krugom druge strane ili sljedećom razmjenom.
+func (r *razgovorSCvorom) zaOtisak() map[string]raspon {
+	if r.traziPunu {
+		return nil
+	}
+	return r.njihovaTrazenja
+}
+
 // otisakStanja je otisak stanja obiju strana nakon granica; JSON slaže
 // ključeve mapa redom, pa isto stanje daje isti otisak
 func (r *razgovorSCvorom) otisakStanja() string {
 	b, _ := json.Marshal(stanjeRazgovora{ // mape stringova i raspona uvijek se daju zapisati
 		Moja: r.moja.Frontier, Njihova: r.theirs.Frontier,
 		MojeOdbijene: r.odbijene.moje, NjihoveOdbijene: r.njihoveOdbijene,
-		Trazim: r.trazeno, Traze: r.njihovaTrazenja,
+		Trazim: r.svaTrazenja, Traze: r.zaOtisak(),
 	})
 	h := sha256.Sum256(b)
 	return hex.EncodeToString(h[:])

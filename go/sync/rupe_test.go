@@ -119,13 +119,6 @@ func TestPocetakRupaTrazim(t *testing.T) {
 	if got := (pocetakRupa{}).trazim(nil); got == nil || len(got) != 0 {
 		t.Errorf("prazan zapis: %#v", got)
 	}
-	puno := pocetakRupa{ja: "laptop", kljucevi: map[string]rupaKljuca{}}
-	for i := range najviseTrazenih + 5 {
-		puno.kljucevi[ledger.FrontierKey("ured", fmt.Sprintf("ocitanja/%d/2024", i))] = rupaKljuca{trazi: r("a", "b")}
-	}
-	if got := puno.trazim(nil); len(got) != najviseTrazenih {
-		t.Errorf("ograda traženih: %d", len(got))
-	}
 }
 
 func TestPocetakRupaZaIzvoz(t *testing.T) {

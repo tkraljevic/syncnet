@@ -69,6 +69,7 @@ func (r *razgovorSCvorom) razmijeniRupe() error {
 // taj unos: tada se tu ne popunjava ništa, a to ne gubi ništa.
 func (r *razgovorSCvorom) primiRupe() error {
 	stigla, err := ocekujIliNista[rupeMsg](r, kindRupe)
+	r.traziPunu = len(stigla.Trazim) >= najviseTrazenih
 	if len(stigla.Trazim) <= najviseTrazenih {
 		r.njihovaTrazenja = valjanaTrazenja(stigla.Trazim)
 	}
