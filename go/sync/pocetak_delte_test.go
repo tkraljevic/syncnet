@@ -46,6 +46,8 @@ func TestIduciPocetakSPopunom(t *testing.T) {
 		{"rez u redovnom bez popune", pocetciDelte{}, popunaDelte{}, []ledger.Version{r1}, true, pocetciDelte{redovni: "cvor-a"}},
 		{"rez u popuni iza redovnog", pocetciDelte{redovni: "cvor-a"}, plan, []ledger.Version{r2, r1, p1}, true, pocetciDelte{popuna: "cvor-a", popunaPrva: true}},
 		{"rez u popuni ispred redovnog", pocetciDelte{redovni: "cvor-a", popunaPrva: true}, plan, []ledger.Version{p1}, true, pocetciDelte{redovni: "cvor-a", popuna: "cvor-a"}},
+		{"popuna prva, a više je nema", pocetciDelte{popunaPrva: true}, popunaDelte{}, []ledger.Version{r1}, true, pocetciDelte{redovni: "cvor-a"}},
+		{"popuna samo od neispravnih", pocetciDelte{popunaPrva: true}, plan, []ledger.Version{r2}, true, pocetciDelte{redovni: "cvor-c"}},
 		{"rez u redovnom iza popune", pocetciDelte{popuna: "cvor-a", popunaPrva: true}, plan, []ledger.Version{p2, p1, r1}, true, pocetciDelte{redovni: "cvor-a"}},
 	} {
 		if got := c.od.iduci(c.plan, c.poslano, c.skraceno); got != c.zelim {
@@ -177,6 +179,65 @@ func TestClanstvoURupiIzaVerzijaKojeCekaju(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// cekajuURupi stavi tri verzije koje čekaju članstvo u rupu drugog čvora:
+// novija verzija istog autora već je kod oba, pa starije idu samo popunom
+func cekajuURupi(t *testing.T, a, b *Service, kljuc ed25519.PrivateKey) (cekaju []ledger.Version) {
+	t.Helper()
+	cekaju = upisiCekaju(t, a, kljuc)
+	novija := potpisanaProbe(t, kljuc, "autor-novi", entitetProbe, "novija", `{"n":1}`)
+	for _, s := range []*Service{a, b} {
+		if n, err := s.rec.Apply(ctxRub, []ledger.Version{novija}); err != nil || n != 1 {
+			t.Fatalf("priprema: %d, %v", n, err)
+		}
+	}
+	upisiRupuTrazi(t, b, "autor-novi", raspon{Do: cekaju[2].VersionID})
+	return cekaju
+}
+
+// I u popuni mogu biti verzije koje čekaju i same pune poruku. Ne smiju
+// zadržati članstvo iz rupe u ključu iza svojeg.
+func TestClanstvoURupiIzaPopuneKojaCeka(t *testing.T) {
+	a := rubnaMreza(t, "cvor-a")
+	a.SetWantsAll(true)
+	b := primateljOd(t, a)
+	autor, kljuc := noviKljuc(t)
+	clanstvo := clanstvoURupi(t, a, b, autor)
+	cekaju := cekajuURupi(t, a, b, kljuc)
+	for range 16 {
+		razgovaraj(t, b, a)
+	}
+	if !imaVerziju(t, b, clanstvo) {
+		t.Error("članstvo iz rupe nije stiglo")
+	}
+	for _, v := range cekaju {
+		if !imaVerziju(t, b, v.VersionID) {
+			t.Errorf("%s nije stigla", v.EntityID)
+		}
+	}
+}
+
+// Popuna koja trajno čeka ne smije zadržati ni redovni dio
+func TestRedovniDioUzPopunuKojaCeka(t *testing.T) {
+	a := rubnaMreza(t, "cvor-a")
+	a.SetWantsAll(true)
+	b := primateljOd(t, a)
+	izjednaci(t, a, b)
+	_, kljuc := noviKljuc(t)
+	cekaju := cekajuURupi(t, a, b, kljuc)
+	stiglo := zaostatak(t, a, b, 3)
+	for range 8 {
+		razgovaraj(t, b, a)
+	}
+	if n := stiglo(); n != 3 {
+		t.Errorf("stiglo %d od 3", n)
+	}
+	for _, v := range cekaju {
+		if imaVerziju(t, b, v.VersionID) {
+			t.Errorf("%s je u knjizi bez članstva autora", v.EntityID)
+		}
 	}
 }
 

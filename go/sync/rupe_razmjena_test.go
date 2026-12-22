@@ -267,7 +267,7 @@ func TestPopunaOgradjena(t *testing.T) {
 	}
 }
 
-// Popuna ide na kraj delte, pa je rez delte (SuziDeltu) reže prvu: redovna
+// Prva delta nosi popunu na kraju, pa je rez delte (SuziDeltu) reže prvu: redovna
 // verzija stigne prva, a popuna sljedećim razgovorom
 func TestPopunaNePotiskujeRedovnu(t *testing.T) {
 	cv := mrezaRupe(t, nil, "cvor-a", "laptop-drugi", "uredsko-a")

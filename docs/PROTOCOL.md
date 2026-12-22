@@ -1458,13 +1458,14 @@ this is visible on the wire.
 
 Gap filling (section 14.3) has its own start, by the same rule. It normally goes
 after the regular keys. When a delta is cut and there is something to fill, gap
-filling and the regular keys swap places in the next delta. A part that was sent
-whole starts again from the first key, and a part that the cut did not reach
-keeps its start. So a membership that is in a gap of the other side does not get
+filling and the regular keys swap places in the next delta. The part with the
+cut continues after its own last key sent, and a part that the cut did not reach
+keeps its start. A part after which something from the other part was also sent
+starts again from the first key. So a membership that is in a gap of the other side does not get
 stuck behind waiting versions either.
 
-This does not help within one key. If 5000 or more versions wait in it, what comes
-after them does not arrive until they are applied. So a membership must also stay
+This does not help within one key. If 5000 or more versions wait in it, or
+enough of them to fill the message by themselves, what comes after them does not arrive until they are applied. So a membership must also stay
 in the ledger under the key of the computer that issued it. History pruning must
 not delete it there.
 

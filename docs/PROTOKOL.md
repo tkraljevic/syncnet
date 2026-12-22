@@ -1350,13 +1350,14 @@ je memorija, a na žici se to ne vidi.
 
 Popuna rupa (odjeljak 14.3) ima svoj početak, po istom pravilu. Inače ide
 iza redovnih ključeva. Kad je delta skraćena, a popune ima, u sljedećoj
-delti popuna i redovni ključevi zamijene mjesta. Dio koji je cijeli poslan
-kreće opet od prvog ključa, a dio do kojeg rez nije pustio zadrži svoj
-početak. Tako ni članstvo koje je drugoj strani u rupi ne zapne iza verzija
+delti popuna i redovni ključevi zamijene mjesta. Dio u kojem je
+rez nastavlja iza svojeg zadnjeg poslanog ključa, a dio do kojeg rez nije
+pustio zadrži svoj početak. Dio iza kojeg je poslano i nešto iz drugog
+dijela kreće opet od prvog ključa. Tako ni članstvo koje je drugoj strani u rupi ne zapne iza verzija
 koje čekaju.
 
 To ne pomaže unutar jednog ključa. Ako u njemu čeka 5000 ili više verzija,
-ono iza njih ne stiže dok se one ne upišu. Zato članstvo mora ostati u
+ili ih je toliko da same pune poruku, ono iza njih ne stiže dok se one ne upišu. Zato članstvo mora ostati u
 knjizi i u ključu računala koje ga je izdalo. Čišćenje povijesti ondje ga
 ne smije obrisati.
 

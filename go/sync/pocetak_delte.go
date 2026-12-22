@@ -41,9 +41,10 @@ func iduciPocetak(poslano []ledger.Version, skraceno bool) string {
 
 func kljucVerzije(v ledger.Version) string { return ledger.FrontierKey(v.NodeID, v.Channel) }
 
-// iduci su počeci sljedeće delte nakon ove. Dio koji je stigao na red
-// nastavlja iza svojeg zadnjeg poslanog ključa, a dio do kojeg rez nije
-// pustio zadrži svoj početak.
+// iduci su počeci sljedeće delte nakon ove. Dio u kojem je rez nastavlja iza
+// svojeg zadnjeg poslanog ključa, a dio do kojeg rez nije pustio zadrži svoj
+// početak. Prvi dio kreće opet od prvog ključa kad je iza njega poslano i
+// nešto iz drugoga.
 func (p pocetciDelte) iduci(plan popunaDelte, poslano []ledger.Version, skraceno bool) pocetciDelte {
 	if !skraceno {
 		return pocetciDelte{}

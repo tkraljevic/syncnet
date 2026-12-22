@@ -12,7 +12,11 @@ package sync
 // Dva, a ne jedan, jer skraćena delta sljedeći put kreće iza zadnjeg
 // poslanog ključa (pocetak_delte.go): kad jedna poruka nosi samo ono što kod
 // druge strane čeka, sljedeća može nositi novo. Krug tako u jednoj razmjeni
-// dostavi i velik zaostatak iza takvog ključa.
+// dostavi i velik zaostatak iza takvog ključa. Iznimka je kad uz to i popuna
+// rupa sama puni poruku verzijama koje čekaju: tada zaredom idu dva
+// razgovora bez napretka, pa krug stane prije kraja zaostatka. Sljedeća
+// razmjena nastavi od zapamćenog početka, pa se ništa ne gubi, samo stiže
+// sporije.
 //
 // Početak delte namjerno nije u otisku. On se pomiče i kad druga strana
 // ništa ne upiše, pa bi krug inače obišao sve ključeve i svaka razmjena

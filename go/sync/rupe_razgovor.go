@@ -118,8 +118,9 @@ func (r *razgovorSCvorom) deltaSPopunom(ctx context.Context, g frontierMsg) ([]l
 }
 
 // popunaZa su verzije koje popunjavaju ono što je druga strana zatražila,
-// redom ključa od zapamćenog početka popune, pa ukrug. Ključ se čita od početka tražene rupe, a zapamti se samo
-// kad je čitanje uspjelo; ključ koji se ne da pročitati ide bez popune.
+// redom ključa od zapamćenog početka popune, pa ukrug. Ključ se čita od
+// početka tražene rupe, a zapamti se samo kad je čitanje uspjelo; ključ koji
+// se ne da pročitati ide bez popune.
 func (r *razgovorSCvorom) popunaZa(ctx context.Context, g frontierMsg, citaj citacKljuca) []ledger.Version {
 	r.popunjavam = popunaDelte{granica: g.Frontier, kljucevi: map[string]popunaKljuca{}}
 	prati := r.s.wantsFunc(ctx, r.theirs.Wants)
