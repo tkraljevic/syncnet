@@ -1,9 +1,13 @@
 package sync
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"testing"
+	"time"
+
+	"github.com/tkraljevic/syncnet/go"
 )
 
 // trajnoTrazi upiše čvoru n traženih rupa koje druga strana ne može
@@ -48,6 +52,57 @@ func TestZaPoruku(t *testing.T) {
 	}
 	if len(zatrazeno) != len(sve) {
 		t.Errorf("u dvije poruke zatraženo %d od %d", len(zatrazeno), len(sve))
+	}
+}
+
+func TestZapamtiTrazenje(t *testing.T) {
+	bilo := zapamcenoTrazenje{iza: "ured-a"}
+	ponovno := zapamcenoTrazenje{iza: "ured-a", ponovljeno: true}
+	for _, c := range []struct {
+		opis              string
+		bilo              zapamcenoTrazenje
+		dogovor, skraceno bool
+		iduce             string
+		zelim             zapamcenoTrazenje
+	}{
+		{"idući ključevi", bilo, true, false, "ured-b", zapamcenoTrazenje{iza: "ured-b"}},
+		{"skraćena delta: isti još jednom", bilo, true, true, "ured-b", ponovno},
+		{"skraćena drugi put", ponovno, true, true, "ured-b", zapamcenoTrazenje{iza: "ured-b"}},
+		{"stalo je sve", ponovno, true, true, "", zapamcenoTrazenje{}},
+		{"bez dogovora ništa nije traženo", bilo, false, false, "ured-b", bilo},
+	} {
+		s := &Service{}
+		s.poceciTrazenja.Store("kljuc", c.bilo)
+		r := &razgovorSCvorom{s: s, trazenje: c.bilo, iduceTrazenje: c.iduce, stiglaSkracena: c.skraceno}
+		r.odbijene.kljuc, r.rupe.dogovor = "kljuc", c.dogovor
+		r.zapamtiTrazenje()
+		if got := s.pocetakTrazenja("kljuc"); got != c.zelim {
+			t.Errorf("%s: %+v, želim %+v", c.opis, got, c.zelim)
+		}
+	}
+}
+
+// Što zbog zauzetog upisa propadne, traži se odmah ponovno, a ne tek kad
+// krug obiđe sve ključeve
+func TestTrazenjeUzZauzetUpis(t *testing.T) {
+	postaviRok(t, 20*time.Millisecond)
+	a, b := serverILaptop(t)
+	trajnoTrazi(t, b, najviseTrazenih+5)
+	upisiStalno(t, a, ocitanjeNovo)
+	kljuc := syncnet.PublicKeyString(a.javni())
+	if err := b.uzmiBravu(ctxRub); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := razgovarajIzravno(t, b, a); !errors.Is(p.err, errUpisZauzet) {
+		t.Fatalf("uz zauzet upis: %v", p.err)
+	}
+	b.pustiBravu()
+	if z := b.pocetakTrazenja(kljuc); z != (zapamcenoTrazenje{}) {
+		t.Errorf("nakon zauzetog upisa traženje kreće %+v", z)
+	}
+	razgovaraj(t, b, a)
+	if z, zelim := b.pocetakTrazenja(kljuc), fmt.Sprintf("autor-%05d", najviseTrazenih-1); z.iza != zelim {
+		t.Errorf("nakon upisa traženje kreće %+v, želim iza %s", z, zelim)
 	}
 }
 

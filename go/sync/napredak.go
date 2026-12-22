@@ -16,7 +16,8 @@ package sync
 // rupa sama puni poruku verzijama koje čekaju: tada zaredom idu dva
 // razgovora bez napretka, pa krug stane prije kraja zaostatka. Sljedeća
 // razmjena nastavi od zapamćenog početka, pa se ništa ne gubi, samo stiže
-// sporije.
+// sporije. Isto je kad druga strana traži više rupa nego što stane u poruku
+// (zaOtisak): popuna sama tada ne produži krug.
 //
 // Početak delte namjerno nije u otisku. On se pomiče i kad druga strana
 // ništa ne upiše, pa bi krug inače obišao sve ključeve i svaka razmjena

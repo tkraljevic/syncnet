@@ -1412,7 +1412,9 @@ Uz oznaku `rupe/1`:
   ključeva, sljedeća poruka istom računalu kreće iza zadnjeg traženog
   ključa, pa ukrug. Bez toga ključevi iza prvih 4096 koje druga strana ne
   može popuniti ne bi bili zatraženi nikad. Odakle kreće, pamti se kao i za
-  deltu (odjeljak 14.1), a na žici se ne vidi;
+  deltu (odjeljak 14.1), ali tek kad je primljeno upisano. Na žici se ne
+  vidi. Kad je primljena delta skraćena, isti se ključevi traže još jednom:
+  pošiljatelj popunu stavi ispred redovnih ključeva tek u sljedećoj delti;
 - pošiljatelj koji jamči za verzije tik iza početka tuđe rupe pošalje
   ključ od početka rupe, iza redovnih ključeva ili ispred njih (odjeljak
   14.1). Šalje samo kanal koji druga
@@ -1432,7 +1434,13 @@ kad stigne u popuni za koju druga strana jamči, a nema je u knjizi.
 Traženje počinje od najveće verzije istog ključa ispod nje koju računalo
 ima u knjizi ili u istom primanju upisuje, pa popuna poslije šalje
 uglavnom samo nju. Dok čeka, takva verzija stiže svakom razmjenom s
-računalom koje za nju jamči.
+računalom koje za nju jamči, a kad se traži više od 4096 ključeva, kad joj
+ključ dođe na red.
+
+Uz više od 4096 traženih ključeva ostaju dva ograničenja. Kad u više poruka
+`rupe` ima verzija koje čekaju, a svaka sama puni deltu, neki ključ može
+čekati dok se one ne upišu. Popuna tada i ne produžuje krug razgovora koji je
+počeo pošiljatelj (odjeljak 10), pa ostatak stiže sljedećim razmjenama.
 
 Verzija koja čeka, a ne zapiše se kao tražena, skraćuje jamstvo druge
 strane za svoj ključ. Jamstvo tada vrijedi samo do najveće verzije

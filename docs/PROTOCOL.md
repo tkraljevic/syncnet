@@ -1523,7 +1523,10 @@ With the tag `rupe/1`:
   more than 4096 keys, the next message to the same computer starts after the
   last requested key and wraps around. Without this, keys after the first 4096
   that the other side cannot fill would never be requested. Where to start is
-  remembered as for the delta (section 14.1) and is not visible on the wire;
+  remembered as for the delta (section 14.1), but only once what was received is
+  applied. It is not visible on the wire. When the received delta was cut, the
+  same keys are requested once more: the sender puts gap filling before the
+  regular keys only in the next delta;
 - a sender that vouches for the versions right after the start of the other
   side's gap sends the key from the start of the gap, after the regular keys or
   before them (section 14.1).
@@ -1546,7 +1549,14 @@ other side vouches for, and it is not in the ledger. The request starts from
 the highest version of the same key below it that the computer has in the
 ledger or applies in the same receive pass, so the fill later sends mostly
 only that version. While it is pending, such a version arrives with every
-exchange with a computer that vouches for it.
+exchange with a computer that vouches for it or, when more than 4096 keys are
+requested, when its key gets its turn.
+
+With more than 4096 requested keys, two limits remain. When several `rupe`
+messages contain waiting versions, and each of them fills the delta by itself,
+a key can wait until those are applied. Gap filling then also does not prolong
+a run of conversations started by the sender (section 10), so the rest arrives
+with the next exchanges.
 
 A pending version that is not recorded as asked for shortens the other side's
 guarantee for its key. The guarantee then holds only up to the highest version

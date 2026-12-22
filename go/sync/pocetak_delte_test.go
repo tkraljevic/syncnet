@@ -153,15 +153,21 @@ func clanstvoURupi(t *testing.T, a, b *Service, autor ed25519.PublicKey) (clanst
 }
 
 // Članstvo je u rupi, a verzije koje ga čekaju same pune redovni dio
-// poruke. Popuna mora doći na red između njih, u obje uloge.
+// poruke. Popuna mora doći na red između njih, u obje uloge, i kad drugi
+// čvor uz to traži toliko rupa da mu treba više poruka.
 func TestClanstvoURupiIzaVerzijaKojeCekaju(t *testing.T) {
-	for _, zoveA := range []bool{true, false} {
-		t.Run(fmt.Sprintf("zove pošiljatelj %v", zoveA), func(t *testing.T) {
+	for _, c := range []struct {
+		zoveA  bool
+		trajno int
+	}{{true, 0}, {false, 0}, {true, 2*najviseTrazenih - 1}, {false, 2*najviseTrazenih - 1}} {
+		zoveA := c.zoveA
+		t.Run(fmt.Sprintf("zove pošiljatelj %v, trajno traženih %d", zoveA, c.trajno), func(t *testing.T) {
 			a := rubnaMreza(t, "cvor-a")
 			a.SetWantsAll(true)
 			b := primateljOd(t, a)
 			autor, kljuc := noviKljuc(t)
 			clanstvo := clanstvoURupi(t, a, b, autor)
+			trajnoTrazi(t, b, c.trajno)
 			cekaju := upisiCekaju(t, a, kljuc)
 			for range 12 {
 				if zoveA {

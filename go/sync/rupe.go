@@ -27,7 +27,7 @@ package sync
 // primanje upisuje noviju verziju istog ključa, a ispod granice samo kad
 // stigne u popuni za koju druga strana jamči. U trazi ostaje dok ne prođe
 // provjeru, a dotle je računalo koje jamči šalje popunom svakom
-// razmjenom. Traženje počinje od najveće verzije ispod nje koju ovo
+// razmjenom u kojoj je ključ zatražen (pocetak_trazenja.go). Traženje počinje od najveće verzije ispod nje koju ovo
 // računalo ima ili upravo upisuje (rasponCekanja). Kad popuna stane u
 // jedan razgovor, poslije se šalje samo ono što čeka. Kad ne stane (više
 // od NajviseVerzijaPoRazmjeni verzija ključa od početka traženja), trazi,

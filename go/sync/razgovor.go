@@ -85,18 +85,20 @@ type razgovorSCvorom struct {
 	// rupe u nizu (rupe.go): rupe je zapis s početka razgovora, trazeno
 	// ono što ovaj čvor u ovom razgovoru traži, a njihovaTrazenja ono što
 	// traži druga strana (traziPunu: poruka joj je bila puna, pa možda traži
-	// i više); svaTrazenja je sve što bi ovaj čvor tražio, a iduceTrazenje
-	// početak sljedeće poruke (pocetak_trazenja.go); popunjavam je po čemu je delta složena i što je u njoj
-	// popuna; njihoveRupe i njihovaPopuna su iz delte druge strane; bacio
-	// je po ključu najmanja i najveća verzija koju je ovaj čvor odbio, ceka
-	// isto za verzije koje čekaju članstvo ili potpisanu inačicu i idu u
-	// trazi (zapamtiCekanje), a preskoceni ključevi koje bezPreskocenog nije
-	// upisao
+	// i više); svaTrazenja je sve što bi ovaj čvor tražio, trazenje odakle je
+	// poruka krenula, a iduceTrazenje početak sljedeće (pocetak_trazenja.go);
+	// stiglaSkracena je delta druge strane kojoj je kraj odrezan; popunjavam
+	// je po čemu je delta složena i što je u njoj popuna; njihoveRupe i
+	// njihovaPopuna su iz delte druge strane; bacio je po ključu najmanja i
+	// najveća verzija koju je ovaj čvor odbio, ceka isto za verzije koje
+	// čekaju članstvo ili potpisanu inačicu i idu u trazi (zapamtiCekanje), a
+	// preskoceni ključevi koje bezPreskocenog nije upisao
 	rupe                       pocetakRupa
 	trazeno, njihovaTrazenja   map[string]raspon
 	svaTrazenja                map[string]raspon
+	trazenje                   zapamcenoTrazenje
 	iduceTrazenje              string
-	traziPunu                  bool
+	traziPunu, stiglaSkracena  bool
 	popunjavam                 popunaDelte
 	njihoveRupe, njihovaPopuna map[string]raspon
 	bacio                      map[string]baceno
@@ -133,7 +135,8 @@ func (s *Service) zapocniRazgovor(ctx context.Context, c *syncnet.Conn, initiato
 	r.odbijene = s.pocetakOdbijenih(syncnet.PublicKeyString(c.PeerKey), mine)
 	r.rupe = s.pocetakRupa(ctx)
 	r.svaTrazenja = r.rupe.trazim(s.wantsFunc(ctx, &myWants))
-	r.trazeno, r.iduceTrazenje = zaPoruku(r.svaTrazenja, s.pocetakTrazenja(r.odbijene.kljuc))
+	r.trazenje = s.pocetakTrazenja(r.odbijene.kljuc)
+	r.trazeno, r.iduceTrazenje = zaPoruku(r.svaTrazenja, r.trazenje.iza)
 	return r, nil
 }
 
@@ -350,7 +353,7 @@ func (r *razgovorSCvorom) zapamtiDelte(moja, stigla deltaMsg, neispravne []ledge
 	r.s.zapamtiPocetak(r.odbijene.kljuc, r.pocetak.iduci(r.popunjavam, moja.Versions, moja.Skraceno))
 	r.theirs.tailscale = primljeniTailscale(r.prekoTailscalea, stigla.Tailscale)
 	r.zapamtiJamstvo(stigla)
-	r.zapamtiTrazenje()
+	r.stiglaSkracena = stigla.Skraceno
 	// Bilo koja strana je skratila deltu: ima još, razgovor se ponavlja odmah
 	if moja.Skraceno || stigla.Skraceno {
 		r.s.skracene.Store(r.c, true)
@@ -403,6 +406,7 @@ func (r *razgovorSCvorom) upisiPrimljeno(ctx context.Context, stiglo []ledger.Ve
 		return err
 	}
 	r.applied = applied
+	r.zapamtiTrazenje()
 	odbijeno, zaboravi := bezCekanja(r.odbijeno, r.odbijene.moje, r.moja.Frontier, sveCekaju)
 	r.s.zapamtiOdbijene(r.odbijene, odbijeno, zaboravi...)
 	return nil

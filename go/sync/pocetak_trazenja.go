@@ -7,8 +7,15 @@ package sync
 // nikad. Zato sljedeće traženje od istog računala kreće iza zadnjeg
 // traženog ključa, pa ukrug.
 //
+// Nakon skraćene delte isti se ključevi traže još jednom. Druga strana
+// popunu stavi ispred redovnih ključeva tek u razgovoru nakon skraćene delte
+// (pocetciDelte). Kad bi tada već tražili druge ključeve, ona za njih možda
+// nema popune, pa bi redoslijed vratila, i popuna prvih ne bi došla na red
+// nikad.
+//
 // Pamti se kao i početak delte (pocetak_delte.go): po javnom ključu druge
-// strane, samo u memoriji. Na žici se ne vidi.
+// strane, samo u memoriji, a tek kad je primljeno upisano. Na žici se ne
+// vidi.
 //
 // Jedno ostaje. Popuna druge strane kruži po ključevima koje je u tom
 // razgovoru dobila. Kad u više poruka rupa ima verzija koje čekaju, a svaka
@@ -37,21 +44,30 @@ func zaPoruku(sve map[string]raspon, pocetak string) (trazeno map[string]raspon,
 	return trazeno, kljucevi[najviseTrazenih-1]
 }
 
-// pocetakTrazenja je ključ iza kojeg kreće traženje od druge strane
-func (s *Service) pocetakTrazenja(kljuc string) string {
-	v, _ := s.poceciTrazenja.Load(kljuc)
-	p, _ := v.(string) // spremaju se samo stringovi
-	return p
+// zapamcenoTrazenje je odakle kreće sljedeća poruka rupa istom računalu
+type zapamcenoTrazenje struct {
+	iza        string // ključ iza kojeg kreće; prazan od prvog
+	ponovljeno bool   // isti su ključevi već traženi još jednom
 }
 
-// zapamtiTrazenje zapamti početak sljedećeg traženja. Bez oznake rupe/1
-// druga strana nije ništa ni dobila, pa početak ostaje.
+// pocetakTrazenja je zapamćeno traženje od druge strane, nulto bez njega
+func (s *Service) pocetakTrazenja(kljuc string) zapamcenoTrazenje {
+	v, _ := s.poceciTrazenja.Load(kljuc)
+	z, _ := v.(zapamcenoTrazenje) // spremaju se samo zapamcenoTrazenje
+	return z
+}
+
+// zapamtiTrazenje zapamti odakle kreće sljedeće traženje. Zove se tek nakon
+// upisa: što nije upisano, traži se ponovno. Bez oznake rupe/1 druga strana
+// nije ništa ni dobila, pa sve ostaje kako je bilo.
 func (r *razgovorSCvorom) zapamtiTrazenje() {
 	switch {
 	case !r.rupe.dogovor:
 	case r.iduceTrazenje == "":
 		r.s.poceciTrazenja.Delete(r.odbijene.kljuc)
+	case r.stiglaSkracena && !r.trazenje.ponovljeno:
+		r.s.poceciTrazenja.Store(r.odbijene.kljuc, zapamcenoTrazenje{iza: r.trazenje.iza, ponovljeno: true})
 	default:
-		r.s.poceciTrazenja.Store(r.odbijene.kljuc, r.iduceTrazenje)
+		r.s.poceciTrazenja.Store(r.odbijene.kljuc, zapamcenoTrazenje{iza: r.iduceTrazenje})
 	}
 }
