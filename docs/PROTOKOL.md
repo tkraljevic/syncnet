@@ -875,9 +875,12 @@ Poruka koja nije ona koju razgovor čeka je greška razgovora.
 
 Razgovor s istim računalom ponavlja se odmah dok je delta puna ili
 skraćena. Na početku svakog razgovora uspoređuje se stanje obiju strana:
-granice, granice odbijenih i tražene rupe. Kad tri razgovora zaredom krenu iz
-istog stanja, krug staje nakon trećeg. Dva nisu dovoljna: poruka je mogla
-nositi samo verzije koje čekaju, a sljedeća kreće iza njih (odjeljak 14.1).
+granice, granice odbijenih i tražene rupe. Od traženih rupa svaka strana
+uspoređuje sve svoje, a ne samo one u poruci `rupe`. Tuđe uspoređuje samo
+kad ih je u poruci manje od 4096, jer puna poruka svaki put može nositi
+druge ključeve (odjeljak 14.3). Kad tri razgovora zaredom krenu iz istog
+stanja, krug staje nakon trećeg. Dva nisu dovoljna: poruka je mogla nositi
+samo verzije koje čekaju, a sljedeća kreće iza njih (odjeljak 14.1).
 
 ## 11. Poruke i polja
 
@@ -1419,8 +1422,9 @@ Uz oznaku `rupe/1`:
   ključa, pa ukrug. Bez toga ključevi iza prvih 4096 koje druga strana ne
   može popuniti ne bi bili zatraženi nikad. Odakle kreće, pamti se kao i za
   deltu (odjeljak 14.1), ali tek kad je primljeno upisano. Na žici se ne
-  vidi. Kad je primljena delta skraćena, isti se ključevi traže još jednom:
-  pošiljatelj popunu stavi ispred redovnih ključeva tek u sljedećoj delti;
+  vidi. Kad je primljena delta puna ili skraćena, isti se ključevi traže dok
+  popuna sužava ijednu od tih rupa, a onda još jednom: pošiljatelj popunu
+  stavi ispred redovnih ključeva tek u sljedećoj delti;
 - pošiljatelj koji jamči za verzije tik iza početka tuđe rupe pošalje
   ključ od početka rupe, iza redovnih ključeva ili ispred njih (odjeljak
   14.1). Šalje samo kanal koji druga
@@ -1443,10 +1447,11 @@ uglavnom samo nju. Dok čeka, takva verzija stiže svakom razmjenom s
 računalom koje za nju jamči, a kad se traži više od 4096 ključeva, kad joj
 ključ dođe na red.
 
-Uz više od 4096 traženih ključeva ostaju dva ograničenja. Kad u više poruka
+Ostaju dva ograničenja. Uz više od 4096 traženih ključeva, kad u više poruka
 `rupe` ima verzija koje čekaju, a svaka sama puni deltu, neki ključ može
-čekati dok se one ne upišu. Popuna tada i ne produžuje krug razgovora koji je
-počeo pošiljatelj (odjeljak 10), pa ostatak stiže sljedećim razmjenama.
+čekati dok se one ne upišu. Uz 4096 ili više popuna sama ne produžuje krug
+razgovora koji je počeo pošiljatelj popune (odjeljak 10). Ostatak tada stiže
+krugom koji počne druga strana ili sljedećim razmjenama.
 
 Verzija koja čeka, a ne zapiše se kao tražena, skraćuje jamstvo druge
 strane za svoj ključ. Jamstvo tada vrijedi samo do najveće verzije

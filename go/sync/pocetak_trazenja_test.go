@@ -70,30 +70,117 @@ func opisTrazenja(z zapamcenoTrazenje) string {
 	return fmt.Sprintf("%s, ponovljeno %v", opisPocetka(z.iza), z.ponovljeno)
 }
 
-func TestZapamtiTrazenje(t *testing.T) {
-	bilo := zapamcenoTrazenje{iza: new("ured-a")}
+func TestSljedeceTrazenje(t *testing.T) {
+	prvo := zapamcenoTrazenje{iza: new("ured-a")}
 	ponovno := zapamcenoTrazenje{iza: new("ured-a"), ponovljeno: true}
+	dalje := zapamcenoTrazenje{iza: new("ured-b")}
 	for _, c := range []struct {
-		opis              string
-		bilo              zapamcenoTrazenje
-		dogovor, skraceno bool
-		iduce             *string
-		zelim             zapamcenoTrazenje
+		opis           string
+		bilo           zapamcenoTrazenje
+		imaJos, suzeno bool
+		zelim          zapamcenoTrazenje
 	}{
-		{"idući ključevi", bilo, true, false, new("ured-b"), zapamcenoTrazenje{iza: new("ured-b")}},
-		{"skraćena delta: isti još jednom", bilo, true, true, new("ured-b"), ponovno},
-		{"skraćena drugi put", ponovno, true, true, new("ured-b"), zapamcenoTrazenje{iza: new("ured-b")}},
-		{"stalo je sve", ponovno, true, true, nil, zapamcenoTrazenje{}},
-		{"bez dogovora ništa nije traženo", bilo, false, false, new("ured-b"), bilo},
+		{"stiglo je sve", prvo, false, false, dalje},
+		{"stiglo je sve i rupa je manja", ponovno, false, true, dalje},
+		{"ima još, bez pomaka: isti još jednom", prvo, true, false, ponovno},
+		{"ima još, opet bez pomaka", ponovno, true, false, dalje},
+		{"ima još, a rupa je manja: isti", prvo, true, true, prvo},
+		{"rupa je manja tek u ponovljenom", ponovno, true, true, prvo},
+	} {
+		if got := c.bilo.sljedece(new("ured-b"), c.imaJos, c.suzeno); opisTrazenja(got) != opisTrazenja(c.zelim) {
+			t.Errorf("%s: %s, želim %s", c.opis, opisTrazenja(got), opisTrazenja(c.zelim))
+		}
+	}
+}
+
+func TestZapamtiTrazenje(t *testing.T) {
+	bilo := zapamcenoTrazenje{iza: new("ured-a"), ponovljeno: true}
+	for _, c := range []struct {
+		opis    string
+		dogovor bool
+		iduce   *string
+		zelim   zapamcenoTrazenje
+	}{
+		{"idući ključevi", true, new("ured-b"), zapamcenoTrazenje{iza: new("ured-b")}},
+		{"stalo je sve", true, nil, zapamcenoTrazenje{}},
+		{"bez dogovora ništa nije traženo", false, new("ured-b"), bilo},
 	} {
 		s := &Service{}
-		s.poceciTrazenja.Store("kljuc", c.bilo)
-		r := &razgovorSCvorom{s: s, trazenje: c.bilo, iduceTrazenje: c.iduce, stiglaSkracena: c.skraceno}
+		s.poceciTrazenja.Store("kljuc", bilo)
+		r := &razgovorSCvorom{s: s, trazenje: bilo, iduceTrazenje: c.iduce}
 		r.odbijene.kljuc, r.rupe.dogovor = "kljuc", c.dogovor
-		r.zapamtiTrazenje()
+		r.zapamtiTrazenje(ctxRub)
 		if got := s.pocetakTrazenja("kljuc"); opisTrazenja(got) != opisTrazenja(c.zelim) {
 			t.Errorf("%s: %s, želim %s", c.opis, opisTrazenja(got), opisTrazenja(c.zelim))
 		}
+	}
+}
+
+// Velika rupa stigne cijela u jednoj razmjeni koju počne računalo koje je
+// traži, i kad uz nju traži toliko rupa da mu treba više poruka. Kad počne
+// druga strana, uz punu poruku stiže dio po dio.
+func TestVelikaRupaUJednojRazmjeni(t *testing.T) {
+	const uRupi = 12
+	for _, c := range []struct {
+		trajno    int
+		zoveTrazi bool
+		uJednoj   bool
+	}{
+		{najviseTrazenih - 2, true, true}, {najviseTrazenih - 2, false, true},
+		{najviseTrazenih - 1, true, true}, {najviseTrazenih - 1, false, false},
+		{najviseTrazenih, true, true}, {2 * najviseTrazenih, true, true}, {2 * najviseTrazenih, false, false},
+		{3 * najviseTrazenih, true, true},
+	} {
+		t.Run(fmt.Sprintf("traženih %d, zove tko traži %v", c.trajno+1, c.zoveTrazi), func(t *testing.T) {
+			par := clanovi(t, "cvor-a", "laptop-a")
+			a, b := par[0], par[1]
+			a.SetWantsAll(true)
+			b.SetWantsAll(true)
+			izjednaci(t, a, b)
+			prije, err := a.rec.Frontier(ctxRub)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i := range uRupi + 1 {
+				if _, err := a.rec.Record(ctxRub, a.db, entitetProbe, fmt.Sprint("rupa-", i), map[string]int{"n": i}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			nove, err := a.rec.SinceByNode(ctxRub, a.node.ID, "", prije[a.node.ID], uRupi+1)
+			if err != nil || len(nove) != uRupi+1 {
+				t.Fatalf("priprema: %d, %v", len(nove), err)
+			}
+			if _, err := b.rec.Apply(ctxRub, nove[uRupi:]); err != nil {
+				t.Fatal(err)
+			}
+			upisiRupuTrazi(t, b, a.node.ID, raspon{Od: prije[a.node.ID], Do: nove[uRupi-1].VersionID})
+			trajnoTrazi(t, b, c.trajno)
+			// rupa koja se da popuniti prva je u poruci
+			b.poceciTrazenja.Store(syncnet.PublicKeyString(a.javni()), zapamcenoTrazenje{iza: new(fmt.Sprintf("autor-%05d", c.trajno-1))})
+			t.Cleanup(SuziDeltu(1))
+			stiglo := func() (n int) {
+				for _, v := range nove[:uRupi] {
+					if imaVerziju(t, b, v.VersionID) {
+						n++
+					}
+				}
+				return n
+			}
+			zove, slusa := a, b
+			if c.zoveTrazi {
+				zove, slusa = b, a
+			}
+			jednaRazmjena(t, zove, slusa)
+			if n := stiglo(); (n == uRupi) != c.uJednoj || n == 0 {
+				t.Errorf("u prvoj razmjeni stiglo %d od %d", n, uRupi)
+			}
+			for i := 0; i < uRupi && stiglo() < uRupi; i++ {
+				jednaRazmjena(t, zove, slusa)
+			}
+			if n := stiglo(); n != uRupi {
+				t.Errorf("stiglo %d od %d", n, uRupi)
+			}
+		})
 	}
 }
 

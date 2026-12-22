@@ -406,7 +406,7 @@ func (r *razgovorSCvorom) upisiPrimljeno(ctx context.Context, stiglo []ledger.Ve
 		return err
 	}
 	r.applied = applied
-	r.zapamtiTrazenje()
+	r.zapamtiTrazenje(ctx)
 	odbijeno, zaboravi := bezCekanja(r.odbijeno, r.odbijene.moje, r.moja.Frontier, sveCekaju)
 	r.s.zapamtiOdbijene(r.odbijene, odbijeno, zaboravi...)
 	return nil

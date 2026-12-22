@@ -960,9 +960,12 @@ conversation error.
 A conversation with the same computer is repeated at once while the delta
 is full or truncated. At the start of every conversation the state of both sides
 is compared: the frontiers, the frontiers of rejected versions and the requested
-gaps. When three conversations in a row start from the same state, the run stops
-after the third. Two are not enough: the message may have carried only versions
-that wait, and the next one starts after them (section 14.1).
+gaps. Of the requested gaps, each side compares all of its own, not only those in
+the `rupe` message. It compares those of the other side only when the message has
+fewer than 4096 of them, because a full message can carry different keys every
+time (section 14.3). When three conversations in a row start from the same state,
+the run stops after the third. Two are not enough: the message may have carried
+only versions that wait, and the next one starts after them (section 14.1).
 
 ## 11. Messages and fields
 
@@ -1532,9 +1535,10 @@ With the tag `rupe/1`:
   last requested key and wraps around. Without this, keys after the first 4096
   that the other side cannot fill would never be requested. Where to start is
   remembered as for the delta (section 14.1), but only once what was received is
-  applied. It is not visible on the wire. When the received delta was cut, the
-  same keys are requested once more: the sender puts gap filling before the
-  regular keys only in the next delta;
+  applied. It is not visible on the wire. When the received delta was full or
+  cut, the same keys are requested as long as gap filling narrows any of those
+  gaps, and then once more: the sender puts gap filling before the regular keys
+  only in the next delta;
 - a sender that vouches for the versions right after the start of the other
   side's gap sends the key from the start of the gap, after the regular keys or
   before them (section 14.1).
@@ -1560,11 +1564,12 @@ only that version. While it is pending, such a version arrives with every
 exchange with a computer that vouches for it or, when more than 4096 keys are
 requested, when its key gets its turn.
 
-With more than 4096 requested keys, two limits remain. When several `rupe`
+Two limits remain. With more than 4096 requested keys, when several `rupe`
 messages contain waiting versions, and each of them fills the delta by itself,
-a key can wait until those are applied. Gap filling then also does not prolong
-a run of conversations started by the sender (section 10), so the rest arrives
-with the next exchanges.
+a key can wait until those are applied. With 4096 or more, gap filling alone
+does not prolong a run of conversations started by the side that fills (section
+10). The rest then arrives with a run started by the other side, or with the
+next exchanges.
 
 A pending version that is not recorded as asked for shortens the other side's
 guarantee for its key. The guarantee then holds only up to the highest version

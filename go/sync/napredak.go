@@ -16,8 +16,8 @@ package sync
 // rupa sama puni poruku verzijama koje čekaju: tada zaredom idu dva
 // razgovora bez napretka, pa krug stane prije kraja zaostatka. Sljedeća
 // razmjena nastavi od zapamćenog početka, pa se ništa ne gubi, samo stiže
-// sporije. Isto je kad druga strana traži više rupa nego što stane u poruku
-// (zaOtisak): popuna sama tada ne produži krug.
+// sporije. Isto je kad je poruka rupa druge strane puna (zaOtisak): popuna
+// sama tada ne produži krug.
 //
 // Početak delte namjerno nije u otisku. On se pomiče i kad druga strana
 // ništa ne upiše, pa bi krug inače obišao sve ključeve i svaka razmjena
@@ -45,7 +45,9 @@ type stanjeRazgovora struct {
 // je poruka rupa puna, ona u svakom razgovoru traži druge ključeve
 // (pocetak_trazenja.go), pa se iz njih ne vidi je li se išta pomaknulo i ne
 // uspoređuju se. Popuna tada ne produži krug koji je počeo ovaj čvor;
-// ostatak ide krugom druge strane ili sljedećom razmjenom.
+// ostatak ide krugom druge strane, koja svoje rupe vidi sve, ili sljedećim
+// razmjenama. Puna je i poruka s točno najviseTrazenih ključeva: ovaj čvor
+// ne zna ima li ih još.
 func (r *razgovorSCvorom) zaOtisak() map[string]raspon {
 	if r.traziPunu {
 		return nil
