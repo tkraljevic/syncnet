@@ -93,7 +93,7 @@ func TestOblikZeljaUGranici(t *testing.T) {
 	}
 }
 
-// upisiProbnaPravila upiše pravila kao na stranici Pretplate: po sektoru
+// upisiProbnaPravila upiše pravila kao što radi aplikacija: po sektoru
 // (" p " postaje "P"), po području s razinom pregled i rokom 90 dana, za
 // arhivu i s godinama. Jedino mjesto u testu koje zna tip pravila za upis.
 func upisiProbnaPravila(t *testing.T, s *Service) {

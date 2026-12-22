@@ -236,7 +236,7 @@ var paroviNAT = []struct {
 	{"simetrični i blokiran", natSimetricni, natBlokiran, false},
 }
 
-// Tablica NAT parova iz plana kroz cijeli SyncWith, i kad zove računalo s
+// Tablica NAT parova kroz cijeli SyncWith, i kad zove računalo s
 // manjim ključem i kad zove ono s većim: do druge strane nema puta, pa
 // SyncWith vrati „WEB sync se priprema” i to ne broji kao neuspjeh. Kad
 // priprema uspije, razmjena kreće odmah, sama, preko WEB synca; kad ne

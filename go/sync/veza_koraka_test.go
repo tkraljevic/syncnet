@@ -1,9 +1,7 @@
 package sync
 
 // Veza dodatnog koraka razgovora, bez druge razmjene: ista lokalna mreža,
-// mreže sučelja i ponavljanje razgovora zbog koraka. Ogradu dijelova karte
-// po putu provjerava TestOgradaDijelovaPoPutu (karta_ograda_test.go), a
-// testovi karte s dva čvora su u karta_razgovor_mreza_test.go.
+// mreže sučelja i ponavljanje razgovora zbog koraka.
 
 import (
 	"context"
@@ -87,6 +85,41 @@ func TestIstaLokalnaMreza(t *testing.T) {
 	mrezeSucelja = func() [][]*net.IPNet { return nil }
 	if istaLokalnaMreza(v) {
 		t.Error("bez sučelja veza je u istoj lokalnoj mreži")
+	}
+}
+
+// Lokalna mreža po adresi druge strane: pronalaženje jest, privatna adresa
+// jest, a dolazna veza s ovog računala nije, jer tako stiže i ono što
+// posrednik na njemu prosljeđuje s interneta. Odlazna na ovo računalo jest.
+func TestPutULokalnojMrezi(t *testing.T) {
+	s := rubniCvor(t, "laptop-a")
+	kljuc := rubniCvor(t, "cvor-a").node.key
+	for _, c := range []struct {
+		udaljena         string
+		put              syncnet.Put
+		odlazna, dolazna bool
+	}{
+		{"192.168.1.20:4710", syncnet.PutAdresa, true, true},
+		{"203.0.113.7:4710", syncnet.PutAdresa, false, false},
+		{"127.0.0.1:4710", syncnet.PutAdresa, true, false},
+		{"[::1]:4710", syncnet.PutAdresa, true, false},
+		{"[::ffff:127.0.0.1]:4710", syncnet.PutAdresa, true, false},
+		{"203.0.113.7:4710", syncnet.PutLAN, true, true},
+		{"192.168.1.20:4710", syncnet.PutTailscale, false, false},
+		{"192.168.1.20:4710", syncnet.PutKrozTunel, false, false},
+	} {
+		v := vezaIzMreze(t, s, kljuc, "192.168.1.5", c.udaljena)
+		v.Put = c.put
+		for _, zvao := range []bool{true, false} {
+			zelim := c.dolazna
+			if zvao {
+				zelim = c.odlazna
+			}
+			veza := vezaRazgovora{c: v, zvao: zvao}
+			if got := veza.LokalnaMreza(); got != zelim || veza.Put() != c.put || veza.Pozivatelj() != zvao {
+				t.Errorf("%s (%s), odlazna %v: lokalna mreža %v", c.udaljena, c.put, zvao, got)
+			}
+		}
 	}
 }
 

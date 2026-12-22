@@ -406,7 +406,7 @@ func TestUpisPreskaceNeispravnePrimljene(t *testing.T) {
 	if got := strings.Join(povrsina, " "); got != "z1 z5" {
 		t.Errorf("površina je dobila %q", got)
 	}
-	if n, redak := dnevnik.broj(); n != 3 || strings.Contains(redak, "Ivan") {
+	if n, redak := dnevnik.broj(); n != 3 || strings.Contains(redak, "Prezime") {
 		t.Errorf("dnevnik: %d, %q", n, redak)
 	}
 	// uvoz je u dnevniku uvoz, ne razmjena; autora piše druga strana, pa

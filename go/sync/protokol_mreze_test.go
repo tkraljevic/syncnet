@@ -271,8 +271,8 @@ func TestOznakeFormataStalne(t *testing.T) {
 			t.Errorf("%s: oznaka %q (%v), očekivano \"v\": %q:\n%s", d.ime, v.V, err, d.oznaka, d.sadrzaj)
 		}
 	}
-	// izmišljeni kod i sol; vrijednost je izračunata zasebno, da izmjena
-	// izvoda ne prođe neopaženo
+	// izmišljeni kod i sol; vrijednost je izračunata starijim kodom,
+	// koji je sol imao upisanu u kljucIzKoda
 	kljuc, err := kljucIzKoda("7KQ4-M2XD", []byte("izmisljena-sol16"))
 	if err != nil || hex.EncodeToString(kljuc) != "94bebe52a159acc1b7cd0b4b4dafa0495a072177489de026fffb1b9fb401dea5" {
 		t.Errorf("ključ iz koda %x (%v)", kljuc, err)

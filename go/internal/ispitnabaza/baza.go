@@ -9,9 +9,10 @@ package ispitnabaza
 import (
 	"database/sql"
 	"errors"
-	"io/fs"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"github.com/tkraljevic/syncnet/go/internal/adresabaze"
@@ -198,29 +199,26 @@ var predlozak = sync.OnceValues(func() ([]byte, error) {
 	return os.ReadFile(put)
 })
 
-// BazaIzPredloska otvara bazu s knjigom i svim tablicama. Bazu koja već
-// postoji ne prepisuje, nego joj doda tablice kojih nema.
+// BazaIzPredloska stvori novu bazu s knjigom i svim tablicama u datoteci
+// put i otvori je. Datoteku koja već postoji odbija, a isto tako :memory: i
+// adresu file:, jer predložak može biti samo datoteka.
 func BazaIzPredloska(put string) (*sql.DB, error) {
-	_, err := os.Stat(put)
-	nova := errors.Is(err, fs.ErrNotExist)
-	if nova {
-		prazna, err := predlozak()
-		if err != nil {
-			return nil, err
-		}
-		if err := os.WriteFile(put, prazna, 0o600); err != nil {
-			return nil, err
-		}
+	if put == ":memory:" || strings.HasPrefix(put, "file:") {
+		return nil, fmt.Errorf("baza iz predloška mora biti datoteka, a ne %q", put)
 	}
-	b, err := OpenDB(put)
-	if err != nil || nova {
-		return b, err
-	}
-	if err := InitSchema(b); err != nil {
-		b.Close()
+	prazna, err := predlozak()
+	if err != nil {
 		return nil, err
 	}
-	return b, nil
+	f, err := os.OpenFile(put, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	_, err = f.Write(prazna)
+	if err := errors.Join(err, f.Close()); err != nil {
+		return nil, err
+	}
+	return OpenDB(put)
 }
 
 // Adresa je adresa baze s dodatnim postavkama

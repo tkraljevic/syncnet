@@ -11,8 +11,8 @@ Iz ostalih paketa (`syncnet`, `ledger`, `blobs`, `nettest`, `natsim`,
 | | Datoteke | Testovi |
 |---|---|---|
 | `sync` u goCOP-u | 156 | 747 |
-| preneseno | 101 | 545 |
-| izostavljeno | 55 | 202 |
+| preneseno | 102 | 547 |
+| izostavljeno | 54 | 200 |
 
 ## Ispitna shema
 
@@ -39,7 +39,11 @@ nema.
 - uparivanje dvaju čvorova preko mreže od početka do kraja, s primjenom
   primljenog u tablice;
 - dio testova sadržaja po otisku, skraćene delte i prijenosa datotekom koji
-  trebaju goCOP-ove zapise.
+  trebaju goCOP-ove zapise;
+- potpis potvrde prava (`PotpisiPotvrdu`, `DrziKljucMreze`,
+  `NakonKljucaMreze`) i zapis događaja s ključem mreže
+  (`kljuc_dogadjaj.go`);
+- radnja aplikacije pri primanju u mrežu (`PostaviPriPrimanjuUMrezu`).
 
 Testovi karte bez interneta ostaju u goCOP-u i inače, jer je karta stvar
 aplikacije.
@@ -67,7 +71,6 @@ razloga nije nužno potpun.
 | `izmjena_cvora_test.go` | uvozi goCOP: `repository` | `TestIzmjenaCvoraCekaUpisPrimljenog`, `TestIzmijeniCvorRubovi` |
 | `kljuc_dogadjaj_test.go` | treba primjenu članstava i ovlasti iz knjige u tablice | `TestDogadjajiKljuca`, `TestSkupineObavijesti`, `TestCekanjeObavijesti` |
 | `kljuc_kopija_test.go` | treba primjenu članstava i ovlasti iz knjige u tablice | `TestKopijaKljucaMreze`, `TestKopijaKljucaKadDiskIBazaNeRade`, `TestImeDatotekeKopije`, `TestUpozorenjaKljucaMreze`, `TestIzdajVlastituOvlastRubovi` |
-| `mreza_kljuc_test.go` | uvozi goCOP: `db` | `TestOsnivanjePreuzimaZateceniKljuc`, `TestOsvjeziSebeMijenjaSamoNaziv` |
 | `obnova_obavijest_test.go` | treba primjenu članstava i ovlasti iz knjige u tablice | `TestObavijestiRoka`, `TestVlastitaOvlastRacunalaSKljucem`, `TestObavijestiRokaKadBazaNeRadi` |
 | `obnova_rubovi_test.go` | treba primjenu članstava i ovlasti iz knjige u tablice | `TestZahtjevPodTudjimImenom`, `TestObnovaKadBazaNeRadi`, `TestNeuspjelaObnovaNaZahtjev`, `TestOvlastKojaSeNeObnavlja`, `TestObnovaSamoUzUspjesnuRazmjenu`, `TestUpozorenjaRokova`, `TestTekstClanstvaSKljucem`, `TestZahtjevObnoveIzBuducnosti` |
 | `obnova_test.go` | treba primjenu članstava i ovlasti iz knjige u tablice | `TestRokZa`, `TestPricuvaNakonIsteka`, `TestObnovaPrekoPosrednika`, `TestOpozvanClanNeDobivaObnovu`, `TestPrimateljUPricuviNePrima`, `TestOvlastSeObnavljaNaZahtjev`, `TestOsnivacObnavljaSebe`, `TestZahtjevObnoveRubovi` |
@@ -81,7 +84,7 @@ razloga nije nužno potpun.
 | `podmetnuto_clanstvo_test.go` | uvozi goCOP: `razmjenarijecima` | `TestPrimateljNePreuzimaTudjeIme`, `TestDvojnikKojegJePrimioPrimateljNeZauzimaIme`, `TestKrivotvorenoClanstvoNeIskljucujeClana`, `TestKrivotvorenoClanstvoNeOtvaraImeZaDvojnika` |
 | `potvrda_prava_test.go` | uvozi goCOP: `models`, `repository` | `TestPotvrdaPravaKrozRazmjenu`, `TestPotvrdaPravaKrozStarijiProgram`, `TestPotvrdaPravaPotpisIKljuc` |
 | `prava_na_potvrdi_test.go` | uvozi goCOP: `models`, `repository` | `TestUvozPromjenePravaCekaPotvrdu` |
-| `pri_primanju_test.go` | treba primjenu članstava i ovlasti iz knjige u tablice | `TestUpisMrezeBezSpojnice`, `TestNastavakPrimanjaTekNakonUpisa` |
+| `pri_primanju_test.go` | uvozi goCOP: `db` (početni podaci) | `TestUpisMrezeBezSpojnice`, `TestNastavakPrimanjaTekNakonUpisa` |
 | `primanje_test.go` | uvozi goCOP: `db` | `TestNeovlastenaPotvrdaNePrimaUMrezu` |
 | `punjenje_razmjena_test.go` | uvozi goCOP: `db`, `repository` | `TestPunjenjeStizeRacunaluBezImenika`, `TestPunjenjePrimljenogRacunalaNeVracaDatoteke`, `TestOsnivanjeSaZatecenimKljucemOdbacujePunjenje`, `TestPrimanjeBezOdbacivanjaPunjenjaNijeUpisano`, `TestUpisiMrezuGreske` |
 | `zapis_pravila_cuvanja_test.go` | uvozi goCOP: `db`, `pravilocuvanja` | `TestZapisPravilaCuvanjaStalan` |
@@ -97,16 +100,6 @@ razloga nije nužno potpun.
 | `potpis_verzije_put_test.go` | treba pomoćnike iz `peers_test.go`, `sadrzaj_test.go` | `TestPotpisVerzijeKruzniPut` |
 | `skracena_delta_test.go` | treba pomoćnike iz `peers_test.go`, `sadrzaj_test.go` | `TestSkracenaDeltaSNazvaneStraneNastavljaOdmah` |
 | `znanje_razmjena_test.go` | treba pomoćnike iz `inacica_razmjena_test.go`, `karta_zakljucano_test.go`, `peers_test.go`, `sadrzaj_test.go` | `TestRazmjenaNosiZnanje`, `TestRazmjenaNosiZnanjeSKartom` |
-
-### Rupe u nizu i granica odbijenih
-
-| Datoteka | Zašto je vani | Testovi |
-|---|---|---|
-
-### Potpis autora verzije
-
-| Datoteka | Zašto je vani | Testovi |
-|---|---|---|
 
 ### Sadržaj (blobs) u razmjeni
 
@@ -132,16 +125,6 @@ razloga nije nužno potpun.
 | `cop_karta_uvoz_test.go` | uvozi goCOP: `models`, `vektorskakarta` | `TestPaketKarteIzmedjuCvorovaMreze`, `TestPaketKarteOdbija`, `TestPaketKarteRubovi`, `TestSpremiKartuRacunaDijelove`, `TestPaketKarteNeBrisePostojecuKartuKadOtisakNeOdgovara`, `TestPonovljeniUvozKarteNeOstavljaDuplikate` |
 | `cop_mreza_test.go` | uvozi goCOP: `obracun`, `repository` | `TestUvozCopaBezMrezeSamoVlastiti`, `TestUvozCopaSamoIzSvojeMreze`, `TestVlastitiKljuc` |
 | `cop_test.go` | uvozi goCOP: `models`, `repository` | `TestCopIzdanjeKanalaPutujeDatotekom` |
-
-### Putovi i veze: Tailscale, lokalna mreža, WEB sync, raspored, upis
-
-| Datoteka | Zašto je vani | Testovi |
-|---|---|---|
-
-### Ploča, dnevnik i zapis odbijenoga
-
-| Datoteka | Zašto je vani | Testovi |
-|---|---|---|
 
 ### Pretplate i kanali
 

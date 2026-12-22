@@ -39,7 +39,7 @@ func (s *Service) ZadajMogucnosti(oznake ...string) {
 	s.mogucnosti = func() []string { return slices.Clone(oznake) }
 }
 
-// Pomoćnici za testove iz paketa sync_test: čvorovi, mreža i razgovor, i opće
+// Pomoćnici za testove izvan ovog paketa: čvorovi, mreža i razgovor, i opće
 // stvari o dodatnom koraku.
 
 // Čvorovi i mreža (petlja_test.go, rubovi_test.go, cop_rubovi_test.go)
@@ -292,7 +292,7 @@ func ProcitajCop(b []byte) error {
 	return err
 }
 
-// Dodatni korak iznutra, za testove karte u peers_test: što je prijavljeno,
+// Dodatni korak iznutra, za testove aplikacije: što je prijavljeno,
 // što čvor javlja u granici i u pozdravu WEB synca, i veza koraka za vezu
 // razgovora
 
