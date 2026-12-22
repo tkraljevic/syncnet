@@ -19,6 +19,21 @@ u vektorima pojavi nešto čega nema ni na jednom popisu.
 
 Fuzz ciljevi su u mapi [fuzz](fuzz/README.md).
 
+## Promjene javnog oblika
+
+Ovdje pišu promjene zbog kojih aplikacija mora mijenjati svoj kod. Izdanja još
+nema, pa vrijede od zadnjeg stanja grane `main`.
+
+- `PairingSessionSlot::take_pending` prima kod koji je čovjek usporedio i vraća
+  `Result`. Uz drugi kod vraća `PairingError::OtherCode`, a uparivanje i dalje
+  čeka odluku. Kod se uzima sa zaslona na kojem je čovjek potvrdio, a ne
+  ponovno iz `snapshot`. Uparivanje se odbija sa `stop_listening`, bez koda.
+- `PairingSessionSlot::dial` odmah prekida čekanje, i kad poziv ne uspije.
+  Drugi poziv na istu adresu dok prvi traje vraća grešku, a poziv na drugu
+  adresu zamijeni prvi.
+- `PairingError` ima nove vrijednosti `AlreadyPairing`, `Superseded`,
+  `NoPendingPairing` i `OtherCode`.
+
 ## Što još ostaje za dovršiti
 
 - logika razgovora inačice 1 i opća knjiga dolaze u sljedećoj fazi. Biblioteka
