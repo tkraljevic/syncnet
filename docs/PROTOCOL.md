@@ -958,7 +958,9 @@ A message other than the one the conversation is waiting for is a
 conversation error.
 
 A conversation with the same computer is repeated at once while the delta
-is full or truncated, but only while the state keeps moving.
+is full or truncated. The run stops when two conversations in a row do not
+move the state. One is not enough: the message may have carried only versions
+that wait, and the next one starts after them (section 14.1).
 
 ## 11. Messages and fields
 
@@ -1454,11 +1456,14 @@ stall: versions that wait for signature verification (section 11) do not move th
 receiver's frontier, so they could fill the message every time, and the key with
 the membership they wait for would never get its turn. The sender remembers where
 to start by the public key of the other side. Memory is enough, and nothing of
-this is visible on the wire. The last version sent can also come from gap filling
-(section 14.3); the next delta then starts after its key.
+this is visible on the wire. "Start from the first key" must be remembered
+separately, not as an empty string: the empty string is the key of an author
+without a name in the empty channel. The last version sent can also come from
+gap filling (section 14.3); the next delta then starts after its key.
 
-This does not help within one key. If 5000 or more versions wait in it, what comes
-after them does not arrive until they are applied. So a membership must also stay
+This does not help within one key. If 5000 or more versions wait in it, or fewer that
+fill the message by themselves (32 MiB), what comes after them does not arrive
+until they are applied. So a membership must also stay
 in the ledger under the key of the computer that issued it. History pruning must
 not delete it there.
 

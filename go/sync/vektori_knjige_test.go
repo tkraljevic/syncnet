@@ -80,7 +80,7 @@ type vektorProvjere struct {
 
 type vektorDelte struct {
 	Opis    string            `json:"opis"`
-	Pocetak string            `json:"pocetak"` // iza kojeg ključa delta kreće
+	Pocetak *string           `json:"pocetak"` // iza kojeg ključa delta kreće; null od prvog
 	Granica map[string]string `json:"granica"` // tuđa
 	Kanali  []string          `json:"kanali"`  // što druga strana želi; null znači sve
 	Najvise int               `json:"najviseKljucu"`
@@ -94,8 +94,9 @@ type vektorDelte struct {
 	Neispravne    []string `json:"neispravne"`
 	Skraceno      bool     `json:"skraceno"`
 	// IduciPocetak je pocetak sljedeće delte: ključ zadnje poslane verzije
-	// kad je delta skraćena, inače prazan
-	IduciPocetak string `json:"iduciPocetak"`
+	// kad je delta skraćena, inače null. Prazan niz je ključ autora bez
+	// imena u zajedničkom kanalu.
+	IduciPocetak *string `json:"iduciPocetak"`
 }
 
 type vektorSlanja struct {
@@ -277,6 +278,8 @@ func knjigaVektora() []redakKnjige {
 		bezEntiteta,
 		redak(18, 19, "Racunalo-z", "", "s-15", `{"n":8}`),
 		redak(19, 20, "računalo-č", kanal8, "s-16", `{"n":9}`),
+		// autor bez imena u zajedničkom kanalu: ključ je prazan niz
+		redak(27, 28, "", "", "s-23", `{"n":19}`),
 	}
 }
 
@@ -496,24 +499,50 @@ func delteVektora(t *testing.T, rec *ledger.Recorder) []vektorDelte {
 		{"početak usred popisa", "racunalo-b|" + kanal7},
 		{"početak kojeg nema među ključevima", "racunalo-a0"},
 		{"početak iza svih ključeva daje red od prvog", "z"},
-		{"početak ispred svih ključeva daje red od prvog", "A"},
+		{"prazan početak je ključ autora bez imena: taj ključ ide na kraj", ""},
+		{"početak odmah iza praznog ključa", "A"},
 		{"iza racunalo-a ide racunalo-a1", "racunalo-a"},
 		{"iza racunalo-a1 ide racunalo-a|primjer/7/2026", "racunalo-a1"},
 		{"iza zadnjeg ključa u ASCII-ju ide ključ s č", "racunalo-i"},
 		{"početak je zadnji ključ, s č", "računalo-č|" + kanal8},
 	} {
-		delte = append(delte, vektorDelte{Opis: p.opis, Pocetak: p.pocetak, Najvise: 5000, OgradaBajtova: mb})
+		delte = append(delte, vektorDelte{Opis: p.opis, Pocetak: &p.pocetak, Najvise: 5000, OgradaBajtova: mb})
 	}
 	delte = append(delte,
-		vektorDelte{Opis: "početak uz želje i granicu druge strane", Pocetak: "racunalo-a|" + kanal7, Najvise: 5000, OgradaBajtova: mb,
+		vektorDelte{Opis: "početak uz želje i granicu druge strane", Pocetak: new("racunalo-a|" + kanal7), Najvise: 5000, OgradaBajtova: mb,
 			Kanali: []string{"", kanal7}, Granica: map[string]string{"racunalo-a": oznakaU(0, 1)}},
-		vektorDelte{Opis: "rez usred ključa: sljedeća delta kreće iza tog ključa", Pocetak: "racunalo-a1", Najvise: 5000, OgradaBajtova: 300},
-		vektorDelte{Opis: "prvi ključ iza početka ima samo neispravne verzije", Pocetak: c8, Najvise: 5000, OgradaBajtova: 1},
-		vektorDelte{Opis: "ključ pročitan preko neispravnih ide na kraj, a krug kreće iza početka", Pocetak: "racunalo-b|" + kanal7, Najvise: 2, OgradaBajtova: mb})
+		vektorDelte{Opis: "rez usred ključa: sljedeća delta kreće iza tog ključa", Pocetak: new("racunalo-a1"), Najvise: 5000, OgradaBajtova: 300},
+		vektorDelte{Opis: "prvi ključ iza početka ima samo neispravne verzije", Pocetak: new(c8), Najvise: 5000, OgradaBajtova: 1},
+		vektorDelte{Opis: "ključ pročitan preko neispravnih ide na kraj, a krug kreće iza početka", Pocetak: new("racunalo-b|" + kanal7), Najvise: 2, OgradaBajtova: mb},
+		vektorDelte{Opis: "rez iza prve verzije ključa pročitanog preko neispravnih: sljedeća delta kreće iza tog ključa, a ne iza zadnjeg redovnog",
+			Najvise: 2, OgradaBajtova: ogradaURepu(t, rec, 2, oznakaU(16*time.Second, 17))})
 	for i := range delte {
 		izracunajDeltu(t, rec, &delte[i])
 	}
 	return append(delte, krugDelti(t, rec)...)
+}
+
+// ogradaURepu je ograda u koju stane točno do zadane verzije delte bez
+// početka
+func ogradaURepu(t *testing.T, rec *ledger.Recorder, najvise int, oznaka string) (zbroj int) {
+	t.Helper()
+	procitano, err := deltaIzKnjige(context.Background(), rec, nil, nil, nil, najvise)
+	if err != nil {
+		t.Fatal(err)
+	}
+	poslano, _, _ := ogradiDeltu(procitano, najviseBajtovaDelte)
+	for _, v := range poslano {
+		b, err := zaSlanje(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		zbroj += len(b) + 1
+		if v.VersionID == oznaka {
+			return zbroj
+		}
+	}
+	t.Fatalf("verzije %s nema među poslanima", oznaka)
+	return 0
 }
 
 // krugDelti su poruke jedna za drugom kad druga strana ništa ne upiše, a u
@@ -524,12 +553,16 @@ func krugDelti(t *testing.T, rec *ledger.Recorder) []vektorDelte {
 	t.Helper()
 	var krug []vektorDelte
 	bilo := map[string]bool{}
-	for pocetak := ""; !bilo[pocetak]; {
-		bilo[pocetak] = true
+	for pocetak := (*string)(nil); pocetak == nil || !bilo[*pocetak]; {
+		if pocetak != nil {
+			bilo[*pocetak] = true
+		}
 		d := vektorDelte{Opis: fmt.Sprintf("krug kad druga strana ništa ne upiše, %d. poruka", len(krug)+1), Pocetak: pocetak, Najvise: 5000, OgradaBajtova: 1}
 		izracunajDeltu(t, rec, &d)
 		krug = append(krug, d)
-		pocetak = d.IduciPocetak
+		if pocetak = d.IduciPocetak; pocetak == nil {
+			t.Fatalf("%s: delta nije skraćena", d.Opis)
+		}
 	}
 	sve, err := rec.Delta(context.Background(), nil, nil, 5000)
 	if err != nil {

@@ -63,7 +63,7 @@ type razgovorSCvorom struct {
 	// za upis i bira želje
 	myWants Wants
 	moja    frontierMsg // granica ovog čvora, složena prije prve poruke
-	pocetak string      // iza kojeg ključa kreće delta ovog čvora (pocetak_delte.go)
+	pocetak *string     // iza kojeg ključa kreće delta ovog čvora (pocetak_delte.go)
 	// prekoTailscalea se odluči jednom, prije prve poruke
 	prekoTailscalea bool
 	// theirs je granica druge strane; nakon delti pomaknuta za poslano i

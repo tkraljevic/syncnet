@@ -130,7 +130,7 @@ type Service struct {
 	skracene sync.Map // *razmjena.Conn → bool
 	josIma   sync.Map // nodeID → bool, iz zadnjeg SyncWith
 	// poceci: iza kojeg ključa kreće sljedeća delta za čvor (pocetak_delte.go)
-	poceci sync.Map // javni ključ druge strane → string
+	poceci sync.Map // javni ključ druge strane → *string
 	// otisci: otisak stanja s početka zadnjeg razgovora po čvoru
 	// (napredak.go), iz zadnjeg SyncWith
 	otisci sync.Map // nodeID → string
@@ -1450,14 +1450,15 @@ const najviseKrugovaPrekoNeispravnih = 20
 
 // deltaZa je ono što drugi čvor prema svojoj granici još nema, samo u
 // kanalima koje prati, s ključevima pročitanima preko neispravnih verzija
-// (prekoNeispravnih); kreće iza ključa pocetak (ledger.Recorder.DeltaIza)
-func (s *Service) deltaZa(ctx context.Context, pocetak string, theirs frontierMsg) ([]ledger.Version, error) {
+// (prekoNeispravnih); kreće iza ključa pocetak, a uz nil od prvog
+// (ledger.Recorder.DeltaIza)
+func (s *Service) deltaZa(ctx context.Context, pocetak *string, theirs frontierMsg) ([]ledger.Version, error) {
 	return deltaIzKnjige(ctx, s.rec, pocetak, theirs.Frontier, s.wantsFunc(ctx, theirs.Wants), NajviseVerzijaPoRazmjeni)
 }
 
 // deltaIzKnjige je delta prema granici druge strane, s najviše najvise
 // verzija po ključu, a ključ bez ijedne ispravne pročitan je dalje
-func deltaIzKnjige(ctx context.Context, rec *ledger.Recorder, pocetak string, granica map[string]string, zeli func(string) bool, najvise int) ([]ledger.Version, error) {
+func deltaIzKnjige(ctx context.Context, rec *ledger.Recorder, pocetak *string, granica map[string]string, zeli func(string) bool, najvise int) ([]ledger.Version, error) {
 	delta, err := rec.DeltaIza(ctx, pocetak, granica, zeli, najvise)
 	if err != nil {
 		return nil, err

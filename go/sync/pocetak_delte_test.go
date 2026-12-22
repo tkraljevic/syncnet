@@ -14,31 +14,46 @@ func TestIduciPocetak(t *testing.T) {
 	for _, c := range []struct {
 		poslano  []ledger.Version
 		skraceno bool
-		zelim    string
+		zelim    *string
 	}{
-		{v, true, "cvor-b|primjer/7/2026"},
-		{v[:1], true, "cvor-a"},
-		{v, false, ""},
-		{nil, true, ""},
+		{v, true, new("cvor-b|primjer/7/2026")},
+		{v[:1], true, new("cvor-a")},
+		{[]ledger.Version{{}}, true, new("")}, // autor bez imena, zajednički kanal
+		{v, false, nil},
+		{nil, true, nil},
 	} {
-		if got := iduciPocetak(c.poslano, c.skraceno); got != c.zelim {
-			t.Errorf("%d poslanih, skraćeno %v: %q, želim %q", len(c.poslano), c.skraceno, got, c.zelim)
+		if got := iduciPocetak(c.poslano, c.skraceno); opisPocetka(got) != opisPocetka(c.zelim) {
+			t.Errorf("%d poslanih, skraćeno %v: %s, želim %s", len(c.poslano), c.skraceno, opisPocetka(got), opisPocetka(c.zelim))
 		}
 	}
 }
 
-// cekaClanstvo izjednači dva člana iste mreže i prvome u knjigu upiše tri
-// potpisane verzije autora autor-novi, čiji je ključ ispred svih ostalih.
+// opisPocetka razlikuje početak kojeg nema od praznog ključa
+func opisPocetka(p *string) string {
+	if p == nil {
+		return "bez početka"
+	}
+	return fmt.Sprintf("iza %q", *p)
+}
+
+// cekaClanstvo je cekaClanstvoAutora za autora autor-novi
+func cekaClanstvo(t *testing.T, a, b *Service) (autor ed25519.PublicKey, cekaju []ledger.Version) {
+	t.Helper()
+	return cekaClanstvoAutora(t, a, b, "autor-novi")
+}
+
+// cekaClanstvoAutora izjednači dva člana iste mreže i prvome u knjigu upiše
+// tri potpisane verzije zadanog autora, čiji je ključ ispred svih ostalih.
 // Drugi za tog autora još nema članstvo, pa te verzije kod njega čekaju. U
 // poruku stane jedna verzija.
-func cekaClanstvo(t *testing.T, a, b *Service) (autor ed25519.PublicKey, cekaju []ledger.Version) {
+func cekaClanstvoAutora(t *testing.T, a, b *Service, ime string) (autor ed25519.PublicKey, cekaju []ledger.Version) {
 	t.Helper()
 	a.SetWantsAll(true)
 	b.SetWantsAll(true)
 	izjednaci(t, a, b)
 	autor, kljuc := noviKljuc(t)
 	for i := range 3 {
-		cekaju = append(cekaju, potpisanaProbe(t, kljuc, "autor-novi", entitetProbe, fmt.Sprint("n", i), `{"n":1}`))
+		cekaju = append(cekaju, potpisanaProbe(t, kljuc, ime, entitetProbe, fmt.Sprint("n", i), `{"n":1}`))
 	}
 	if n, err := a.rec.Apply(ctxRub, cekaju); err != nil || n != len(cekaju) {
 		t.Fatalf("priprema: %d, %v", n, err)
@@ -75,8 +90,8 @@ func TestClanstvoIzaVerzijaKojeCekaju(t *testing.T) {
 					t.Errorf("%s nije stigla s potpisom: %+v", v.EntityID, u)
 				}
 			}
-			if p := a.pocetakDelte(syncnet.PublicKeyString(b.javni())); p != "" {
-				t.Errorf("sve je poslano, a početak je %q", p)
+			if p := a.pocetakDelte(syncnet.PublicKeyString(b.javni())); p != nil {
+				t.Errorf("sve je poslano, a delta kreće %s", opisPocetka(p))
 			}
 		})
 	}
@@ -102,23 +117,28 @@ func zaostatak(t *testing.T, a, b *Service, n int) (stiglo func() int) {
 }
 
 // Jedan ključ koji čeka i sam puni poruku ne zaustavi krug: zaostatak iza
-// njega stigne cijeli u jednoj razmjeni
+// njega stigne cijeli u jednoj razmjeni. Vrijedi i za autora bez imena, čiji
+// je ključ u zajedničkom kanalu prazan niz.
 func TestZaostatakIzaKljucaKojiCeka(t *testing.T) {
-	par := clanovi(t, "cvor-a", "laptop-a")
-	a, b := par[0], par[1]
-	_, cekaju := cekaClanstvo(t, a, b)
-	stiglo := zaostatak(t, a, b, 6)
-	ishod := jednaRazmjena(t, a, b)
-	if n := stiglo(); n != 6 {
-		t.Errorf("stiglo %d od 6: %+v", n, ishod)
-	}
-	if ishod.Krugova > 20 {
-		t.Errorf("previše razgovora: %+v", ishod)
-	}
-	for _, v := range cekaju {
-		if imaVerziju(t, b, v.VersionID) {
-			t.Errorf("%s je u knjizi bez članstva autora", v.EntityID)
-		}
+	for _, autor := range []string{"autor-novi", ""} {
+		t.Run(fmt.Sprintf("autor %q", autor), func(t *testing.T) {
+			par := clanovi(t, "cvor-a", "laptop-a")
+			a, b := par[0], par[1]
+			_, cekaju := cekaClanstvoAutora(t, a, b, autor)
+			stiglo := zaostatak(t, a, b, 6)
+			ishod := jednaRazmjena(t, a, b)
+			if n := stiglo(); n != 6 {
+				t.Errorf("stiglo %d od 6: %+v", n, ishod)
+			}
+			if ishod.Krugova > 20 {
+				t.Errorf("previše razgovora: %+v", ishod)
+			}
+			for _, v := range cekaju {
+				if imaVerziju(t, b, v.VersionID) {
+					t.Errorf("%s je u knjizi bez članstva autora", v.EntityID)
+				}
+			}
+		})
 	}
 }
 

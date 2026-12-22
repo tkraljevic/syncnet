@@ -19,25 +19,26 @@ package sync
 import "github.com/tkraljevic/syncnet/go/ledger"
 
 // iduciPocetak je ključ iza kojeg kreće sljedeća delta: ključ zadnje
-// poslane verzije kad je delta skraćena, a inače prazan, od prvog ključa
-func iduciPocetak(poslano []ledger.Version, skraceno bool) string {
+// poslane verzije kad je delta skraćena, a inače nil, od prvog ključa.
+// Prazan niz je valjan početak: ključ autora bez imena u praznom kanalu.
+func iduciPocetak(poslano []ledger.Version, skraceno bool) *string {
 	if !skraceno || len(poslano) == 0 {
-		return ""
+		return nil
 	}
 	zadnja := poslano[len(poslano)-1]
-	return ledger.FrontierKey(zadnja.NodeID, zadnja.Channel)
+	return new(ledger.FrontierKey(zadnja.NodeID, zadnja.Channel))
 }
 
-// pocetakDelte je zapamćeni početak za drugu stranu, prazan bez njega
-func (s *Service) pocetakDelte(kljuc string) string {
+// pocetakDelte je zapamćeni početak za drugu stranu, nil bez njega
+func (s *Service) pocetakDelte(kljuc string) *string {
 	v, _ := s.poceci.Load(kljuc)
-	pocetak, _ := v.(string) // spremaju se samo stringovi
+	pocetak, _ := v.(*string) // spremaju se samo *string
 	return pocetak
 }
 
 // zapamtiPocetak zapamti početak sljedeće delte za drugu stranu
-func (s *Service) zapamtiPocetak(kljuc, pocetak string) {
-	if pocetak == "" {
+func (s *Service) zapamtiPocetak(kljuc string, pocetak *string) {
+	if pocetak == nil {
 		s.poceci.Delete(kljuc)
 		return
 	}

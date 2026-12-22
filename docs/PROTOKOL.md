@@ -874,7 +874,9 @@ Razgovor je uspješan i kad odgovor ne stigne.
 Poruka koja nije ona koju razgovor čeka je greška razgovora.
 
 Razgovor s istim računalom ponavlja se odmah dok je delta puna ili
-skraćena, ali samo dok se stanje pomiče.
+skraćena. Krug staje kad dva razgovora zaredom ne pomaknu stanje. Jedan nije
+dovoljan: poruka je mogla nositi samo verzije koje čekaju, a sljedeća kreće
+iza njih (odjeljak 14.1).
 
 ## 11. Poruke i polja
 
@@ -1346,11 +1348,14 @@ kreće od prvog ključa. Bez toga razmjena može zapeti: verzije koje čekaju
 provjeru potpisa (odjeljak 11) ne pomiču granicu primatelja, pa bi svaki
 put same popunile poruku, a ključ s članstvom koje čekaju ne bi došao na
 red. Odakle kreće, pošiljatelj pamti po javnom ključu druge strane. Dovoljna
-je memorija, a na žici se to ne vidi. Zadnja poslana verzija može biti i iz
-popune rupa (odjeljak 14.3), pa sljedeća delta tada kreće iza njezina ključa.
+je memorija, a na žici se to ne vidi. „Kreće od prvog ključa” treba pamtiti
+zasebno, a ne kao prazan niz: prazan niz je ključ autora bez imena u praznom
+kanalu. Zadnja poslana verzija može biti i iz popune rupa (odjeljak 14.3), pa
+sljedeća delta tada kreće iza njezina ključa.
 
 To ne pomaže unutar jednog ključa. Ako u njemu čeka 5000 ili više verzija,
-ono iza njih ne stiže dok se one ne upišu. Zato članstvo mora ostati u
+ili manje njih koje same popune poruku (32 MiB), ono iza njih ne stiže dok se
+one ne upišu. Zato članstvo mora ostati u
 knjizi i u ključu računala koje ga je izdalo. Čišćenje povijesti ondje ga
 ne smije obrisati.
 
