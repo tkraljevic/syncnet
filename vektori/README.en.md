@@ -182,7 +182,7 @@ names and payloads are made up. Results refer to versions by their id
   key of an author without a name in the empty channel. `iduciPocetak` is the
   `pocetak` of the next delta for the same side: the key of the last version
   sent when the delta was cut, otherwise `null`. These examples have no gap
-  filling; it has its own start (section 14.1). The last examples are one full
+  filling; it is in `delteSPopunom`. The last examples are one full
   circle of messages when the other side stores nothing. `najviseKljucu` is the
   most versions per key and `ogradaBajtova` is the largest delta.
   `procitano` is what the ledger returns, in order, `poslano` is what goes
@@ -191,6 +191,16 @@ names and payloads are made up. Results refer to versions by their id
   `skraceno` means that the byte limit cut the delta. Processing stops at
   the first valid version that does not fit, so invalid versions after it
   are not listed;
+- `delteSPopunom`: the same, when the other side also asks for gaps (`trazi`,
+  per key the range after `od` up to and including `do`). It wants all
+  channels, and at most 5000 versions go per key. This computer vouches for
+  everything it has. The start and the next start have three parts (section
+  14.1): `redovni` and `popuna` are the keys after which each part starts, and
+  `popunaPrva` means that gap filling goes before the regular part.
+  `procitano` is already in that order. Gap filling with only invalid versions
+  sends nothing, but it counts as present, so it goes first the next time. The
+  last examples are messages one after another, until the starts repeat, when
+  the other side stores nothing;
 - `oblikZaSlanje`: a version as it goes on the wire. Empty means that it is
   not sent;
 - `primanje`: a batch that arrives at a ledger with one row, the number of

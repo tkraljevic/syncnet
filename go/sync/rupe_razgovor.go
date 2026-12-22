@@ -103,9 +103,10 @@ func ocekujIliNista[T any](r *razgovorSCvorom, kind string) (T, error) {
 }
 
 // deltaSPopunom je delta za drugu stranu (deltaZa) s popunom njezinih rupa.
-// Popuna ide na kraj, pa rez delte (ogradiDeltu) prvo reže nju. Kad je
-// prethodna delta skraćena prije kraja popune, popuna ide na početak
-// (pocetciDelte), inače uz pune poruke ne bi došla na red nikad.
+// Popuna ide na kraj, pa rez delte (ogradiDeltu) prvo reže nju. Nakon
+// skraćene delte u kojoj je bila na kraju ide na početak, a nakon nje opet
+// na kraj (pocetciDelte.iduci), inače uz pune poruke ne bi došla na red
+// nikad.
 func (r *razgovorSCvorom) deltaSPopunom(ctx context.Context, g frontierMsg) ([]ledger.Version, error) {
 	delta, err := r.s.deltaZa(ctx, r.pocetak.redovni, g)
 	if err != nil {

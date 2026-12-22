@@ -211,16 +211,16 @@ func TestClanstvoURupiIzaVerzijaKojeCekaju(t *testing.T) {
 
 // cekajuURupi stavi tri verzije koje čekaju članstvo u rupu drugog čvora:
 // novija verzija istog autora već je kod oba, pa starije idu samo popunom
-func cekajuURupi(t *testing.T, a, b *Service, kljuc ed25519.PrivateKey) (cekaju []ledger.Version) {
+func cekajuURupi(t *testing.T, a, b *Service, kljuc ed25519.PrivateKey, ime string) (cekaju []ledger.Version) {
 	t.Helper()
-	cekaju = upisiCekaju(t, a, kljuc, "autor-novi")
-	novija := potpisanaProbe(t, kljuc, "autor-novi", entitetProbe, "novija", `{"n":1}`)
+	cekaju = upisiCekaju(t, a, kljuc, ime)
+	novija := potpisanaProbe(t, kljuc, ime, entitetProbe, "novija", `{"n":1}`)
 	for _, s := range []*Service{a, b} {
 		if n, err := s.rec.Apply(ctxRub, []ledger.Version{novija}); err != nil || n != 1 {
 			t.Fatalf("priprema: %d, %v", n, err)
 		}
 	}
-	upisiRupuTrazi(t, b, "autor-novi", raspon{Do: cekaju[2].VersionID})
+	upisiRupuTrazi(t, b, ime, raspon{Do: cekaju[2].VersionID})
 	return cekaju
 }
 
@@ -232,7 +232,7 @@ func TestClanstvoURupiIzaPopuneKojaCeka(t *testing.T) {
 	b := primateljOd(t, a)
 	autor, kljuc := noviKljuc(t)
 	clanstvo := clanstvoURupi(t, a, b, autor)
-	cekaju := cekajuURupi(t, a, b, kljuc)
+	cekaju := cekajuURupi(t, a, b, kljuc, "autor-novi")
 	for range 16 {
 		razgovaraj(t, b, a)
 	}
@@ -253,7 +253,7 @@ func TestRedovniDioUzPopunuKojaCeka(t *testing.T) {
 	b := primateljOd(t, a)
 	izjednaci(t, a, b)
 	_, kljuc := noviKljuc(t)
-	cekaju := cekajuURupi(t, a, b, kljuc)
+	cekaju := cekajuURupi(t, a, b, kljuc, "autor-novi")
 	stiglo := zaostatak(t, a, b, 3)
 	for range 8 {
 		razgovaraj(t, b, a)
@@ -284,6 +284,39 @@ func zaostatak(t *testing.T, a, b *Service, n int) (stiglo func() int) {
 			}
 		}
 		return ima
+	}
+}
+
+// Poznato ograničenje iz napredak.go: kad verzije koje čekaju pune i redovni
+// dio i popunu, dva razgovora zaredom ne donesu ništa i krug stane. Zaostatak
+// iza njih tada stiže kroz više razmjena, ali stigne cijel.
+func TestZaostatakIzaObaDijelaKojiCekaju(t *testing.T) {
+	for _, zoveServer := range []bool{true, false} {
+		t.Run(fmt.Sprintf("zove pošiljatelj %v", zoveServer), func(t *testing.T) {
+			par := clanovi(t, "cvor-a", "laptop-a")
+			a, b := par[0], par[1]
+			_, cekaju := cekaClanstvo(t, a, b)
+			_, kljuc := noviKljuc(t)
+			cekaju = append(cekaju, cekajuURupi(t, a, b, kljuc, "autor-u-rupi")...)
+			stiglo := zaostatak(t, a, b, 6)
+			zove, slusa := a, b
+			if !zoveServer {
+				zove, slusa = b, a
+			}
+			razmjena := 0
+			for ; razmjena < 12 && stiglo() < 6; razmjena++ {
+				jednaRazmjena(t, zove, slusa)
+			}
+			t.Logf("stiglo %d od 6 nakon %d razmjena", stiglo(), razmjena)
+			if n := stiglo(); n != 6 {
+				t.Errorf("stiglo %d od 6 nakon %d razmjena", n, razmjena)
+			}
+			for _, v := range cekaju {
+				if imaVerziju(t, b, v.VersionID) {
+					t.Errorf("%s je u knjizi bez članstva autora", v.EntityID)
+				}
+			}
+		})
 	}
 }
 
