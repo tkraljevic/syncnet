@@ -170,6 +170,10 @@ type Service struct {
 	// (DialPair). Uparivanje na odluku stavlja samo ono zadnje
 	// (staviNaOdluku); prekinuto po njemu zna da je zamijenjeno
 	cekanje uint64
+	// zove je adresa na koju upravo traje poziv s rednim brojem zoveBroj
+	// (DialPair); vrijedi dok je taj broj zadnji (cekanje)
+	zove     string
+	zoveBroj uint64
 
 	// mreža kojoj čvor pripada; nil dok ga netko ne primi ili dok je ne osnuje
 	network  *syncnet.NetworkKey
@@ -875,13 +879,13 @@ func (s *Service) slusajUparivanje(ctx context.Context) (*syncnet.PairResult, er
 	return syncnet.Listen(ctx, s.node.key, s.identity(), s.ports.Pair)
 }
 
-// StopListening prekida čekanje
+// StopListening prekida čekanje; poziv koji je ono upravo dočekalo odbija se
 func (s *Service) StopListening() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// bez čekanja nema što prekinuti; vlastiti poziv koji traje ide dalje
 	if s.waiting != nil {
-		s.waiting()
-		s.waiting = nil
+		s.prekiniCekanje()
 	}
 }
 
@@ -911,19 +915,17 @@ func (s *Service) prekiniUparivanje() {
 // DialPair naziva čvor koji čeka; rezultat čeka odluku čovjeka. Čekanje na
 // ovom čvoru time prestaje, i kad poziv ne uspije. Poziv koji se prekine
 // dok traje (novim čekanjem, novim pozivom ili osnivanjem mreže) odbija se
-// i vraća ErrUparivanjePrekinuto.
+// i vraća ErrUparivanjePrekinuto. Drugi poziv na istu adresu dok prvi traje
+// ne prekida ga, nego vraća ErrUparivanjeUTijeku.
 func (s *Service) DialPair(ctx context.Context, addr string) error {
-	s.mu.Lock()
-	if s.pending != nil {
-		s.mu.Unlock()
-		return ErrUparivanjeUTijeku
-	}
-	moje := s.prekiniCekanje()
-	s.mu.Unlock()
-
 	if !strings.Contains(addr, ":") {
 		addr = fmt.Sprintf("%s:%d", addr, s.ports.Pair)
 	}
+	moje, err := s.zapocniPoziv(addr)
+	if err != nil {
+		return err
+	}
+	defer s.zavrsiPoziv(moje)
 	res, err := s.nazoviUparivanje(ctx, addr)
 	if err != nil {
 		return err
@@ -937,9 +939,33 @@ func (s *Service) DialPair(ctx context.Context, addr string) error {
 	return nil
 }
 
+// zapocniPoziv prekida čekanje i daje redni broj poziva na adresu addr.
+// Odbija ga kad neko uparivanje čeka odluku i kad poziv na istu adresu već
+// traje: drugi klik na isti gumb inače bi prekinuo poziv koji uspijeva.
+func (s *Service) zapocniPoziv(addr string) (uint64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.pending != nil || (s.zove == addr && s.zoveBroj == s.cekanje) {
+		return 0, ErrUparivanjeUTijeku
+	}
+	s.zoveBroj = s.prekiniCekanje()
+	s.zove = addr
+	return s.zoveBroj, nil
+}
+
+// zavrsiPoziv bilježi da poziv s rednim brojem moje više ne traje
+func (s *Service) zavrsiPoziv(moje uint64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.zoveBroj == moje {
+		s.zove = ""
+	}
+}
+
 // Greške uparivanja; rečenicu za ekran piše aplikacija
 var (
-	// ErrUparivanjeUTijeku: ovaj čvor već čeka poziv ili odluku o uparivanju
+	// ErrUparivanjeUTijeku: ovaj čvor već čeka poziv ili odluku o uparivanju,
+	// ili već zove istu adresu (DialPair)
 	ErrUparivanjeUTijeku = errors.New("uparivanje je već u tijeku")
 	// ErrUparivanjePrekinuto: poziv je prekinut dok je trajao (DialPair)
 	ErrUparivanjePrekinuto = errors.New("uparivanje je u međuvremenu prekinuto")

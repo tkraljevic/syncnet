@@ -2,6 +2,7 @@ package sync
 
 import (
 	"context"
+	"errors"
 	"net"
 	"testing"
 	"time"
@@ -209,7 +210,7 @@ func TestNakonUparivanjaRubovi(t *testing.T) {
 // Potvrda bez uparivanja koje čeka odluku javlja grešku
 func TestPotvrdaBezUparivanja(t *testing.T) {
 	s := rubniCvor(t, "laptop-a")
-	if out, err := s.ConfirmPair(ctxRub, s.PairStatus().SAS, true, true); err == nil || out.Paired {
+	if out, err := s.ConfirmPair(ctxRub, s.PairStatus().SAS, true, true); !errors.Is(err, ErrNemaUparivanja) || out.Paired {
 		t.Errorf("potvrda bez uparivanja: %+v %v", out, err)
 	}
 }
