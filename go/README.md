@@ -39,5 +39,12 @@ go test -race ./...
 ```
 
 Testovi vektora čitaju `vektori-zice.json` i `vektori-knjige.json` iz
-mape `vektori` u korijenu repozitorija. Vektore knjige piše isti test uz
-`SYNCNET_VEKTORI_PISI=1`.
+mape `vektori` u korijenu repozitorija.
+
+Vektore knjige piše `TestVektoriKnjige`:
+
+```sh
+SYNCNET_VEKTORI_PISI=1 go test ./sync -run TestVektoriKnjige
+```
+
+Bez `-run` ista varijabla iznova zapiše i vektore žice.

@@ -13,8 +13,8 @@ package ledger
 //
 // potpis i kljuc_autora su potpis autora verzije i javni ključ kojim je
 // potpisana, oba base64; prazni za verziju bez potpisa. primljeno je kad je
-// ovo računalo verziju primilo, NULL za sve otprije stupca. Zasad ih ništa
-// ne puni; postojećim bazama dodaje ih ista migracija kao channel.
+// ovo računalo verziju primilo, NULL za sve otprije stupca; vlastitoj
+// verziji to je created_at. Postojećim bazama dodaje ih ista migracija kao channel.
 const Schema = `
 CREATE TABLE IF NOT EXISTS record_versions (
 	version_id TEXT PRIMARY KEY,

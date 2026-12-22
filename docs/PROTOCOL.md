@@ -1433,8 +1433,11 @@ closes without a message.
 ### 14.1 Ledger frontier
 
 For each pair of author and channel, the frontier is the highest version
-identifier that the computer has. It includes only versions that the exchange
-would receive today.
+identifier that the computer has. It includes only versions whose identifier
+is well formed and at most five minutes ahead of the clock, without the
+character `|` in the author or the channel. It does not look at the record
+type or the payload: a version that is not sent because of them still moves the
+frontier.
 
 The frontier does not look at the record type. So a version of a record that
 this computer does not understand travels on and waits for a newer
@@ -1442,7 +1445,7 @@ application.
 
 For each key, the sender sends a contiguous sequence above the receiver's
 frontier, and the delta cut cuts only the end of the sequence. So the
-receiver's frontier does not skip anything.
+receiver's frontier does not skip anything. Keys in the delta go in byte order.
 
 The highest version per key stays in the ledger even after history pruning.
 Without it, the other side would send that version back in every conversation.

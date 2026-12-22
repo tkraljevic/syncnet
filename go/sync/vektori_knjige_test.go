@@ -99,15 +99,16 @@ type vektorSlanja struct {
 	Zica   string `json:"zica"` // prazno kad se verzija ne šalje
 }
 
-// redakBaze je redak kako ga vidi SQLite: created_at kao tekst
+// redakBaze je redak kako ga vidi SQLite: created_at kao tekst. Stupca
+// primljeno nema, jer u njega ide pravi sat primatelja.
 type redakBaze struct {
 	redakKnjige
 	Archived int    `json:"archived"`
 	Vrsta    string `json:"vrsta_created_at"` // typeof(created_at)
 }
 
-// vektorZadrzi je ledger.ZadrziPo: zadnja živa i zadnja arhivirana verzija
-// svake vrijednosti JSON puta ostaju
+// vektorZadrzi je ledger.ZadrziPo: svakom zapisu te vrste ostaju zadnja živa
+// i zadnja arhivirana verzija svake vrijednosti JSON puta
 type vektorZadrzi struct {
 	Entity string `json:"entity"`
 	Put    string `json:"put"`
@@ -191,8 +192,9 @@ const (
 )
 
 // knjigaVektora su retci iz kojih se računaju granica, delte i oblik za
-// slanje. Neispravni retci stoje u knjizi kao da su ušli prije nego što je
-// primanje provjeravalo oznaku.
+// slanje. Retci s neispravnom oznakom, autorom ili bez vrste zapisa stoje
+// kao da su ušli prije nego što je primanje to provjeravalo. Sadržaj koji
+// nije JSON primanje ni danas ne gleda, nego se preskoči pri slanju.
 func knjigaVektora() []redakKnjige {
 	buducnost := time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC)
 	razmaci := redak(4, 5, "racunalo-a", kanal7, "s-3", "{ \"b\" : 1.0,\n  \"a\" : \"<x> & \u2028\" }")
@@ -211,6 +213,8 @@ func knjigaVektora() []redakKnjige {
 	izBuducnosti.VersionID = oznakaNa(buducnost, 12)
 	samoBuducnost := redak(12, 13, "racunalo-d", "", "s-9", `{"n":4}`)
 	samoBuducnost.VersionID = oznakaNa(buducnost, 13)
+	// bez vrste zapisa i s pokvarenim sadržajem se ne šalje, ali granicu
+	// pomiče: ona gleda samo oznaku, autora i kanal
 	bezEntiteta := redak(17, 18, "racunalo-e", "", "s-14", `{"n":5}`)
 	bezEntiteta.Entity = ""
 	return []redakKnjige{
@@ -232,6 +236,9 @@ func knjigaVektora() []redakKnjige {
 		redak(14, 15, "racunalo-c", kanal8, "s-11", `nije json`),
 		redak(15, 16, "racunalo-c", kanal8, "s-12", ``),
 		redak(16, 17, "racunalo-c", kanal8, "s-13", `{"n":7}`),
+		redak(20, 21, "racunalo-c", kanal8, "s-17", `{"n":13}`),
+		redak(21, 22, "racunalo-f", "", "s-18", `{"n":14}`),
+		redak(22, 23, "racunalo-f", "", "s-18", `[1`),
 		bezEntiteta,
 		redak(18, 19, "Racunalo-z", "", "s-15", `{"n":8}`),
 		redak(19, 20, "računalo-č", kanal8, "s-16", `{"n":9}`),
@@ -239,9 +246,11 @@ func knjigaVektora() []redakKnjige {
 }
 
 // knjigaZaSazimanje: zapis s-1 ima tri verzije dvaju autora, s-2 žive i
-// arhivirane verzije s poljem kod, a s-3 je obrisan
+// arhivirane verzije s poljem kod, a s-3 je obrisan. Zapis s-1 postoji i u
+// drugoj vrsti, a s-6 ima isti kod kao s-2: pravila ih ne smiju spojiti.
 func knjigaZaSazimanje() []redakKnjige {
 	arhiviran := func(r redakKnjige) redakKnjige { r.Archived = true; return r }
+	drugeVrste := func(r redakKnjige) redakKnjige { r.Entity = "drugo"; return r }
 	kasnije := redak(9, 10, "racunalo-c", "", "s-4", `{"n":1}`)
 	kasnije.VersionID = oznakaNa(time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC), 10)
 	return []redakKnjige{
@@ -260,6 +269,13 @@ func knjigaZaSazimanje() []redakKnjige {
 		redak(9, 12, "racunalo-c", "", "s-4", `{"n":0}`),
 		kasnije,
 		redak(10, 13, "racunalo-a", "", "s-5", `{"n":1}`),
+		drugeVrste(redak(11, 14, "racunalo-a", "", "s-1", `{"n":1}`)),
+		drugeVrste(redak(12, 15, "racunalo-a", "", "s-1", `{"n":2}`)),
+		redak(13, 16, "racunalo-a", "", "s-6", `{"kod":"x"}`),
+		redak(14, 17, "racunalo-a", "", "s-6", `{"kod":"z"}`),
+		redak(15, 18, "racunalo-a", "", "s-6", `{"kod":`), // nije JSON: skupina bez vrijednosti
+		redak(16, 19, "racunalo-a", "", "s-6", `{"n":1}`),
+		redak(17, 20, "racunalo-a", "", "s-7", `{"n":1}`),
 	}
 }
 
