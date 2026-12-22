@@ -166,8 +166,9 @@ type Service struct {
 	pozvao  bool
 	pairErr error
 	waiting context.CancelFunc // aktivni Listen, ako čeka
-	// cekanje je redni broj zadnjeg čekanja (StartListening): po njemu
-	// prekinuto čekanje zna da je u međuvremenu počelo novo
+	// cekanje je redni broj zadnjeg čekanja (StartListening) ili poziva
+	// (DialPair). Uparivanje na odluku stavlja samo ono zadnje
+	// (staviNaOdluku); prekinuto po njemu zna da je zamijenjeno
 	cekanje uint64
 
 	// mreža kojoj čvor pripada; nil dok ga netko ne primi ili dok je ne osnuje
@@ -808,7 +809,7 @@ func (s *Service) StartListening() error {
 	s.mu.Lock()
 	if s.waiting != nil || s.pending != nil {
 		s.mu.Unlock()
-		return fmt.Errorf("uparivanje je već u tijeku")
+		return ErrUparivanjeUTijeku
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	s.waiting = cancel
@@ -832,18 +833,28 @@ func (s *Service) StartListening() error {
 func (s *Service) zavrsiCekanje(moje uint64, res *syncnet.PairResult, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if moje != s.cekanje {
-		odbijPoziv(res)
-		return
-	}
-	s.waiting = nil
-	if err != nil {
-		if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+	if moje == s.cekanje {
+		s.waiting = nil
+		if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 			s.pairErr = err
 		}
-		return
 	}
-	s.pending, s.pozvao = res, false
+	if err == nil {
+		s.staviNaOdluku(moje, res, false)
+	}
+}
+
+// staviNaOdluku stavlja uparivanje na odluku čovjeka i kaže je li uspjelo.
+// Odbija ga kad čekanje ili poziv s rednim brojem moje više nije zadnji i
+// kad neko uparivanje već čeka odluku: ono se nikad ne zamjenjuje. Zove se
+// pod s.mu.
+func (s *Service) staviNaOdluku(moje uint64, res *syncnet.PairResult, pozvao bool) bool {
+	if moje != s.cekanje || s.pending != nil {
+		odbijPoziv(res)
+		return false
+	}
+	s.pending, s.pozvao = res, pozvao
+	return true
 }
 
 // odbijPoziv javlja računalu koje je nazvalo da je uparivanje odbijeno i
@@ -874,28 +885,40 @@ func (s *Service) StopListening() {
 	}
 }
 
+// prekiniCekanje prekida čekanje, ako traje, i uzima novi redni broj: ni
+// čekanje ni poziv započet prije toga više ne stavlja uparivanje na odluku.
+// Zove se pod s.mu.
+func (s *Service) prekiniCekanje() uint64 {
+	if s.waiting != nil {
+		s.waiting()
+		s.waiting = nil
+	}
+	s.cekanje++
+	return s.cekanje
+}
+
 // prekiniUparivanje prekida čekanje i odbija poziv koji čeka odluku. Zove
 // se kad čvor dobije ključ mreže ili ovlast za primanje: uparivanje
 // započeto prije toga nakon toga ne prima drugo računalo u mrežu.
 func (s *Service) prekiniUparivanje() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.waiting != nil {
-		s.waiting()
-		s.waiting = nil
-		s.cekanje++ // poziv koji čekanje upravo dočeka odbija se (zavrsiCekanje)
-	}
+	s.prekiniCekanje()
 	odbijPoziv(s.pending)
 	s.pending, s.pozvao = nil, false
 }
 
-// DialPair naziva čvor koji čeka; rezultat čeka odluku čovjeka
+// DialPair naziva čvor koji čeka; rezultat čeka odluku čovjeka. Čekanje na
+// ovom čvoru time prestaje, i kad poziv ne uspije. Poziv koji se prekine
+// dok traje (novim čekanjem, novim pozivom ili osnivanjem mreže) odbija se
+// i vraća ErrUparivanjePrekinuto.
 func (s *Service) DialPair(ctx context.Context, addr string) error {
 	s.mu.Lock()
 	if s.pending != nil {
 		s.mu.Unlock()
-		return fmt.Errorf("jedno uparivanje već čeka odluku")
+		return ErrUparivanjeUTijeku
 	}
+	moje := s.prekiniCekanje()
 	s.mu.Unlock()
 
 	if !strings.Contains(addr, ":") {
@@ -906,11 +929,26 @@ func (s *Service) DialPair(ctx context.Context, addr string) error {
 		return err
 	}
 	s.mu.Lock()
-	s.pending, s.pozvao = res, true
+	defer s.mu.Unlock()
+	if !s.staviNaOdluku(moje, res, true) {
+		return ErrUparivanjePrekinuto
+	}
 	s.pairErr = nil
-	s.mu.Unlock()
 	return nil
 }
+
+// Greške uparivanja; rečenicu za ekran piše aplikacija
+var (
+	// ErrUparivanjeUTijeku: ovaj čvor već čeka poziv ili odluku o uparivanju
+	ErrUparivanjeUTijeku = errors.New("uparivanje je već u tijeku")
+	// ErrUparivanjePrekinuto: poziv je prekinut dok je trajao (DialPair)
+	ErrUparivanjePrekinuto = errors.New("uparivanje je u međuvremenu prekinuto")
+	// ErrNemaUparivanja: nema uparivanja koje čeka odluku (ConfirmPair)
+	ErrNemaUparivanja = errors.New("nema uparivanja koje čeka odluku")
+	// ErrDrugiKod: potvrđeni kod nije kod uparivanja koje čeka odluku.
+	// Ono i dalje čeka, a čovjek treba usporediti kod koji je sad na ekranu
+	ErrDrugiKod = errors.New("potvrđeni kod nije kod uparivanja koje čeka odluku")
+)
 
 // IshodUparivanja kaže kako je uparivanje završilo; rečenicu za ekran
 // piše aplikacija
@@ -954,10 +992,15 @@ type PairOutcome struct {
 // (globalni administrator, ili izravan klijent svježeg čvora); bez toga se
 // potvrda članstva ne izdaje ni kad ovaj čvor drži ključ mreže. Uspješno
 // uparivanje poništava odgodu razmjene s tim čvorom (nakon_uparivanja.go).
-func (s *Service) ConfirmPair(ctx context.Context, approved, primi bool) (PairOutcome, error) {
-	res, pozvao := s.uzmiUparivanje()
-	if res == nil {
-		return PairOutcome{}, fmt.Errorf("nema uparivanja koje čeka odluku")
+//
+// kod je kod koji je čovjek usporedio (PairStatus.SAS). Aplikacija ga mora
+// uzeti s ekrana na kojem je čovjek potvrdio, a ne pročitati PairStatus
+// ponovno. Potvrda vrijedi samo za uparivanje s tim kodom, inače ConfirmPair
+// vraća ErrDrugiKod. Za odbijanje kod nije potreban.
+func (s *Service) ConfirmPair(ctx context.Context, kod string, approved, primi bool) (PairOutcome, error) {
+	res, pozvao, err := s.uzmiUparivanje(kod, approved)
+	if err != nil {
+		return PairOutcome{}, err
 	}
 	given, err := s.dobrodoslica(ctx, res, approved, primi)
 	if err != nil {
@@ -979,14 +1022,20 @@ func (s *Service) ConfirmPair(ctx context.Context, approved, primi bool) (PairOu
 	return out, nil
 }
 
-// uzmiUparivanje preuzima uparivanje koje čeka odluku (nil kad ga nema) i
-// kaže je li ga ovaj čvor započeo pozivom
-func (s *Service) uzmiUparivanje() (*syncnet.PairResult, bool) {
+// uzmiUparivanje preuzima uparivanje koje čeka odluku i kaže je li ga ovaj
+// čvor započeo pozivom. Uz drugi kod potvrda ga ne dira.
+func (s *Service) uzmiUparivanje(kod string, approved bool) (*syncnet.PairResult, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.pending == nil {
+		return nil, false, ErrNemaUparivanja
+	}
+	if approved && kod != s.pending.SAS {
+		return nil, false, ErrDrugiKod
+	}
 	res, pozvao := s.pending, s.pozvao
 	s.pending, s.pozvao = nil, false
-	return res, pozvao
+	return res, pozvao, nil
 }
 
 // dobrodoslica je paket koji uz potvrdu ide drugoj strani; bez potvrde

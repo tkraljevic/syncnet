@@ -103,10 +103,10 @@ func TestOsnivanjeMrezeOdbijaPozivNaCekanju(t *testing.T) {
 	if st := a.PairStatus(); st.Pending || st.Waiting {
 		t.Errorf("nakon osnivanja mreže poziv još čeka: %+v", st)
 	}
-	if _, err := a.ConfirmPair(ctxRub, true, true); err == nil {
+	if _, err := a.ConfirmPair(ctxRub, a.PairStatus().SAS, true, true); err == nil {
 		t.Error("odluka o pozivu iz vremena prije ključa mreže još je moguća")
 	}
-	out, err := b.ConfirmPair(ctxRub, true, false)
+	out, err := b.ConfirmPair(ctxRub, b.PairStatus().SAS, true, false)
 	if err != nil {
 		out = PairOutcome{Ishod: IshodGreska, Greska: err}
 	}
