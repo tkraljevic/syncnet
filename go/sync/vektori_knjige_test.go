@@ -500,7 +500,7 @@ func delteVektora(t *testing.T, rec *ledger.Recorder) []vektorDelte {
 		{"početak kojeg nema među ključevima", "racunalo-a0"},
 		{"početak iza svih ključeva daje red od prvog", "z"},
 		{"prazan početak je ključ autora bez imena: taj ključ ide na kraj", ""},
-		{"početak odmah iza praznog ključa", "A"},
+		{"početak između praznog ključa i sljedećeg", "A"},
 		{"iza racunalo-a ide racunalo-a1", "racunalo-a"},
 		{"iza racunalo-a1 ide racunalo-a|primjer/7/2026", "racunalo-a1"},
 		{"iza zadnjeg ključa u ASCII-ju ide ključ s č", "racunalo-i"},

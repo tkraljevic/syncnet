@@ -1613,7 +1613,7 @@
       "iduciPocetak": null
     },
     {
-      "opis": "početak odmah iza praznog ključa",
+      "opis": "početak između praznog ključa i sljedećeg",
       "pocetak": "A",
       "granica": {},
       "kanali": null,

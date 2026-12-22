@@ -749,9 +749,9 @@ func (r *Recorder) Delta(ctx context.Context, theirs map[string]string, wants fu
 // pošiljatelj nakon skraćene poruke nastavi iza ključa zadnje poslane
 // verzije.
 //
-// Ovo ne pomaže unutar jednog ključa: iza limitPerNode verzija koje čekaju,
-// ili manje njih kad same popune poruku, ostatak ključa ne dođe na red dok
-// ih druga strana ne upiše. Članstvo zato
+// Ovo ne pomaže unutar jednog ključa. Kad verzija koje čekaju, s neispravnima
+// među njima, ima limitPerNode, ili sljedeća uz njih ne stane u poruku,
+// ostatak ključa ne dođe na red dok ih druga strana ne upiše. Članstvo zato
 // mora stajati i u ključu onoga tko ga je izdao, a sažimanje ga ondje ne
 // smije obrisati (ZadrziPo). Ne pomaže ni onome što pozivatelj doda iza
 // delte.

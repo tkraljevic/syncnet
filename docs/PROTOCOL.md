@@ -958,8 +958,10 @@ A message other than the one the conversation is waiting for is a
 conversation error.
 
 A conversation with the same computer is repeated at once while the delta
-is full or truncated. The run stops when two conversations in a row do not
-move the state. One is not enough: the message may have carried only versions
+is full or truncated. At the start of every conversation the state of both sides
+is compared: the frontiers, the frontiers of rejected versions and the requested
+gaps. When three conversations in a row start from the same state, the run stops
+after the third. Two are not enough: the message may have carried only versions
 that wait, and the next one starts after them (section 14.1).
 
 ## 11. Messages and fields
@@ -1461,10 +1463,11 @@ separately, not as an empty string: the empty string is the key of an author
 without a name in the empty channel. The last version sent can also come from
 gap filling (section 14.3); the next delta then starts after its key.
 
-This does not help within one key. If 5000 or more versions wait in it, or fewer that
-fill the message by themselves (32 MiB), what comes after them does not arrive
-until they are applied. So a membership must also stay
-in the ledger under the key of the computer that issued it. History pruning must
+This does not help within one key. Waiting versions hold back what comes after
+them, until they are applied, in two cases: when there are 5000 or more of them,
+counted together with the invalid ones among them, and when the next version no
+longer fits in the message with them (32 MiB). So a membership must also stay in
+the ledger under the key of the computer that issued it. History pruning must
 not delete it there.
 
 Nor does it help what goes after all the keys. That is gap filling, and a key whose
