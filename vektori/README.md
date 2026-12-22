@@ -161,7 +161,8 @@ izmišljeni. Verzije se u ishodima navode oznakom (`version_id`).
   želje (`kanali`; `null` znači sve). Delta kreće od prvog ključa strogo
   iza `pocetak`, pa ukrug, a prazan `pocetak` znači od prvog ključa.
   `iduciPocetak` je `pocetak` sljedeće delte za istu stranu: ključ zadnje
-  poslane verzije kad je delta skraćena, inače prazan. Zadnji primjeri su
+  poslane verzije kad je delta skraćena, inače prazan. Popune rupa u ovim
+  primjerima nema; ona ima svoj početak (odjeljak 14.1). Zadnji primjeri su
   jedan krug poruka kad druga strana ništa ne upiše. `najviseKljucu` je
   najviše verzija po ključu, a `ogradaBajtova` najveća delta. `procitano`
   je redom ono što knjiga da, `poslano` ono što ide žicom, a `neispravne`

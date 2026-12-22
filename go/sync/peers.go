@@ -130,7 +130,7 @@ type Service struct {
 	skracene sync.Map // *razmjena.Conn → bool
 	josIma   sync.Map // nodeID → bool, iz zadnjeg SyncWith
 	// poceci: iza kojeg ključa kreće sljedeća delta za čvor (pocetak_delte.go)
-	poceci sync.Map // javni ključ druge strane → string
+	poceci sync.Map // javni ključ druge strane → pocetciDelte
 	// otisci: otisak stanja s početka zadnjeg razgovora po čvoru
 	// (napredak.go), iz zadnjeg SyncWith
 	otisci sync.Map // nodeID → string

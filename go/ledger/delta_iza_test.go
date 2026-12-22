@@ -23,11 +23,11 @@ func TestUkrug(t *testing.T) {
 		{"šator", 0},
 	} {
 		zelim := slices.Concat(kljucevi[c.prvi:], kljucevi[:c.prvi])
-		if got := ukrug(kljucevi, c.pocetak); !slices.Equal(got, zelim) {
+		if got := Ukrug(kljucevi, c.pocetak); !slices.Equal(got, zelim) {
 			t.Errorf("iza %q: %q, želim %q", c.pocetak, got, zelim)
 		}
 	}
-	if got := ukrug(nil, "cvor-a"); len(got) != 0 {
+	if got := Ukrug(nil, "cvor-a"); len(got) != 0 {
 		t.Errorf("bez ključeva: %q", got)
 	}
 }

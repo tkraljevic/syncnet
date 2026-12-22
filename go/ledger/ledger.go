@@ -751,15 +751,14 @@ func (r *Recorder) Delta(ctx context.Context, theirs map[string]string, wants fu
 // Ovo ne pomaže unutar jednog ključa: iza limitPerNode verzija koje čekaju
 // ostatak ključa ne dođe na red dok ih druga strana ne upiše. Članstvo zato
 // mora stajati i u ključu onoga tko ga je izdao, a sažimanje ga ondje ne
-// smije obrisati (ZadrziPo). Ne pomaže ni onome što pozivatelj doda iza
-// delte.
+// smije obrisati (ZadrziPo).
 func (r *Recorder) DeltaIza(ctx context.Context, pocetak string, theirs map[string]string, wants func(channel string) bool, limitPerNode int) ([]Version, error) {
 	mine, err := r.Frontier(ctx)
 	if err != nil {
 		return nil, err
 	}
 	var out []Version
-	for _, key := range ukrug(slices.Sorted(maps.Keys(mine)), pocetak) {
+	for _, key := range Ukrug(slices.Sorted(maps.Keys(mine)), pocetak) {
 		myMax := mine[key]
 		node, channel := SplitFrontierKey(key)
 		if wants != nil && !wants(channel) {
@@ -778,9 +777,9 @@ func (r *Recorder) DeltaIza(ctx context.Context, pocetak string, theirs map[stri
 	return out, nil
 }
 
-// ukrug su poredani ključevi od prvog strogo većeg od pocetak, pa ukrug do
+// Ukrug su poredani ključevi od prvog strogo većeg od pocetak, pa ukrug do
 // njega; prazan pocetak ne mijenja red
-func ukrug(kljucevi []string, pocetak string) []string {
+func Ukrug(kljucevi []string, pocetak string) []string {
 	if pocetak == "" {
 		return kljucevi
 	}

@@ -1454,18 +1454,23 @@ stall: versions that wait for signature verification (section 11) do not move th
 receiver's frontier, so they could fill the message every time, and the key with
 the membership they wait for would never get its turn. The sender remembers where
 to start by the public key of the other side. Memory is enough, and nothing of
-this is visible on the wire. The last version sent can also come from gap filling
-(section 14.3); the next delta then starts after its key.
+this is visible on the wire.
+
+Gap filling (section 14.3) has its own start, by the same rule. It normally goes
+after the regular keys. When a delta is cut and there is something to fill, gap
+filling and the regular keys swap places in the next delta. A part that was sent
+whole starts again from the first key, and a part that the cut did not reach
+keeps its start. So a membership that is in a gap of the other side does not get
+stuck behind waiting versions either.
 
 This does not help within one key. If 5000 or more versions wait in it, what comes
 after them does not arrive until they are applied. So a membership must also stay
 in the ledger under the key of the computer that issued it. History pruning must
 not delete it there.
 
-Nor does it help what goes after all the keys. That is gap filling, and a key whose
-first 5000 versions are invalid, so it is read further. While waiting versions fill
-the message by themselves, that part does not get its turn. A membership that is in
-a gap of the other side then does not arrive this way.
+Nor does it help a key whose first 5000 versions are invalid, so it is read
+further. It goes after the other regular keys and does not get its turn while
+waiting versions fill the message by themselves.
 
 The highest version per key stays in the ledger even after history pruning.
 Without it, the other side would send that version back in every conversation.
@@ -1515,7 +1520,8 @@ With the tag `rupe/1`:
 
 - each side reports in the `rupe` message what it asks for;
 - a sender that vouches for the versions right after the start of the other
-  side's gap sends the key from the start of the gap, at the end of the delta.
+  side's gap sends the key from the start of the gap, after the regular keys or
+  before them (section 14.1).
   It sends only a channel that the other side wants, at most 5000 versions, and
   only up to the smallest of three: the end of the gap, the other side's
   frontier by which it builds the delta, and its own frontier. In `popuna`

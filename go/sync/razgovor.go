@@ -62,8 +62,8 @@ type razgovorSCvorom struct {
 	// myWants je ono što ovaj čvor prati: ide u granicu, odabire primljeno
 	// za upis i bira želje
 	myWants Wants
-	moja    frontierMsg // granica ovog čvora, složena prije prve poruke
-	pocetak string      // iza kojeg ključa kreće delta ovog čvora (pocetak_delte.go)
+	moja    frontierMsg  // granica ovog čvora, složena prije prve poruke
+	pocetak pocetciDelte // odakle kreće delta ovog čvora (pocetak_delte.go)
 	// prekoTailscalea se odluči jednom, prije prve poruke
 	prekoTailscalea bool
 	// theirs je granica druge strane; nakon delti pomaknuta za poslano i
@@ -316,7 +316,7 @@ func (r *razgovorSCvorom) delte(ctx context.Context) ([]ledger.Version, error) {
 // Šalje se samo što drugi prati; što ovaj čvor ne prati, ne prima ni
 // omaškom (zaUpis), jer bi ostalo bez granice i vraćalo se svakom razmjenom.
 // Ne šalje se ni ono što je druga strana javila da je odbila (granicaZaDeltu).
-// Na kraju ide popuna rupa koje je druga strana zatražila, a uz deltu što
+// Uz to ide popuna rupa koje je druga strana zatražila, a uz deltu što
 // ovaj čvor o poslanome jamči (deltaSPopunom, jamstvoDelte). Verzija koja
 // se ne šalje samo zato što joj vrijeme još nije došlo nije ni u jamstvu
 // (bezKasnih): pošalje se kad joj vrijeme dođe. Potpis autora ide uz
@@ -341,7 +341,7 @@ func (r *razgovorSCvorom) mojaDelta(ctx context.Context) (deltaMsg, []ledger.Ver
 func (r *razgovorSCvorom) zapamtiDelte(moja, stigla deltaMsg, neispravne []ledger.Version) {
 	r.sent = len(moja.Versions)
 	r.pokriveno = pokriveno(moja, neispravne)
-	r.s.zapamtiPocetak(r.odbijene.kljuc, iduciPocetak(moja.Versions, moja.Skraceno))
+	r.s.zapamtiPocetak(r.odbijene.kljuc, r.pocetak.iduci(r.popunjavam, moja.Versions, moja.Skraceno))
 	r.theirs.tailscale = primljeniTailscale(r.prekoTailscalea, stigla.Tailscale)
 	r.zapamtiJamstvo(stigla)
 	// Bilo koja strana je skratila deltu: ima još, razgovor se ponavlja odmah

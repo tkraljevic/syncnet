@@ -1346,18 +1346,23 @@ kreće od prvog ključa. Bez toga razmjena može zapeti: verzije koje čekaju
 provjeru potpisa (odjeljak 11) ne pomiču granicu primatelja, pa bi svaki
 put same popunile poruku, a ključ s članstvom koje čekaju ne bi došao na
 red. Odakle kreće, pošiljatelj pamti po javnom ključu druge strane. Dovoljna
-je memorija, a na žici se to ne vidi. Zadnja poslana verzija može biti i iz
-popune rupa (odjeljak 14.3), pa sljedeća delta tada kreće iza njezina ključa.
+je memorija, a na žici se to ne vidi.
+
+Popuna rupa (odjeljak 14.3) ima svoj početak, po istom pravilu. Inače ide
+iza redovnih ključeva. Kad je delta skraćena, a popune ima, u sljedećoj
+delti popuna i redovni ključevi zamijene mjesta. Dio koji je cijeli poslan
+kreće opet od prvog ključa, a dio do kojeg rez nije pustio zadrži svoj
+početak. Tako ni članstvo koje je drugoj strani u rupi ne zapne iza verzija
+koje čekaju.
 
 To ne pomaže unutar jednog ključa. Ako u njemu čeka 5000 ili više verzija,
 ono iza njih ne stiže dok se one ne upišu. Zato članstvo mora ostati u
 knjizi i u ključu računala koje ga je izdalo. Čišćenje povijesti ondje ga
 ne smije obrisati.
 
-Ne pomaže ni onome što ide iza svih ključeva. To su popuna rupa i ključ
-kojem je prvih 5000 verzija neispravno, pa se čita dalje. Dok verzije koje
-čekaju same pune poruku, taj dio ne dođe na red. Članstvo koje je drugoj
-strani u rupi tada ne stigne ovim putem.
+Ne pomaže ni ključu kojem je prvih 5000 verzija neispravno, pa se čita
+dalje. On ide iza ostalih redovnih ključeva i ne dođe na red dok verzije
+koje čekaju same pune poruku.
 
 Najveća verzija po ključu ostaje u knjizi i nakon čišćenja povijesti. Bez
 nje bi je druga strana slala natrag svakim razgovorom.
@@ -1404,7 +1409,8 @@ Uz oznaku `rupe/1`:
 
 - svaka strana u poruci `rupe` javi što traži;
 - pošiljatelj koji jamči za verzije tik iza početka tuđe rupe pošalje
-  ključ od početka rupe, na kraju delte. Šalje samo kanal koji druga
+  ključ od početka rupe, iza redovnih ključeva ili ispred njih (odjeljak
+  14.1). Šalje samo kanal koji druga
   strana želi, najviše 5000 verzija, i samo do manjeg od tri: kraja rupe,
   granice druge strane po kojoj slaže deltu i svoje granice. U `popuna`
   javi raspon kojem je `od` točno traženi `od`, a `do` dokle je ključ
