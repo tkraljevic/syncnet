@@ -41,5 +41,6 @@ go vet ./...
 go test -race ./...
 ```
 
-The wire vector test reads `../vektori/vektori-zice.json` from the
-repository root.
+The vector tests read `vektori-zice.json` and `vektori-knjige.json` from
+the directory `vektori` in the repository root. The same test writes the
+ledger vectors when `SYNCNET_VEKTORI_PISI=1` is set.

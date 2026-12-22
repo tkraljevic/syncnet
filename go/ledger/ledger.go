@@ -20,6 +20,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -721,13 +723,17 @@ func (r *Recorder) SinceByNode(ctx context.Context, nodeID, channel, afterVersio
 // Delta je sve što drugi čvor još nema, prema njegovoj granici: za svakog
 // autora i kanal koji ovaj čvor poznaje, verzije iznad onoga što drugi
 // drži. wants kaže koje kanale drugi uopće želi; nil znači sve.
+//
+// Ključevi granice (FrontierKey) idu redom bajtova, a verzije istog ključa
+// redom nastanka, pa isti ulaz uvijek daje istu deltu i isti rez.
 func (r *Recorder) Delta(ctx context.Context, theirs map[string]string, wants func(channel string) bool, limitPerNode int) ([]Version, error) {
 	mine, err := r.Frontier(ctx)
 	if err != nil {
 		return nil, err
 	}
 	var out []Version
-	for key, myMax := range mine {
+	for _, key := range slices.Sorted(maps.Keys(mine)) {
+		myMax := mine[key]
 		node, channel := SplitFrontierKey(key)
 		if wants != nil && !wants(channel) {
 			continue

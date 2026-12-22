@@ -38,5 +38,6 @@ go vet ./...
 go test -race ./...
 ```
 
-Test vektora žice čita `../vektori/vektori-zice.json` iz korijena
-repozitorija.
+Testovi vektora čitaju `vektori-zice.json` i `vektori-knjige.json` iz
+mape `vektori` u korijenu repozitorija. Vektore knjige piše isti test uz
+`SYNCNET_VEKTORI_PISI=1`.

@@ -143,9 +143,71 @@ Since 26 Nov 2026 the file also holds:
   scrypt (N = 2^16, r = 8, p = 1) over the code (without the hyphen) and the
   salt, with the prefix `gocop-primanje/1|`.
 
+## vektori-knjige.json
+
+What the version ledger answers for given rows. The Go module in this
+repository produced them on 22 Dec 2026. The time `ulaz.sada` is the same
+as in the other vectors, and this computer is `racunalo-a`. The names and
+payloads are made up. Results refer to versions by their id
+(`version_id`).
+
+- `shema`: columns and indexes of the table `record_versions`. Go and Rust
+  open the same file, so the table must be the same. The text of the SQL
+  statement may differ;
+- `kljucGranice`: the frontier key for an author and a channel;
+- `provjeraPrimljene`: edge cases of the check of a received version, with
+  the clock at `ulaz.sada`. The outcome is `prima` (accepted),
+  `bez-oznake` (version id, entity or entity id is missing),
+  `oblik-oznake` (malformed id), `oblik-autora` (the character `|` in the
+  author or the channel), `vlastita-unaprijed` (own version ahead of the
+  clock) or `iz-buducnosti` (from the future). When more than one reason
+  applies, they are checked in exactly this order;
+- `knjiga`: the rows for the next three parts, as they are in the
+  database. The payload is text. Some rows are invalid: they could have
+  been stored before receiving checked the id;
+- `granica`: the frontier of that ledger;
+- `delte`: what is sent to the other side for its frontier (`granica`) and
+  its wants (`kanali`; `null` means everything). `najviseKljucu` is the
+  most versions per key and `ogradaBajtova` is the largest delta.
+  `procitano` is what the ledger returns, in order, `poslano` is what goes
+  on the wire and `neispravne` is what is skipped. `skraceno` means that
+  the limit cut the delta;
+- `oblikZaSlanje`: a version as it goes on the wire. Empty means that it is
+  not sent;
+- `primanje`: a batch that arrives at a ledger with one row, the number of
+  versions stored and the database afterwards. The same batch a second
+  time stores nothing;
+- `sazimanje`: what compaction deletes from the given ledger.
+  `cuvajZapise` are records that keep their whole history. `zadrziPo` keeps
+  the last live and the last archived version for every value at a JSON
+  path, for one entity.
+
+Four things to watch:
+
+- **Delta order.** Frontier keys go in byte order, so `racunalo-a1` comes
+  before `racunalo-a|primjer/7/2026`. Versions with the same key go in id
+  order. When a key fills its limit without a single valid version, reading
+  continues and those versions go to the end of the delta.
+- **How the limit is measured.** Add up the lengths of the versions in the
+  form in which they are sent, plus one byte each for the comma. The first
+  valid version always goes.
+- **Time in the database.** `created_at` is the text `2025-10-09
+  08:53:21.12 +0000 UTC`: always UTC, fractions of a second without
+  trailing zeros, and no fraction when it is zero. Compaction compares
+  times as text, so another form in the same database would give a wrong
+  result.
+- **The payload in the database** stays as it arrived, with its spaces. It
+  is compacted only when it is sent.
+
+The frontier and the form for sending use the computer's real clock. That
+is why ids from the future in the ledger carry the year 2100, and only
+`provjeraPrimljene` checks the five-minute edge.
+
 ## The Rust implementation
 
-Rust checks all the vectors from both files. `rust/src/wire/vectors.rs`
+Rust checks all the vectors from `vektori-zice.json` and
+`vektori-razgovora.json`. It has no ledger yet, so it does not read
+`vektori-knjige.json` for now. `rust/src/wire/vectors.rs`
 says for each vector which test checks it. The same file holds the list
 of what Rust cannot produce, by name and with a reason, and today that
 list is empty. The test fails if either file holds a vector that is on
