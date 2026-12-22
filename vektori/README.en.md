@@ -4,8 +4,8 @@ A vector is a pair "this input gives exactly these bytes". Another
 implementation of the protocol that gets the same bytes from the same input
 speaks the same wire.
 
-Code from the program that syncnet grows out of produced the vectors on
-18 Nov 2026. They were extended on 26 Nov 2026 from the same program:
+Code from the program that syncnet grows out of produced the wire and
+conversation vectors on 18 Nov 2026. They were extended on 26 Nov 2026 from the same program:
 version signature, file transfer bundle and remote admission. The old
 vectors did not change. The same holds for the two additions of
 28 Nov 2026: two pairing codes for other callee random numbers
@@ -143,13 +143,102 @@ Since 26 Nov 2026 the file also holds:
   scrypt (N = 2^16, r = 8, p = 1) over the code (without the hyphen) and the
   salt, with the prefix `gocop-primanje/1|`.
 
+## vektori-knjige.json
+
+What the version ledger answers for given rows. The Go module in this
+repository produced these vectors on 22 Dec 2026. The time `ulaz.sada` is
+the same as in the other vectors, and this computer is `racunalo-a`. The
+names and payloads are made up. Results refer to versions by their id
+(`version_id`).
+
+- `shema`: columns of the table `record_versions` and the indexes made with
+  `CREATE INDEX`. Both implementations must be able to open the same
+  database, so the table must be the same. The text of the SQL statement
+  may differ, and an application may add its own indexes;
+- `kljucGranice`: the frontier key for an author and a channel;
+- `provjeraPrimljene`: edge cases of the check of a received version, with
+  the clock at `ulaz.sada`. The outcome is `prima` (accepted),
+  `bez-oznake` (version id, entity or entity id is missing),
+  `oblik-oznake` (malformed id), `oblik-autora` (the character `|` in the
+  author or the channel), `vlastita-unaprijed` (own version ahead of the
+  clock) or `iz-buducnosti` (from the future). When more than one reason
+  applies, they are checked in exactly this order;
+- `knjiga`: the rows for the next three parts. The time is RFC 3339, and it
+  is written to the database as described below. The payload is text. Some
+  rows are invalid. A malformed id, the character `|` or an empty entity
+  could have been stored before receiving checked for it, and receiving
+  still does not look at a payload that is not JSON;
+- `granica`: the frontier of that ledger. It looks only at the form and the
+  time of the id and at the character `|` in the author and the channel. A
+  key without any such version is not in it. So a version without an
+  entity, or with a payload that is not JSON, moves the frontier although it
+  is not sent;
+- `delte`: what is sent to the other side for its frontier (`granica`) and
+  its wants (`kanali`; `null` means everything). `najviseKljucu` is the
+  most versions per key and `ogradaBajtova` is the largest delta.
+  `procitano` is what the ledger returns, in order, `poslano` is what goes
+  on the wire and `neispravne` is what is skipped. A version is invalid when
+  it does not pass `provjeraPrimljene` or its payload is not JSON.
+  `skraceno` means that the byte limit cut the delta. Processing stops at
+  the first valid version that does not fit, so invalid versions after it
+  are not listed;
+- `oblikZaSlanje`: a version as it goes on the wire. Empty means that it is
+  not sent;
+- `primanje`: a batch that arrives at a ledger with one row, the number of
+  versions stored and the database afterwards. `vrsta_created_at` is
+  `typeof(created_at)`. The same batch a second time stores nothing. The
+  column `primljeno` is not in the result, because it holds the receiver's
+  real clock, in the same form as `created_at`. A computer's own version
+  gets the same time in both columns when it is written, and only versions
+  older than that column have `NULL`;
+- `sazimanje`: what compaction deletes from the given ledger. The rules are
+  below.
+
+Compaction deletes a version whose `created_at` is strictly before
+`starijeOd`, unless it is:
+
+- the last version of its record (`entity` and `entity_id`);
+- the highest version of its author and channel, or the highest among those
+  that count for the frontier;
+- a version of a record whose `entity_id` is in `cuvajZapise`, whatever its
+  entity;
+- the last one in a group that a rule in `zadrziPo` keeps. A group is the
+  versions of the same record of type `entity` with the same value at the
+  JSON path `put`, live and archived separately. Versions without that
+  value and those whose payload is not JSON form one group together.
+
+Four more things to watch:
+
+- **Delta order.** Frontier keys go in byte order, so `racunalo-a1` comes
+  before `racunalo-a|primjer/7/2026`. Versions with the same key go in id
+  order. When a key reaches `najviseKljucu` without a single valid version,
+  reading continues, `najviseKljucu` versions at a time, until a valid one
+  is found or the key ends, at most 20 times. The versions read that way
+  are added at the end of the delta.
+- **How the byte limit is measured.** Add up the lengths of the versions in the
+  form in which they are sent, plus one byte each for the comma. The first
+  valid version always goes.
+- **Time in the database.** `created_at` is the text `2025-10-09
+  08:53:21.12 +0000 UTC`: always UTC, fractions of a second without
+  trailing zeros, and no fraction when it is zero. Compaction compares
+  times as text, so another form in the same database would give a wrong
+  result.
+- **The payload in the database** stays as it arrived, with its spaces. It
+  is compacted only when it is sent.
+
+The frontier and the form for sending use the computer's real clock. That
+is why ids from the future in the ledger carry the year 2100, and only
+`provjeraPrimljene` checks the five-minute edge.
+
 ## The Rust implementation
 
-Rust checks all the vectors from both files. `rust/src/wire/vectors.rs`
-says for each vector which test checks it. The same file holds the list
-of what Rust cannot produce, by name and with a reason, and today that
-list is empty. The test fails if either file holds a vector that is on
-neither list.
+Rust checks all the vectors from `vektori-zice.json` and
+`vektori-razgovora.json`. It has no ledger yet, so it does not read
+`vektori-knjige.json` for now. `rust/src/wire/vectors.rs` says for each
+vector which test checks it. The same file holds the list of what Rust
+cannot produce, by name and with a reason, and today that list is empty.
+The test fails if `vektori-zice.json` or `vektori-razgovora.json` holds a
+vector that is on neither list.
 
 All rows of the version signature edge case table give the Go outcome in
 Rust.

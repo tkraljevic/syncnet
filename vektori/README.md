@@ -5,10 +5,10 @@ English: [README.en.md](README.en.md)
 Vektor je par „ovaj ulaz daje točno ove bajtove”. Druga izvedba protokola
 koja iz istog ulaza dobije iste bajtove govori istu žicu.
 
-Vektore je izradio kod programa iz kojeg syncnet nastaje, 18. 11. 2026.
-Dopunjeni su 26. 11. 2026. iz istog programa: potpis verzije, paket za
-prijenos datotekom i primanje na daljinu. Stari vektori pritom nisu
-promijenjeni. Isto vrijedi za dvije dopune od 28. 11. 2026.: dva koda
+Vektore žice i razgovora izradio je kod programa iz kojeg syncnet nastaje,
+18. 11. 2026. Dopunjeni su 26. 11. 2026. iz istog programa: potpis
+verzije, paket za prijenos datotekom i primanje na daljinu. Stari vektori
+pritom nisu promijenjeni. Isto vrijedi za dvije dopune od 28. 11. 2026.: dva koda
 uparivanja za druge brojeve pozvanog (`uparivanje.kodSNulom` i
 `uparivanje.kodSNajvisimBitom`) te rubovi potpisa verzije i još dvije
 potpisane verzije (`potpisVerzije`).
@@ -130,12 +130,90 @@ Od 26. 11. 2026. tu su i:
   i potvrda primatelja. Ključ dokaza je scrypt (N = 2^16, r = 8, p = 1) nad
   kodom bez crtice i soli, s oznakom `gocop-primanje/1|`.
 
+## vektori-knjige.json
+
+Što knjiga verzija odgovori na zadane retke. Ove je vektore izradio Go
+modul iz ovog repozitorija, 22. 12. 2026. Vrijeme `ulaz.sada` je isto kao
+u ostalim vektorima, a ovo računalo je `racunalo-a`. Imena i sadržaj su
+izmišljeni. Verzije se u ishodima navode oznakom (`version_id`).
+
+- `shema`: stupci tablice `record_versions` i indeksi iz naredbi `CREATE
+  INDEX`. Obje izvedbe moraju moći otvoriti istu bazu, pa tablica mora
+  biti ista. Tekst naredbe smije biti drukčiji, a aplikacija smije dodati
+  svoje indekse;
+- `kljucGranice`: ključ granice za autora i kanal;
+- `provjeraPrimljene`: tablica rubova provjere primljene verzije uz sat
+  `ulaz.sada`. Ishod je `prima`, `bez-oznake` (nema oznake, vrste ili
+  oznake zapisa), `oblik-oznake`, `oblik-autora` (znak `|` u autoru ili
+  kanalu), `vlastita-unaprijed` ili `iz-buducnosti`. Kad vrijedi više
+  razloga, redoslijed provjere je baš ovaj;
+- `knjiga`: retci za sljedeća tri dijela. Vrijeme je RFC 3339, a u bazu se
+  upisuje kako piše niže. Sadržaj (`payload`) je tekst. Neki su retci
+  neispravni. Kriva oznaka, znak `|` ili prazna vrsta zapisa mogli su ući
+  prije nego što je primanje to provjeravalo, a sadržaj koji nije JSON
+  primanje ne gleda ni danas;
+- `granica`: granica te knjige. Gleda samo oblik i vrijeme oznake te znak
+  `|` u autoru i kanalu. Ključa bez ijedne takve verzije u njoj nema.
+  Verzija bez vrste zapisa ili sa sadržajem koji nije JSON zato pomiče
+  granicu, iako se ne šalje;
+- `delte`: što se pošalje drugoj strani uz njezinu granicu (`granica`) i
+  želje (`kanali`; `null` znači sve). `najviseKljucu` je najviše verzija po
+  ključu, a `ogradaBajtova` najveća delta. `procitano` je redom ono što
+  knjiga da, `poslano` ono što ide žicom, a `neispravne` ono što se
+  preskoči. Neispravna je verzija koja ne prolazi `provjeraPrimljene` ili
+  joj sadržaj nije JSON. `skraceno` znači da je ograda bajtova presjekla
+  deltu. Slaganje staje na prvoj ispravnoj verziji koja ne stane, pa
+  neispravnih iza nje nema na popisu;
+- `oblikZaSlanje`: verzija kako ide žicom. Prazno znači da se ne šalje;
+- `primanje`: paket koji stigne u knjigu s jednim retkom, broj upisanih
+  verzija i stanje baze poslije. `vrsta_created_at` je
+  `typeof(created_at)`. Isti paket drugi put ne upiše ništa. Stupca
+  `primljeno` u ishodu nema, jer u njega ide pravi sat primatelja, u istom
+  obliku kao `created_at`. Vlastita verzija pri upisu u oba stupca dobije
+  isto vrijeme, a `NULL` imaju samo verzije starije od tog stupca;
+- `sazimanje`: što sažimanje obriše iz zadane knjige. Pravila su niže.
+
+Sažimanje obriše verziju kojoj je `created_at` strogo prije `starijeOd`,
+osim ako je:
+
+- zadnja verzija svog zapisa (`entity` i `entity_id`);
+- najveća verzija svog autora i kanala, ili najveća među onima koje ulaze u
+  granicu;
+- verzija zapisa čiji je `entity_id` u `cuvajZapise`, bez obzira na vrstu;
+- zadnja u skupini koju čuva pravilo iz `zadrziPo`. Skupinu čine verzije
+  istog zapisa vrste `entity` s istom vrijednošću na JSON putu `put`,
+  odvojeno žive i arhivirane. Verzije bez te vrijednosti i one kojima
+  sadržaj nije JSON zajedno su jedna skupina.
+
+Još četiri stvari na koje treba paziti:
+
+- **Poredak delte.** Ključevi granice idu redom bajtova, pa `racunalo-a1`
+  dolazi prije `racunalo-a|primjer/7/2026`. Verzije istog ključa idu redom
+  oznaka. Kad ključ dosegne `najviseKljucu`, a nijedna od tih verzija nije
+  ispravna, čita se dalje po `najviseKljucu` verzija, dok se ne nađe
+  ispravna ili ključu ne dođe kraj, najviše 20 puta. Tako pročitano ide na
+  kraj delte.
+- **Mjera ograde bajtova.** Zbrajaju se duljine verzija u obliku za
+  slanje i po jedan bajt za zarez. Prva ispravna verzija ide uvijek.
+- **Vrijeme u bazi.** `created_at` je tekst `2025-10-09 08:53:21.12 +0000
+  UTC`: uvijek UTC, dijelovi sekunde bez nula na kraju, a bez njih kad su
+  nula. Sažimanje uspoređuje vremena kao tekst, pa bi drugi oblik u istoj
+  bazi dao kriv ishod.
+- **Sadržaj u bazi** ostaje kakav je stigao, s razmacima. Zbija se tek pri
+  slanju.
+
+Granica i oblik za slanje gledaju pravi sat računala. Zato oznake iz
+budućnosti u knjizi nose 2100. godinu, a rub od pet minuta provjerava samo
+`provjeraPrimljene`.
+
 ## Izvedba u Rustu
 
-Rust provjerava sve vektore iz obje datoteke. U `rust/src/wire/vectors.rs`
-za svaki vektor piše koji ga test provjerava. Ondje je i popis onoga što
-Rust ne može dobiti, poimence i s razlogom, a danas je prazan. Test pada
-ako se u datoteci pojavi vektor kojeg nema ni na jednom popisu.
+Rust provjerava sve vektore iz datoteka `vektori-zice.json` i
+`vektori-razgovora.json`. Knjigu još nema, pa `vektori-knjige.json` zasad
+ne čita. U `rust/src/wire/vectors.rs` za svaki vektor piše koji ga test
+provjerava. Ondje je i popis onoga što Rust ne može dobiti, poimence i s
+razlogom, a danas je prazan. Test pada ako se u nekoj od te dvije datoteke
+pojavi vektor kojeg nema ni na jednom popisu.
 
 Svi redovi tablice rubova potpisa verzije u Rustu daju ishod iz Goa.
 

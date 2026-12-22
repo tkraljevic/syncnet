@@ -1328,13 +1328,17 @@ Certifikat s drugim imenom protokola nema kod: veza se zatvara bez poruke.
 ### 14.1 Granica knjige
 
 Granica je, za svaki par autora i kanala, najveća oznaka verzije koju
-računalo ima. U nju ulaze samo verzije koje bi razmjena danas primila.
+računalo ima. U nju ulaze samo verzije s oznakom ispravnog oblika i
+vremenom najviše pet minuta ispred sata, bez znaka `|` u autoru i kanalu.
+Vrsta zapisa i sadržaj se ne gledaju: i verzija koja se zbog njih ne šalje
+pomiče granicu.
 
 Granica ne gleda vrstu zapisa. Zato verzija zapisa koji ovo računalo ne
 razumije putuje dalje i čeka noviju aplikaciju.
 
 Pošiljatelj za svaki ključ šalje neprekinut niz iznad granice primatelja, a
 rez delte reže samo kraj niza. Granica primatelja tako ne preskače ništa.
+Ključevi u delti idu redom bajtova.
 
 Najveća verzija po ključu ostaje u knjizi i nakon čišćenja povijesti. Bez
 nje bi je druga strana slala natrag svakim razgovorom.
