@@ -26,10 +26,11 @@ package sync
 // kaže zaCekanje: tuđa, koje nema u knjizi, iznad granice samo kad isto
 // primanje upisuje noviju verziju istog ključa, a ispod granice samo kad
 // stigne u popuni za koju druga strana jamči. U trazi ostaje dok ne prođe
-// provjeru, a dotle je računalo koje jamči šalje popunom svakom
-// razmjenom. Traženje počinje od najveće verzije ispod nje koju ovo
-// računalo ima ili upravo upisuje (rasponCekanja). Kad popuna stane u
-// jedan razgovor, poslije se šalje samo ono što čeka. Kad ne stane (više
+// provjeru, a dotle je računalo koje jamči šalje popunom svakom razmjenom u
+// kojoj je ključ zatražen (pocetak_trazenja.go). Traženje počinje od
+// najveće verzije ispod nje koju ovo računalo ima ili upravo upisuje
+// (rasponCekanja). Kad popuna stane u jedan razgovor, poslije se šalje samo
+// ono što čeka. Kad ne stane (više
 // od NajviseVerzijaPoRazmjeni verzija ključa od početka traženja), trazi,
 // koji je jedan raspon po ključu, počinje tik ispod verzije koja čeka:
 // svaki razgovor tada šalje istih NajviseVerzijaPoRazmjeni verzija od nje,
@@ -67,12 +68,7 @@ package sync
 // brojač od početka razgovora promijenio, pošiljatelj ne jamči ni za što
 // iznad svoje granice knjige s početka razgovora.
 
-import (
-	"maps"
-	"slices"
-
-	"github.com/tkraljevic/syncnet/go/ledger"
-)
+import "github.com/tkraljevic/syncnet/go/ledger"
 
 // kindRupe je poruka rupa, odmah iza granice odbijenih (nakonGranica)
 const kindRupe = "rupe"
@@ -214,12 +210,12 @@ func (p pocetakRupa) jamciIza(k, od string) bool {
 }
 
 // trazim su rasponi koje ovo računalo traži: trazi tuđih ključeva u
-// kanalima koje prati (prati nil: svi), poredano po ključu, najviše
-// najviseTrazenih; ostali čekaju red
+// kanalima koje prati (prati nil: svi). U jednu poruku stane ih
+// najviseTrazenih (zaPoruku).
 func (p pocetakRupa) trazim(prati func(string) bool) map[string]raspon {
 	out := map[string]raspon{}
-	for _, k := range slices.Sorted(maps.Keys(p.kljucevi)) {
-		if t := p.kljucevi[k].trazi; !t.prazan() && p.tudjPracen(k, prati) && len(out) < najviseTrazenih {
+	for k, rupa := range p.kljucevi {
+		if t := rupa.trazi; !t.prazan() && p.tudjPracen(k, prati) {
 			out[k] = t
 		}
 	}

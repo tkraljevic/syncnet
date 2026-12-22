@@ -90,12 +90,26 @@ func cekaClanstvoAutora(t *testing.T, a, b *Service, ime string) (autor ed25519.
 	return autor, upisiCekaju(t, a, kljuc, ime)
 }
 
-// upisiCekaju upiše u knjigu tri potpisane verzije zadanog autora i suzi
+// probaKljuca je potpisana verzija u ključu granice k (autor ili
+// autor|kanal)
+func probaKljuca(t *testing.T, kljuc ed25519.PrivateKey, k, zapis string) ledger.Version {
+	t.Helper()
+	autor, kanal := ledger.SplitFrontierKey(k)
+	v := potpisanaProbe(t, nil, autor, entitetProbe, zapis, `{"n":1}`)
+	v.Channel = kanal
+	var err error
+	if v.Potpis, v.KljucAutora, err = syncnet.PotpisiVerziju(kljuc, Protocol, PodaciVerzije(v)); err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+// upisiCekaju upiše u knjigu tri potpisane verzije ključa granice k i suzi
 // poruku na jednu verziju
-func upisiCekaju(t *testing.T, a *Service, kljuc ed25519.PrivateKey, ime string) (cekaju []ledger.Version) {
+func upisiCekaju(t *testing.T, a *Service, kljuc ed25519.PrivateKey, k string) (cekaju []ledger.Version) {
 	t.Helper()
 	for i := range 3 {
-		cekaju = append(cekaju, potpisanaProbe(t, kljuc, ime, entitetProbe, fmt.Sprint("n", i), `{"n":1}`))
+		cekaju = append(cekaju, probaKljuca(t, kljuc, k, fmt.Sprint("n", i)))
 	}
 	if n, err := a.rec.Apply(ctxRub, cekaju); err != nil || n != len(cekaju) {
 		t.Fatalf("priprema: %d, %v", n, err)
@@ -174,15 +188,21 @@ func clanstvoURupi(t *testing.T, a, b *Service, autor ed25519.PublicKey) (clanst
 }
 
 // Članstvo je u rupi, a verzije koje ga čekaju same pune redovni dio
-// poruke. Popuna mora doći na red između njih, u obje uloge.
+// poruke. Popuna mora doći na red između njih, u obje uloge, i kad drugi
+// čvor uz to traži toliko rupa da mu treba više poruka.
 func TestClanstvoURupiIzaVerzijaKojeCekaju(t *testing.T) {
-	for _, zoveA := range []bool{true, false} {
-		t.Run(fmt.Sprintf("zove pošiljatelj %v", zoveA), func(t *testing.T) {
+	for _, c := range []struct {
+		zoveA  bool
+		trajno int
+	}{{true, 0}, {false, 0}, {true, 2*najviseTrazenih - 1}, {false, 2*najviseTrazenih - 1}} {
+		zoveA := c.zoveA
+		t.Run(fmt.Sprintf("zove pošiljatelj %v, trajno traženih %d", zoveA, c.trajno), func(t *testing.T) {
 			a := rubnaMreza(t, "cvor-a")
 			a.SetWantsAll(true)
 			b := primateljOd(t, a)
 			autor, kljuc := noviKljuc(t)
 			clanstvo := clanstvoURupi(t, a, b, autor)
+			trajnoTrazi(t, b, c.trajno)
 			cekaju := upisiCekaju(t, a, kljuc, "autor-novi")
 			for range 12 {
 				if zoveA {
@@ -203,39 +223,68 @@ func TestClanstvoURupiIzaVerzijaKojeCekaju(t *testing.T) {
 	}
 }
 
-// cekajuURupi stavi tri verzije koje čekaju članstvo u rupu drugog čvora:
-// novija verzija istog autora već je kod oba, pa starije idu samo popunom
-func cekajuURupi(t *testing.T, a, b *Service, kljuc ed25519.PrivateKey, ime string) (cekaju []ledger.Version) {
+// cekajuURupi stavi tri verzije ključa granice k, koje čekaju članstvo, u
+// rupu drugog čvora: novija verzija istog ključa već je kod oba, pa starije
+// idu samo popunom
+func cekajuURupi(t *testing.T, a, b *Service, kljuc ed25519.PrivateKey, k string) (cekaju []ledger.Version) {
 	t.Helper()
-	cekaju = upisiCekaju(t, a, kljuc, ime)
-	novija := potpisanaProbe(t, kljuc, ime, entitetProbe, "novija", `{"n":1}`)
+	cekaju = upisiCekaju(t, a, kljuc, k)
+	novija := probaKljuca(t, kljuc, k, "novija")
 	for _, s := range []*Service{a, b} {
 		if n, err := s.rec.Apply(ctxRub, []ledger.Version{novija}); err != nil || n != 1 {
 			t.Fatalf("priprema: %d, %v", n, err)
 		}
 	}
-	upisiRupuTrazi(t, b, ime, raspon{Do: cekaju[2].VersionID})
+	upisiRupuTrazi(t, b, k, raspon{Do: cekaju[2].VersionID})
 	return cekaju
 }
 
 // I u popuni mogu biti verzije koje čekaju i same pune poruku. Ne smiju
-// zadržati članstvo iz rupe u ključu iza svojeg.
+// zadržati članstvo iz rupe u ključu iza svojeg, ni kad je takvih ključeva
+// više, ni kad drugi čvor traži toliko rupa da mu treba više poruka: 8189
+// trajnih stavi sva tri ključa u drugu poruku, a uz 8191 prvi je u drugoj,
+// a ostala dva u trećoj. Popuna koja čeka zauvijek može biti i u prvoj.
 func TestClanstvoURupiIzaPopuneKojaCeka(t *testing.T) {
-	a := rubnaMreza(t, "cvor-a")
-	a.SetWantsAll(true)
-	b := primateljOd(t, a)
-	autor, kljuc := noviKljuc(t)
-	clanstvo := clanstvoURupi(t, a, b, autor)
-	cekaju := cekajuURupi(t, a, b, kljuc, "autor-novi")
-	for range 16 {
-		razgovaraj(t, b, a)
-	}
-	if !imaVerziju(t, b, clanstvo) {
-		t.Error("članstvo iz rupe nije stiglo")
-	}
-	for _, v := range cekaju {
-		if !imaVerziju(t, b, v.VersionID) {
-			t.Errorf("%s nije stigla", v.EntityID)
+	for _, c := range []struct {
+		trajno int
+		uPrvoj bool
+	}{{0, false}, {najviseTrazenih - 3, false}, {najviseTrazenih, false}, {2*najviseTrazenih - 3, false},
+		{2*najviseTrazenih - 1, false}, {2 * najviseTrazenih, false}, {0, true}, {2*najviseTrazenih - 4, true}} {
+		for _, zoveA := range []bool{true, false} {
+			t.Run(fmt.Sprintf("trajno traženih %d, čeka i u prvoj %v, zove pošiljatelj %v", c.trajno, c.uPrvoj, zoveA), func(t *testing.T) {
+				a := rubnaMreza(t, "cvor-a")
+				a.SetWantsAll(true)
+				b := primateljOd(t, a)
+				autor, kljuc := noviKljuc(t)
+				clanstvo := clanstvoURupi(t, a, b, autor)
+				trajnoTrazi(t, b, c.trajno)
+				if c.uPrvoj {
+					_, drugi := noviKljuc(t)
+					cekajuURupi(t, a, b, drugi, "a-bez-clanstva")
+				}
+				cekaju := cekajuURupi(t, a, b, kljuc, "autor-novi")
+				cekaju = append(cekaju, cekajuURupi(t, a, b, kljuc, "autor-novi|primjer/7/2026")...)
+				zove, slusa := a, b
+				if !zoveA {
+					zove, slusa = b, a
+				}
+				razgovora := 0
+				for ; razgovora < 40 && !imaVerziju(t, b, clanstvo); razgovora++ {
+					razgovaraj(t, zove, slusa)
+				}
+				if !imaVerziju(t, b, clanstvo) {
+					t.Fatalf("članstvo iz rupe nije stiglo ni nakon %d razgovora", razgovora)
+				}
+				t.Logf("članstvo je stiglo nakon %d razgovora", razgovora)
+				for range 40 {
+					razgovaraj(t, zove, slusa)
+				}
+				for _, v := range cekaju {
+					if !imaVerziju(t, b, v.VersionID) {
+						t.Errorf("%s (kanal %q) nije stigla", v.EntityID, v.Channel)
+					}
+				}
+			})
 		}
 	}
 }
@@ -283,10 +332,10 @@ func zaostatak(t *testing.T, a, b *Service, n int) (stiglo func() int) {
 
 // Poznato ograničenje iz napredak.go: kad verzije koje čekaju pune i redovni
 // dio i popunu, dva razgovora zaredom ne donesu ništa i krug stane. Zaostatak
-// iza njih tada stiže kroz više razmjena, ali stigne cijel.
+// iza njih tada stiže kroz više razmjena, ali stigne cijeli.
 func TestZaostatakIzaObaDijelaKojiCekaju(t *testing.T) {
-	for _, zoveServer := range []bool{true, false} {
-		t.Run(fmt.Sprintf("zove pošiljatelj %v", zoveServer), func(t *testing.T) {
+	for _, zoveA := range []bool{true, false} {
+		t.Run(fmt.Sprintf("zove pošiljatelj %v", zoveA), func(t *testing.T) {
 			par := clanovi(t, "cvor-a", "laptop-a")
 			a, b := par[0], par[1]
 			_, cekaju := cekaClanstvo(t, a, b)
@@ -294,7 +343,7 @@ func TestZaostatakIzaObaDijelaKojiCekaju(t *testing.T) {
 			cekaju = append(cekaju, cekajuURupi(t, a, b, kljuc, "autor-u-rupi")...)
 			stiglo := zaostatak(t, a, b, 6)
 			zove, slusa := a, b
-			if !zoveServer {
+			if !zoveA {
 				zove, slusa = b, a
 			}
 			razmjena := 0

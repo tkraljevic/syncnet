@@ -635,6 +635,9 @@ func delteSPopunom(t *testing.T, rec *ledger.Recorder, ovajCvor string, granica 
 		"racunalo-a": {Od: oznakaU(0, 1), Do: oznakaU(2*time.Second, 3)},
 		a7:           {Do: oznakaU(4*time.Second, 5)},
 	}
+	// i autor bez imena u zajedničkom kanalu, čiji je ključ prazan niz
+	bezImena := maps.Clone(rupe)
+	bezImena[""] = raspon{Do: oznakaU(27*time.Second, 28)}
 	// u ovoj su rupi samo verzije koje se ne šalju
 	neispravna := map[string]raspon{c8: {Do: oznakaU(15*time.Second, 16)}}
 	redovni1, redovni2, redovni3 := oznakaU(8*time.Second, 9), oznakaU(7*time.Second, 8), oznakaU(21*time.Second, 22)
@@ -657,6 +660,8 @@ func delteSPopunom(t *testing.T, rec *ledger.Recorder, ovajCvor string, granica 
 		{"rez u popuni koja je prva i kreće iza svojeg ključa", vektorPocetaka{Popuna: new("racunalo-a"), PopunaPrva: true}, rupe, popuna3},
 		{"rez točno na kraju popune koja je prva", vektorPocetaka{Popuna: new(a7), PopunaPrva: true}, rupe, oznakaU(4*time.Second, 5)},
 		{"rez u redovnom dijelu iza popune: popuna kreće od prvog ključa", vektorPocetaka{Redovni: new("racunalo-a1"), Popuna: new(a7), PopunaPrva: true}, rupe, redovni2},
+		{"rez u popuni iza autora bez imena: početak popune je prazan niz", vektorPocetaka{PopunaPrva: true}, bezImena, oznakaU(27*time.Second, 28)},
+		{"popuna kreće iza praznog niza: autor bez imena ide na njezin kraj", vektorPocetaka{Popuna: new(""), PopunaPrva: true}, bezImena, popuna3},
 		{"popuna je trebala biti prva, a više je nema", vektorPocetaka{Popuna: new("racunalo-a"), PopunaPrva: true}, nil, redovni1},
 		{"popuna ima samo neispravne verzije: ipak ide prva", vektorPocetaka{}, neispravna, redovni1},
 		{"popuna koja je prva ima samo neispravne verzije: opet kreće od prvog ključa", vektorPocetaka{Popuna: new("racunalo-a"), PopunaPrva: true}, neispravna, redovni1},
