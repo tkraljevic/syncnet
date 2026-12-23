@@ -414,6 +414,76 @@
       "node_id": "Racunalo-a",
       "channel": "primjer/7/2026",
       "ishod": "prima"
+    },
+    {
+      "opis": "nastala u godini 9999 u svojoj zoni, 10000 u UTC-u",
+      "version_id": "0199c82c-c000-7000-8000-000000000001",
+      "entity": "stavke",
+      "entity_id": "s-1",
+      "node_id": "racunalo-b",
+      "channel": "primjer/7/2026",
+      "ishod": "vrijeme-izvan",
+      "created_at": "9999-12-31T23:30:00-05:00"
+    },
+    {
+      "opis": "nastala zadnje sekunde godine 9999 u UTC-u",
+      "version_id": "0199c82c-c000-7000-8000-000000000001",
+      "entity": "stavke",
+      "entity_id": "s-1",
+      "node_id": "racunalo-b",
+      "channel": "primjer/7/2026",
+      "ishod": "prima",
+      "created_at": "9999-12-31T23:59:59Z"
+    },
+    {
+      "opis": "nastala u godini 1 u svojoj zoni, 0 u UTC-u",
+      "version_id": "0199c82c-c000-7000-8000-000000000001",
+      "entity": "stavke",
+      "entity_id": "s-1",
+      "node_id": "racunalo-b",
+      "channel": "primjer/7/2026",
+      "ishod": "vrijeme-izvan",
+      "created_at": "0001-01-01T00:10:00+05:00"
+    },
+    {
+      "opis": "nastala u godini 0",
+      "version_id": "0199c82c-c000-7000-8000-000000000001",
+      "entity": "stavke",
+      "entity_id": "s-1",
+      "node_id": "racunalo-b",
+      "channel": "primjer/7/2026",
+      "ishod": "vrijeme-izvan",
+      "created_at": "0000-06-01T00:00:00Z"
+    },
+    {
+      "opis": "nastala prve sekunde godine 1 u UTC-u",
+      "version_id": "0199c82c-c000-7000-8000-000000000001",
+      "entity": "stavke",
+      "entity_id": "s-1",
+      "node_id": "racunalo-b",
+      "channel": "primjer/7/2026",
+      "ishod": "prima",
+      "created_at": "0001-01-01T00:00:00Z"
+    },
+    {
+      "opis": "znak | u autoru i nastala izvan godina",
+      "version_id": "0199c82c-c000-7000-8000-000000000001",
+      "entity": "stavke",
+      "entity_id": "s-1",
+      "node_id": "racunalo|b",
+      "channel": "primjer/7/2026",
+      "ishod": "oblik-autora",
+      "created_at": "0000-06-01T00:00:00Z"
+    },
+    {
+      "opis": "vlastita, unaprijed i nastala izvan godina",
+      "version_id": "0199c863-ae80-7000-8000-000000000001",
+      "entity": "stavke",
+      "entity_id": "s-1",
+      "node_id": "racunalo-a",
+      "channel": "primjer/7/2026",
+      "ishod": "vrijeme-izvan",
+      "created_at": "0000-06-01T00:00:00Z"
     }
   ],
   "knjiga": [

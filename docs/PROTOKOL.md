@@ -179,17 +179,30 @@ jedan za drugim.
    Strana koja drugu prima u mrežu svoj `Confirm` šalje tek kad stigne
    `Confirm` druge strane s `approved` true. Tek tada izda članstvo,
    zapiše ga i pošalje. Ako je druga strana već članica ili je u drugoj
-   mreži, članstvo se ne izdaje. Računalo koje je pravo primanja u
+   mreži, članstvo se ne izdaje. Članica je kad u polju `mine` pokaže
+   članstvo koje vrijedi i nije opozvano, za svoje ime i za ključ koji je
+   dokazala u rukovanju. Računalo koje je pravo primanja u
    međuvremenu izgubilo potvrdi bez `for_you`. Kad druga strana odbije,
    ili zapis ne uspije, odgovor je `approved` false. Zapisano članstvo
    ostaje i kad se veza nakon toga prekine, a ponovno uparivanje preda
    isto dok mu rok nije blizu.
 
+   Rok potvrde je 120 s od odluke čovjeka na toj strani. Strana koja ne
+   čeka u njemu pošalje svoj `Confirm` i primi tuđi. Strana koja prima u
+   njemu primi tuđi, a za slanje svojeg ima novih 120 s. Strana koja ne
+   čeka nakon svog `Confirm` ne šalje više ništa, a vezu zatvori čim pročita tuđi.
+   Strana koja prima zato prije izdavanja pogleda je li veza još otvorena.
+   Ako nije, ništa ne izda. Nakon slanja čeka najviše 5 s da se veza
+   uredno zatvori, a ako se to ne dogodi, ne zna je li članstvo stiglo.
+
+   Računalo koje je već u toj mreži, a `for_you` mu donese novije
+   članstvo, zapiše ga kad vrijedi za njegovo ime i ključ.
+
    Da obje strane ne bi čekale jedna drugu, pozivatelj koji smije primati
    članove to najavi u svom `Hello`: `meta` ima ključ `prima` s
-   vrijednošću `1`. To ime u `meta` pripada protokolu, pa ga aplikacija ne
-   smije koristiti za svoje podatke. Pozivatelj čeka samo ako je to
-   najavio. Pozvana strana čeka samo ako pozivatelj to nije najavio. Tko
+   vrijednošću `1`. Najavom se smatra svaka neprazna vrijednost. To ime u
+   `meta` pripada protokolu, pa ga aplikacija ne smije koristiti za svoje
+   podatke. Pozivatelj čeka samo ako je to najavio. Pozvana strana čeka samo ako pozivatelj to nije najavio. Tko
    ne čeka, šalje `Confirm` čim njegov čovjek odluči, i bez `for_you`.
    Pozvana strana ne najavljuje ništa, jer njezin `Hello` dobije svatko
    tko se spoji. Najava je tvrdnja i ne daje nikakvo pravo. Program koji
@@ -343,8 +356,16 @@ vrijedi za taj ključ.
 Opoziv i članstvo vrijede po svojem potpisu, a ne po autoru verzije koja
 ih nosi. Kad ta verzija ne uđe u knjigu, računalo valjan opoziv ili
 članstvo iz nje upiše kao svoju verziju, pa vrijedi odmah i ide dalje.
-Članstvo se tako upisuje samo ako knjiga nema isto ni kasnije izdano za
-isto ime i ključ. Zapis koji je već u knjizi ne mijenja se.
+Članstvo se tako upisuje samo ako knjiga nema isto, ni jednako ili kasnije
+izdano za isto ime i ključ koje još vrijedi. Isto je i ono koje se
+razlikuje samo po zapisu: vremena se uspoređuju na sekundu, a potpis po
+bajtovima. Članstvo kojem je rok prije trenutka izdavanja ne upisuje se,
+kao ni članstvo ni opoziv s vremenom izvan godina od 1. do 9999. u UTC-u.
+Zapis koji je već u knjizi ne mijenja se.
+
+Kad je zapis pod istom oznakom u knjizi novije sheme, računalo ne piše
+svoju verziju preko njega. Potvrda tada vrijedi na tom računalu, ali je
+ono ne šalje dalje, a ostatak poruke obradi kao i inače.
 
 ### Obnova
 
@@ -1000,6 +1021,7 @@ Primatelj ne prima verziju:
   crtice na mjestu, inačica 7 i varijanta RFC 9562 (prvi znak četvrte
   skupine je 8, 9, a ili b);
 - sa znakom `|` u `node_id` ili `channel`;
+- kojoj je `created_at`, preračunat u UTC, izvan godina od 1. do 9999.;
 - čije je vrijeme u oznaci više od 5 minuta ispred sata primatelja;
 - koja nosi ime primatelja kao autora, a vrijeme joj je ispred njegova
   sata.

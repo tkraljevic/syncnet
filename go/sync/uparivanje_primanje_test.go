@@ -4,10 +4,12 @@ package sync
 // potvrdi uparivanje.
 
 import (
+	"crypto/ed25519"
 	"encoding/json"
 	"fmt"
 	"net"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -553,6 +555,117 @@ func TestRazlogZastoRacunaloNijePrimljeno(t *testing.T) {
 				t.Errorf("zapisano članstvo: %d i %d, prije %d i %d", x, y, prijeA, prijeB)
 			}
 		})
+	}
+}
+
+// Računalo s ključem mreže nazove novo i primi ga: pozivatelj u pozivu
+// kaže da smije primati, a novo je upravo ušlo u mrežu.
+func TestPozivateljPrimaNovo(t *testing.T) {
+	a, b := rubnaMreza(t, "ured-a"), rubniCvor(t, "laptop-b")
+	if err := a.DialPair(ctxRub, cekaPoziv(t, b)); err != nil {
+		t.Fatal(err)
+	}
+	chB := potvrdi(b, naOdluci(t, b).SAS, true, true)
+	chA := potvrdi(a, naOdluci(t, a).SAS, true, true)
+	if i := ishodOd(t, chA); i.err != nil || !i.out.Paired || i.out.Ishod != IshodPrimio {
+		t.Errorf("pozivatelj s ključem mreže: %+v", i)
+	}
+	if i := ishodOd(t, chB); i.err != nil || !i.out.Paired || i.out.Ishod != IshodUsaoUMrezu {
+		t.Errorf("novo računalo: %+v", i)
+	}
+}
+
+// Poruka o opozivu koji stigne dok se čeka potvrda kaže tko računalo može
+// ponovno primiti: ključ mreže ponovnim uparivanjem, a računalo s ovlašću ne.
+func TestPorukaONovomOpozivu(t *testing.T) {
+	osnivac := rubnaMreza(t, "ured-a")
+	sOvlascu, laptop := rubniCvor(t, "ured-b"), rubniCvor(t, "laptop-c")
+	primiIzravno(t, osnivac, sOvlascu)
+	dajOvlast(t, osnivac, sOvlascu)
+	for _, k := range []struct {
+		s      *Service
+		poruka string
+	}{{sOvlascu, "ponovno ga može primiti samo računalo s ključem mreže"}, {osnivac, "ako ga ipak treba primiti, upari ga ponovno"}} {
+		primiIzravno(t, k.s, laptop)
+		prije, err := k.s.opoziviPrijema(ctxRub, laptop.javni())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := k.s.provjeriNoviOpoziv(ctxRub, "laptop-c", laptop.javni(), prije); err != nil {
+			t.Errorf("%s, bez novog opoziva: %v", k.s.node.ID, err)
+		}
+		if _, err := k.s.RevokeMembership(ctxRub, "laptop-c"); err != nil {
+			t.Fatal(err)
+		}
+		if err := k.s.provjeriNoviOpoziv(ctxRub, "laptop-c", laptop.javni(), prije); err == nil || !strings.Contains(err.Error(), k.poruka) {
+			t.Errorf("%s: %v", k.s.node.ID, err)
+		}
+	}
+}
+
+// Računalo koje je u mreži, a nema valjano članstvo, dobije ga ponovnim
+// uparivanjem i zapiše ga. Tuđe, starije i neispravno članstvo ne zapiše.
+func TestNovoClanstvoUPoznatojMrezi(t *testing.T) {
+	a, b := rubnaMreza(t, "ured-a"), rubniCvor(t, "laptop-b")
+	primiIzravno(t, a, b)
+	izdaj := func(id string, kljuc ed25519.PublicKey) syncnet.Membership {
+		t.Helper()
+		m, err := a.izdajClanstvo(ctxRub, id, kljuc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	prvo := b.myMembership(ctxRub)
+	tudje, drugiKljuc, pokvareno := izdaj("tablet-c", b.javni()), izdaj("laptop-b", a.javni()), izdaj("laptop-b", b.javni())
+	pokvareno.IssuedAt = pokvareno.IssuedAt.Add(time.Minute)
+	zapisa := zapisaClanstva(t, b, "laptop-b")
+	for _, m := range []syncnet.Membership{*prvo, tudje, drugiKljuc, pokvareno} {
+		b.spremiNovijeVlastito(ctxRub, a.network.Public, m)
+	}
+	if n := zapisaClanstva(t, b, "laptop-b"); n != zapisa {
+		t.Errorf("zapisa članstva %d, prije %d", n, zapisa)
+	}
+	if _, err := a.RevokeMembership(ctxRub, "laptop-b"); err != nil {
+		t.Fatal(err)
+	}
+	// ni računalo bez ijednog članstva ne zapiše članstvo pod tuđim imenom
+	d := rubniCvor(t, "laptop-d")
+	primiIzravno(t, a, d)
+	for _, q := range []string{`DELETE FROM memberships`, `DELETE FROM record_versions WHERE entity = 'memberships'`} {
+		if _, err := d.db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if d.spremiNovijeVlastito(ctxRub, a.network.Public, izdaj("tablet-c", d.javni())); zapisaClanstva(t, d, "tablet-c") != 0 {
+		t.Error("zapisano je članstvo pod tuđim imenom")
+	}
+	razmijeniOpozive(t, a, b)
+	if m, err := b.izabranoClanstvo(ctxRub, "laptop-b"); err == nil {
+		t.Fatalf("opozvano članstvo vrijedi: %+v", m)
+	}
+	var javljeno atomic.Int32
+	javi := func() { javljeno.Add(1) }
+	b.promjenaClanstva.Store(&javi)
+	naA, naB := dogovoreno(t, a, b)
+	chA, chB := potvrdi(a, naA.SAS, true, true), potvrdi(b, naB.SAS, true, true)
+	if i := ishodOd(t, chA); i.err != nil || i.out.Ishod != IshodPrimio {
+		t.Errorf("ponovni prijem: %+v", i)
+	}
+	ishodOd(t, chB)
+	if m, err := b.izabranoClanstvo(ctxRub, "laptop-b"); err != nil || m.Signature == prvo.Signature {
+		t.Errorf("članstvo nakon ponovnog prijema: %+v, %v", m, err)
+	}
+	if javljeno.Load() == 0 {
+		t.Error("promjena članstva nije javljena")
+	}
+}
+
+// razmijeniOpozive upiše u knjigu čvora b opozive iz knjige čvora a
+func razmijeniOpozive(t *testing.T, a, b *Service) {
+	t.Helper()
+	if _, err := b.rec.Apply(ctxRub, verzijeEntiteta(t, a, EntityOpozivi)); err != nil {
+		t.Fatal(err)
 	}
 }
 

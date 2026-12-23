@@ -141,10 +141,19 @@ func (s *Service) ImportFile(ctx context.Context, path string) (ImportReport, er
 		var v ledger.Version
 		var archived int
 		var payload string
-		if err := rows.Scan(&v.VersionID, &v.Entity, &v.EntityID, &v.NodeID, &v.Supersedes, &archived, &payload, &v.CreatedAt, &v.SchemaVersion, &v.Channel,
+		nastala := ledger.VrijemeIzBaze{T: &v.CreatedAt}
+		if err := rows.Scan(&v.VersionID, &v.Entity, &v.EntityID, &v.NodeID, &v.Supersedes, &archived, &payload, &nastala, &v.SchemaVersion, &v.Channel,
 			&v.Potpis, &v.KljucAutora); err != nil {
 			rows.Close()
 			return rep, err
+		}
+		if nastala.IzvanGodina() {
+			s.zabiljeziPreskocenu("uvoz", v, ledger.ErrVrijemeIzvan)
+			continue
+		}
+		if nastala.Necitljivo != "" {
+			rows.Close()
+			return rep, fmt.Errorf("verzija %.80q ima vrijeme nastanka %.80q", v.VersionID, nastala.Necitljivo)
 		}
 		v.Archived = archived != 0
 		v.Payload = []byte(payload)

@@ -200,15 +200,32 @@ JSON objects, one after another.
    only after the other side's `Confirm` with `approved` true has arrived.
    Only then does it issue the membership, record it and send it. If the
    other side is already a member or is in another network, no membership
-   is issued. If the computer has lost the right to admit in the meantime,
-   it confirms without `for_you`. When the other side refuses, or
+   is issued. It is a member when its `mine` field shows a membership
+   that is valid and not revoked, for its name and for the key it proved
+   in the handshake. If the computer has lost the right to admit in the
+   meantime, it confirms without `for_you`. When the other side refuses, or
    recording fails, the answer is `approved` false. A recorded membership
    stays even if the connection breaks after that, and pairing again hands
    over the same one as long as its expiry is not near.
 
+   The time limit for confirming is 120 s from the decision of the person
+   on that side. Within it, the side that does not wait sends its
+   `Confirm` and receives the other's. The side that admits receives the
+   other's within it, and has a new 120 s to send its own. The side that
+   does not wait sends nothing more after its `Confirm`, and closes the
+   connection as soon as it has read the other's. The side that admits
+   therefore checks, before issuing, whether the connection is still open.
+   If it is not, nothing is issued. After sending, it waits at most 5 s for
+   the connection to be closed properly; if that does not happen, it does
+   not know whether the membership arrived.
+
+   A computer that is already in that network and gets a newer membership
+   in `for_you` records it when it is valid for its name and key.
+
    So that the two sides do not wait for each other, a caller that may
    admit members announces this in its `Hello`: `meta` has the key `prima`
-   with the value `1`. That name in `meta` belongs to the protocol, so the
+   with the value `1`. Any non-empty value counts as the announcement.
+   That name in `meta` belongs to the protocol, so the
    application must not use it for its own data. The caller waits only if
    it announced this. The callee waits only if the caller did not announce
    it. The side that does not wait sends `Confirm` as soon as its person
@@ -376,8 +393,18 @@ author of the version that carries them. When that version does not enter
 the ledger, the computer writes a valid revocation or membership from it
 as its own version, so it takes effect at once and travels on. A
 membership is written this way only if the ledger has neither the same one
-nor a later one for the same name and key. A record already in the ledger
-does not change.
+nor one for the same name and key that was issued at the same time or
+later and is still valid. Memberships that differ only in how they are
+written are the same one: times are compared to the second and the
+signature by its bytes. A membership whose expiry is before its issue time
+is not written, and neither is a membership or a revocation with a time
+outside the years 1 to 9999 in UTC. A record already in the ledger does
+not change.
+
+When the ledger record under the same id has a newer schema, the computer
+does not write its own version over it. The revocation or membership is
+then valid on that computer, but it does not send it on, and it processes
+the rest of the message as usual.
 
 ### Renewal
 
@@ -1090,6 +1117,7 @@ The receiver does not accept a version:
   lowercase, hyphens in place, UUID version 7 and the RFC 9562 variant (the
   first character of the fourth group is 8, 9, a or b);
 - with the character `|` in `node_id` or `channel`;
+- whose `created_at`, converted to UTC, is outside the years 1 to 9999;
 - whose time in the identifier is more than 5 minutes ahead of the
   receiver's clock;
 - that carries the receiver's name as author while its time is ahead of

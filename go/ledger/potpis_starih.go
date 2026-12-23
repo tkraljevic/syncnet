@@ -112,7 +112,8 @@ func (r *Recorder) potpisiSeriju(ctx context.Context, entiteti []string, prijePr
 
 // citajStare pročita jednu seriju nepotpisanih vlastitih verzija zadanih
 // entiteta iza oznake od. Verzije bez vremena primanja čita samo uz
-// iBezPrimanja, a u mapi uz oznaku javi koja je takva.
+// iBezPrimanja, a u mapi uz oznaku javi koja je takva. Verziju s nečitljivim
+// vremenom izostavi: razmjena je ne prima ni potpisanu.
 func (r *Recorder) citajStare(ctx context.Context, tx *sql.Tx, entiteti []string, iBezPrimanja bool, od string) ([]Version, map[string]bool, error) {
 	primanje := `primljeno = created_at`
 	if iBezPrimanja {
@@ -126,7 +127,7 @@ func (r *Recorder) citajStare(ctx context.Context, tx *sql.Tx, entiteti []string
 	rows, err := tx.QueryContext(ctx, `SELECT `+columns+`, primljeno IS NULL FROM record_versions
 		WHERE node_id = ? AND potpis = '' AND kljuc_autora = ''
 		AND entity IN (?`+strings.Repeat(",?", len(entiteti)-1)+`)
-		AND `+primanje+` AND version_id > ?
+		AND `+primanje+` AND version_id > ? AND NOT `+izvanGodina+`
 		ORDER BY version_id LIMIT ?`, args...)
 	if err != nil {
 		return nil, nil, fmt.Errorf("čitanje starih vlastitih verzija: %w", err)

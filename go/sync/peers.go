@@ -240,6 +240,10 @@ type Service struct {
 	// dva računala s valjanim članstvom pod istim imenom, već zapisana u
 	// dnevnik (javiSukob)
 	javljenSukob sync.Map
+	// javljeniNecitljivi su redovi tablica s nečitljivim vremenom koji su već
+	// u dnevniku (javiNecitljiv), a javljenaShema potvrde koje su upisane samo
+	// u tablicu, jer je njihov zapis u knjizi novije sheme (upisiPrimljenu)
+	javljeniNecitljivi, javljenaShema sync.Map
 	// neispravne su version_id verzija iz vlastite knjige koje razmjena ne
 	// šalje (zaSlanje); broj se vidi na ploči. Primljene neispravne su u
 	// preskocene.
@@ -379,6 +383,9 @@ func NewService(db *sql.DB, rec *ledger.Recorder, node *Node, ports Ports) (*Ser
 	s.ogradaPorta.KadOdbije(s.naVratima(PutVrataPort))
 	s.ogradaTunela.KadOdbije(s.naVratima(PutVrataTunel))
 	s.ogradaWeb.KadOdbije(s.naVratima(PutVrataWeb))
+	// Potpis pokriva samo polja koja program zna, pa se tuđa polja iz ranije
+	// verzije istog zapisa ne smiju prepisati u novu
+	ledger.BezPrijenosaPolja(EntityOpozivi, EntityMemberships, EntityOvlasti, EntityZahtjeviObnove)
 	if err := s.loadNetwork(); err != nil {
 		return nil, err
 	}
@@ -543,9 +550,13 @@ func scanPeer(scanner interface{ Scan(...any) error }) (Peer, error) {
 	var p Peer
 	var addrs string
 	var bootstrap int
-	var lastSeen, lastSync sql.NullTime
-	err := scanner.Scan(&p.NodeID, &p.Name, &p.PublicKey, &addrs, &bootstrap, &lastSeen, &lastSync, &p.LastSyncNote, &p.CreatedAt)
-	if err != nil {
+	var lastSeen, lastSync vrijemeCvora
+	upisan := ledger.VrijemeIzBaze{T: &p.CreatedAt}
+	err := scanner.Scan(&p.NodeID, &p.Name, &p.PublicKey, &addrs, &bootstrap, &lastSeen, &lastSync, &p.LastSyncNote, &upisan)
+	if err == nil {
+		err = citljivo(EntityPeers, p.NodeID, upisan)
+	}
+	if err != nil && !errors.As(err, new(*necitljivoVrijeme)) {
 		return p, err
 	}
 	_ = json.Unmarshal([]byte(addrs), &p.Addresses)
@@ -553,15 +564,33 @@ func scanPeer(scanner interface{ Scan(...any) error }) (Peer, error) {
 	// pokazuje, ne zove i ne prenosi dalje
 	p.Addresses = bezTailscalea(p.Addresses)
 	p.IsBootstrap = bootstrap != 0
-	if lastSeen.Valid {
-		t := lastSeen.Time
-		p.LastSeen = &t
-	}
-	if lastSync.Valid {
-		t := lastSync.Time
-		p.LastSync = &t
-	}
+	p.LastSeen, p.LastSync = lastSeen.kad, lastSync.kad
 	return p, nil
+}
+
+// vrijemeCvora je neobavezno vrijeme iz zapisa čvora. Zapis piše svaki
+// član, a vremena su samo za prikaz, pa se vrijeme koje se ne da pročitati
+// uzima kao da ga nema: zbog njega ne smije nestati cijeli popis čvorova.
+type vrijemeCvora struct{ kad *time.Time }
+
+// Scan je sql.Scanner
+func (v *vrijemeCvora) Scan(vrijednost any) error {
+	v.kad = nil
+	if vrijednost == nil {
+		return nil
+	}
+	var kad time.Time
+	citanje := ledger.VrijemeIzBaze{T: &kad}
+	if err := citanje.Scan(vrijednost); err != nil {
+		return err
+	}
+	switch err := citljivo(EntityPeers, "", citanje); {
+	case err == nil:
+		v.kad = &kad
+	case !errors.As(err, new(*necitljivoVrijeme)):
+		return err
+	}
+	return nil
 }
 
 // SavePeer upisuje ili osvježava poznati čvor i ostavlja verziju u knjizi
@@ -1223,7 +1252,7 @@ func (s *Service) opoziviPrijema(ctx context.Context, kljuc ed25519.PublicKey) (
 	var out []string
 	for _, op := range opozivi {
 		if op.Potpisao(network.Public, s.node.key.Public().(ed25519.PublicKey)) {
-			out = append(out, op.Potpis)
+			out = append(out, op.ID)
 		}
 	}
 	return out, nil
@@ -1239,6 +1268,9 @@ func (s *Service) provjeriNoviOpoziv(ctx context.Context, id string, kljuc ed255
 	}
 	for _, op := range sada {
 		if !slices.Contains(prije, op) {
+			if !s.DrziKljucMreze() {
+				return fmt.Errorf("članstvo računala %s opozvano je dok se čekala potvrda; ponovno ga može primiti samo računalo s ključem mreže", id)
+			}
 			return fmt.Errorf("članstvo računala %s opozvano je dok se čekala potvrda; ako ga ipak treba primiti, upari ga ponovno", id)
 		}
 	}
@@ -1247,8 +1279,9 @@ func (s *Service) provjeriNoviOpoziv(ctx context.Context, id string, kljuc ed255
 
 // provjeriImeNovog zove pravilo za ime (PostaviPraviloImena) kad se
 // računalo tek prima. Računalo kojem je pod tim imenom i ključem članstvo
-// već izdano, i kad je isteklo, zadržava ime i kad ono ne prolazi pravilo;
-// nakon opoziva prima se kao novo.
+// već izdano zadržava ime i kad ono ne prolazi pravilo: i kad je članstvo
+// isteklo, i kad je ovlast oduzeta onome tko ga je izdao. Nakon opoziva
+// samog članstva prima se kao novo.
 func (s *Service) provjeriImeNovog(ctx context.Context, id string, kljuc ed25519.PublicKey) error {
 	greska := s.praviloZaIme(id)
 	if greska == nil {
@@ -1260,7 +1293,7 @@ func (s *Service) provjeriImeNovog(ctx context.Context, id string, kljuc ed25519
 	}
 	k := syncnet.PublicKeyString(kljuc)
 	izdana := slices.DeleteFunc(p.potpisanaImena(id), func(m syncnet.Membership) bool { return m.DeviceKey != k })
-	if p.neopozvana(ctx, izdana) > 0 {
+	if slices.ContainsFunc(izdana, func(m syncnet.Membership) bool { return !s.clanstvoOpozvano(ctx, p.mreza, m) }) {
 		return nil
 	}
 	return fmt.Errorf("ime drugog računala: %w", greska)

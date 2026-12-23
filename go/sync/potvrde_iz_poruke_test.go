@@ -380,6 +380,50 @@ func TestPotvrdeKadUpisNeUspije(t *testing.T) {
 	}
 }
 
+// Opoziv vrijedi i iz arhivirane verzije, a članstvo ne. Upis javi promjenu
+// članstva, a ponovljena poruka više ne.
+func TestPotvrdeIzArhiviraneVerzije(t *testing.T) {
+	osn, cl := mrezaPotvrda(t, "laptop-b", "laptop-x")
+	b, x := cl[0], cl[1]
+	javljeno := 0
+	javi := func() { javljeno++ }
+	b.promjenaClanstva.Store(&javi)
+	novi := rubniCvor(t, "tablet-c")
+	m, err := osn.izdajClanstvo(ctxRub, "tablet-c", novi.javni())
+	if err != nil {
+		t.Fatal(err)
+	}
+	sadrzaj, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clanstvo := potpisanaProbe(t, rubniCvor(t, "nepoznat").node.key, "nepoznat", EntityMemberships, "tablet-c", string(sadrzaj))
+	arhivirano := clanstvo
+	arhivirano.Archived = true
+	if err := b.potvrdeZaTest(arhivirano); err != nil {
+		t.Fatal(err)
+	}
+	if pusta(t, b, novi) || javljeno != 0 {
+		t.Errorf("članstvo iz arhivirane verzije je preuzeto, javljeno %d", javljeno)
+	}
+	for range 2 {
+		if err := b.potvrdeZaTest(clanstvo); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !pusta(t, b, novi) || javljeno != 1 {
+		t.Errorf("članstvo iz žive verzije nije preuzeto, javljeno %d", javljeno)
+	}
+	opoziv := opozivUVerziji(t, OpozivClanstva, x, osn, true)
+	opoziv.Archived = true
+	if err := b.potvrdeZaTest(opoziv); err != nil {
+		t.Fatal(err)
+	}
+	if pusta(t, b, x) || javljeno != 2 {
+		t.Errorf("opoziv iz arhivirane verzije nije preuzet, javljeno %d", javljeno)
+	}
+}
+
 // Isto vrijedi za uvoz arhive knjige.
 func TestOpozivIzArhiveKadMuJeOznakaZauzeta(t *testing.T) {
 	osn, cl := mrezaPotvrda(t, "laptop-b", "laptop-c", "laptop-x")

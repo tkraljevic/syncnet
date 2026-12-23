@@ -14,15 +14,18 @@
 package ledger
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"maps"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -133,6 +136,9 @@ type Recorder struct {
 	potpisnik atomic.Pointer[Potpisnik]
 	// ime je ime aplikacije u porukama „nadogradi …” (PostaviImeAplikacije)
 	ime atomic.Pointer[string]
+	// javljenaNecitljiva: u dnevnik je zapisano da knjiga ima verziju s
+	// nečitljivim vremenom (query)
+	javljenaNecitljiva sync.Once
 }
 
 // PostaviImeAplikacije zadaje ime aplikacije koje stoji u porukama o
@@ -549,6 +555,26 @@ func (r *Recorder) Count(ctx context.Context) (map[string]int, error) {
 
 const columns = `version_id, entity, entity_id, node_id, supersedes, archived, payload, created_at, schema_version, channel, potpis, kljuc_autora`
 
+// izvanGodina je uvjet za retke čije je vrijeme nastanka izvan godina koje
+// baza zna pročitati, isto što i jeIzvanGodina
+const izvanGodina = `(created_at GLOB '-[0-9]*' OR created_at GLOB '[0-9][0-9][0-9][0-9][0-9]*')`
+
+// jeIzvanGodina: tekst je vrijeme koje je upisao program, ali godine prije
+// 0. ili nakon 9999.
+func jeIzvanGodina(tekst string) bool {
+	godina := strings.TrimPrefix(tekst, "-")
+	znamenaka := len(godina) - len(strings.TrimLeft(godina, "0123456789"))
+	return znamenaka > 4 || znamenaka > 0 && godina != tekst
+}
+
+// errNecitljivoVrijeme: redak knjige ima vrijeme nastanka izvan godina koje
+// baza zna pročitati. Takav je mogao ući prije nego što je knjiga vrijeme
+// provjeravala (IspravnoVrijeme).
+var errNecitljivoVrijeme = errors.New("vrijeme nastanka verzije ne da se pročitati")
+
+// query su verzije iz upita sa stupcima columns. Verziju s nečitljivim
+// vremenom preskoči i to jednom zapiše u dnevnik: zbog nje se inače ne bi
+// dala pročitati nijedna druga. Svaka druga greška čitanja ide pozivatelju.
 func (r *Recorder) query(ctx context.Context, query string, args ...any) ([]Version, error) {
 	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -559,6 +585,12 @@ func (r *Recorder) query(ctx context.Context, query string, args ...any) ([]Vers
 	var out []Version
 	for rows.Next() {
 		v, err := procitajVerziju(rows)
+		if errors.Is(err, errNecitljivoVrijeme) {
+			r.javljenaNecitljiva.Do(func() {
+				log.Printf("knjiga: verzija %.80q (entitet %.80q, autor %.80q) ima vrijeme koje se ne da pročitati; takve se verzije preskaču", v.VersionID, v.Entity, v.NodeID)
+			})
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -568,18 +600,52 @@ func (r *Recorder) query(ctx context.Context, query string, args ...any) ([]Vers
 }
 
 // procitajVerziju čita jedan redak upita sa stupcima columns; stupci iza
-// njih idu u dodatni
+// njih idu u dodatni. Uz errNecitljivoVrijeme verzija je pročitana, samo
+// nema vremena.
 func procitajVerziju(rows *sql.Rows, dodatni ...any) (Version, error) {
 	var v Version
 	var archived int
 	var payload string
+	nastala := VrijemeIzBaze{T: &v.CreatedAt}
 	if err := rows.Scan(append([]any{&v.VersionID, &v.Entity, &v.EntityID, &v.NodeID, &v.Supersedes,
-		&archived, &payload, &v.CreatedAt, &v.SchemaVersion, &v.Channel, &v.Potpis, &v.KljucAutora}, dodatni...)...); err != nil {
+		&archived, &payload, &nastala, &v.SchemaVersion, &v.Channel, &v.Potpis, &v.KljucAutora}, dodatni...)...); err != nil {
 		return Version{}, err
 	}
 	v.Archived = archived != 0
 	v.Payload = json.RawMessage(payload)
+	switch {
+	case nastala.IzvanGodina():
+		return v, errNecitljivoVrijeme
+	case nastala.Necitljivo != "":
+		return Version{}, fmt.Errorf("verzija %s ima vrijeme nastanka %q", v.VersionID, nastala.Necitljivo)
+	}
 	return v, nil
+}
+
+// VrijemeIzBaze čita stupac vremena u T. Kad u stupcu stoji tekst koji
+// nije čitljivo vrijeme (npr. godina izvan IspravnoVrijeme), Scan ne vrati
+// grešku, nego taj tekst stavi u Necitljivo, a T ne dira: pozivatelj tada
+// odluči o tom jednom retku. NULL i druge vrste su i dalje greška.
+type VrijemeIzBaze struct {
+	T          *time.Time
+	Necitljivo string
+}
+
+// IzvanGodina: vrijeme je nečitljivo zato što mu je godina prije 0. ili
+// nakon 9999., a ne zato što u stupcu stoji nešto drugo
+func (v VrijemeIzBaze) IzvanGodina() bool { return jeIzvanGodina(v.Necitljivo) }
+
+// Scan je sql.Scanner
+func (v *VrijemeIzBaze) Scan(vrijednost any) error {
+	switch x := vrijednost.(type) {
+	case time.Time:
+		*v.T, v.Necitljivo = x, ""
+	case string:
+		v.Necitljivo = cmp.Or(x, "prazno")
+	default:
+		return fmt.Errorf("stupac vremena ima vrijednost vrste %T", vrijednost)
+	}
+	return nil
 }
 
 func boolInt(b bool) int {
@@ -714,14 +780,16 @@ func (r *Recorder) Since(ctx context.Context, afterVersionID string, limit int) 
 	`, afterVersionID, limit)
 }
 
-// SinceByNode vraća verzije jednog autora u jednom kanalu novije od zadane, redom nastanka
+// SinceByNode vraća verzije jednog autora u jednom kanalu novije od zadane,
+// redom nastanka. One s nečitljivim vremenom izostavi već upit, da ne
+// troše limit: inače bi iza mnogo takvih ostatak ključa ostao neposlan.
 func (r *Recorder) SinceByNode(ctx context.Context, nodeID, channel, afterVersionID string, limit int) ([]Version, error) {
 	if limit <= 0 {
 		limit = 1000
 	}
 	return r.query(ctx, `
 		SELECT `+columns+` FROM record_versions
-		WHERE node_id = ? AND channel = ? AND version_id > ?
+		WHERE node_id = ? AND channel = ? AND version_id > ? AND NOT `+izvanGodina+`
 		ORDER BY version_id ASC LIMIT ?
 	`, nodeID, channel, afterVersionID, limit)
 }

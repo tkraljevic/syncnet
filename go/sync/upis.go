@@ -187,8 +187,9 @@ type prijem struct {
 // preskociNeispravne izostavi primljene verzije koje knjiga ovog računala
 // ne prima (ledger.ProvjeriPrimljenu): bez oznake, entiteta ili
 // identifikatora zapisa, s oznakom koja nije ispravnog oblika, sa znakom |
-// u imenu autora ili kanala, s vremenom predaleko u budućnosti, ili s
-// imenom ovog računala i vremenom ispred njegova sata. Zatim izostavi one
+// u imenu autora ili kanala, s vremenom nastanka izvan godina od 1. do
+// 9999., s oznakom predaleko u budućnosti, ili s imenom ovog računala i
+// oznakom ispred njegova sata. Zatim izostavi one
 // čiji potpis autora ne prolazi (provjeraPotpisa). Ostale prođu, a
 // razgovor zbog njih ne staje. Neispravnu zapiše u dnevnik jednom po
 // verziji, s putem kojim je stigla i razlogom; verzije preskočene samo

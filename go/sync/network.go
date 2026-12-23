@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"maps"
 	"os"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/tkraljevic/syncnet/go"
+	"github.com/tkraljevic/syncnet/go/ledger"
 )
 
 // Mreža je skupina čvorova koji si vjeruju, i ima vlastiti ključ. Članstvo
@@ -239,7 +241,11 @@ const stupciClanstva = `node_id, public_key, network, issued_by, issued_at, expi
 func scanMembership(sc interface{ Scan(...any) error }) (syncnet.Membership, error) {
 	var m syncnet.Membership
 	var primatelj string
-	if err := sc.Scan(&m.DeviceID, &m.DeviceKey, &m.Network, &m.IssuedBy, &m.IssuedAt, &m.ExpiresAt, &m.Signature, &primatelj); err != nil {
+	izdano, istice := ledger.VrijemeIzBaze{T: &m.IssuedAt}, ledger.VrijemeIzBaze{T: &m.ExpiresAt}
+	if err := sc.Scan(&m.DeviceID, &m.DeviceKey, &m.Network, &m.IssuedBy, &izdano, &istice, &m.Signature, &primatelj); err != nil {
+		return m, err
+	}
+	if err := citljivo(EntityMemberships, m.DeviceID, izdano, istice); err != nil {
 		return m, err
 	}
 	if primatelj != "" {
@@ -271,6 +277,9 @@ func (s *Service) saveMembership(ctx context.Context, m syncnet.Membership) erro
 
 // upisiClanstvo je saveMembership u transakciji koju vodi pozivatelj
 func (s *Service) upisiClanstvo(ctx context.Context, tx *sql.Tx, m syncnet.Membership) error {
+	if !vremenaClanstva(m) {
+		return fmt.Errorf("članstvo čvora %s: %w", m.DeviceID, ledger.ErrVrijemeIzvan)
+	}
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO memberships (node_id, public_key, network, issued_by, issued_at, expires_at, signature, created_at, primatelj)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -469,7 +478,7 @@ func (s *Service) makniClanstva(ctx context.Context, tx *sql.Tx, nodeID string, 
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
-		if err != nil {
+		if err != nil && !s.javiNecitljiv(err) {
 			return err
 		}
 		clanstva = []syncnet.Membership{red}
@@ -598,7 +607,9 @@ func (s *Service) clanoviSamoSOvlascu(clanstva []syncnet.Membership, ovlasti []P
 }
 
 // svaClanstva su sva poznata članstva, najstarija prva; čitaju se do kraja
-// prije ocjene, jer ocjena čita opozive iz iste baze
+// prije ocjene, jer ocjena čita opozive iz iste baze. Redak s vremenom koje
+// se ne da pročitati preskoči (javiNecitljiv): piše ga svaki član, a bez
+// njega se ne bi dalo pročitati nijedno članstvo.
 func (s *Service) svaClanstva(ctx context.Context) ([]syncnet.Membership, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+stupciClanstva+` FROM memberships ORDER BY issued_at`)
 	if err != nil {
@@ -608,6 +619,9 @@ func (s *Service) svaClanstva(ctx context.Context) ([]syncnet.Membership, error)
 	var clanstva []syncnet.Membership
 	for rows.Next() {
 		m, err := scanMembership(rows)
+		if s.javiNecitljiv(err) {
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -682,6 +696,24 @@ func (s *Service) pokazaoClanstvo(ctx context.Context, p welcomePack, id string,
 	return network != nil && p.Mine != nil && p.Mine.DeviceID == id && s.provjeriClanstvo(ctx, network.Public, *p.Mine, kljuc) == nil
 }
 
+// spremiNovijeVlastito zapiše članstvo koje je drugi čvor pri uparivanju
+// izdao ovom čvoru, a već je u toj mreži: kad vrijedi za ovo ime i ključ, a
+// novije je od onoga što ovaj čvor ima. Bez zapisa bi stiglo tek razmjenom,
+// koju čvor bez valjanog članstva ne može započeti.
+func (s *Service) spremiNovijeVlastito(ctx context.Context, mreza ed25519.PublicKey, m syncnet.Membership) {
+	if m.DeviceID != s.node.ID || s.provjeriClanstvo(ctx, mreza, m, s.node.key.Public().(ed25519.PublicKey)) != nil {
+		return
+	}
+	if ima, err := s.izabranoClanstvo(ctx, s.node.ID); err == nil && ima.DeviceKey == m.DeviceKey && !ima.IssuedAt.Before(m.IssuedAt) {
+		return
+	}
+	if err := s.saveMembership(ctx, m); err != nil {
+		log.Printf("uparivanje: novo članstvo ovog računala nije spremljeno: %v", err) // stiže i razmjenom
+		return
+	}
+	s.javiPromjenuClanstva()
+}
+
 // acceptWelcome obrađuje paket druge strane nakon uspješnog uparivanja.
 // Vraća je li drugi čvor sada član naše mreže, je li ga upravo primilo ovo
 // računalo (Primljen), i ishod za ekran. Paired postavlja pozivatelj. Članstvo
@@ -713,6 +745,9 @@ func (s *Service) acceptWelcome(ctx context.Context, raw json.RawMessage, peerID
 	ourKey := syncnet.PublicKeyString(network.Public)
 	if theirs.NetworkKey != "" && theirs.NetworkKey != ourKey {
 		return PairOutcome{}, fmt.Errorf("čvor %s pripada drugoj mreži (%q) — ne može biti član naše", peerID, theirs.NetworkName)
+	}
+	if theirs.ForYou != nil {
+		s.spremiNovijeVlastito(ctx, network.Public, *theirs.ForYou)
 	}
 	if s.pokazaoClanstvo(ctx, theirs, peerID, peerKey) {
 		_ = s.saveMembership(ctx, *theirs.Mine) // već je član; potvrda stiže i razmjenom

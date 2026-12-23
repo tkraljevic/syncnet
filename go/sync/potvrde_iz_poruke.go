@@ -11,9 +11,13 @@ import (
 	"context"
 	"crypto/ed25519"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"log"
+	"maps"
+	"slices"
+	"time"
 
 	"github.com/tkraljevic/syncnet/go"
 	"github.com/tkraljevic/syncnet/go/ledger"
@@ -73,7 +77,8 @@ func (s *Service) upisiPotvrdeIzPoruke(ctx context.Context, stiglo, upis []ledge
 	if err != nil || fali.prazno() {
 		return err
 	}
-	if err := s.uTransakciji(ctx, func(tx *sql.Tx) error { return s.upisiPotvrde(ctx, tx, fali) }); err != nil {
+	var novo bool
+	if err := s.uTransakciji(ctx, func(tx *sql.Tx) (err error) { novo, err = s.upisiPotvrde(ctx, tx, fali); return err }); err != nil || !novo {
 		return err
 	}
 	log.Printf("razmjena: %d opoziva i %d članstava stiglo je u verzijama koje ne ulaze u knjigu, pa ih je ovo računalo upisalo kao svoje", len(fali.opozivi), len(fali.clanstva))
@@ -127,44 +132,44 @@ func (s *Service) nezauzete(ctx context.Context, verzije []ledger.Version) ([]le
 	return out, nil
 }
 
-// opoziviKojihNema su opozivi iz p koji vrijede (opozivVrijedi), svaki
-// jednom, a nisu ni u knjizi ni među onima koji dolaze upisom
+// opoziviKojihNema su opozivi iz p koji vrijede (opozivVrijedi), a nisu ni u
+// knjizi ni među onima koji dolaze upisom. Isti opoziv je onaj s istom
+// oznakom (sadrži sažetak potpisa), pa svaki ide najviše jednom.
 func (s *Service) opoziviKojihNema(ctx context.Context, poznata *poznataClanstva, p potvrdePoruke, dolaze []Opoziv) ([]Opoziv, error) {
 	var out []Opoziv
 	primatelji, err := s.primateljiZaOpoziv(ctx, poznata, p)
 	if err != nil {
 		return nil, err
 	}
+	dolazi := map[string][]Opoziv{}
+	for _, op := range dolaze {
+		dolazi[op.ID] = append(dolazi[op.ID], op)
+	}
+	gledan := map[string]bool{}
 	for _, op := range p.opozivi {
-		if !opozivVrijedi(op, poznata.mreza, primatelji) || imaOpoziv(dolaze, op) || imaOpoziv(out, op) {
+		if gledan[op.ID] || !opozivVrijedi(op, poznata.mreza, primatelji) {
 			continue
 		}
-		uKnjizi, err := sadrzajiVerzija[Opoziv](ctx, s.db, `SELECT payload FROM record_versions WHERE entity = ? AND entity_id = ?`, EntityOpozivi, op.ID)
+		gledan[op.ID] = true
+		if slices.ContainsFunc(dolazi[op.ID], Opoziv.Ispravan) {
+			continue
+		}
+		uKnjizi, err := s.opozivUKnjizi(ctx, op.ID)
 		if err != nil {
 			return nil, err
 		}
-		if !imaOpoziv(uKnjizi, op) {
+		if !uKnjizi {
 			out = append(out, op)
 		}
 	}
 	return out, nil
 }
 
-// imaOpoziv: među opozivima je op, ispravan. Pod istom oznakom zapisa može
-// stajati i nešto drugo.
-func imaOpoziv(opozivi []Opoziv, op Opoziv) bool {
-	for _, x := range opozivi {
-		if x.ID == op.ID && x.Potpis == op.Potpis && x.Ispravan() {
-			return true
-		}
-	}
-	return false
-}
-
-// opozivVrijedi: opoziv je ispravan, a potpisao ga je ključ mreže ili, kad
-// je opoziv članstva, računalo s ovlašću za primanje (primatelji)
+// opozivVrijedi: opoziv je ispravan, s vremenima koja se mogu upisati, a
+// potpisao ga je ključ mreže ili, kad je opoziv članstva, računalo s ovlašću
+// za primanje (primatelji)
 func opozivVrijedi(op Opoziv, mreza ed25519.PublicKey, primatelji map[string]bool) bool {
-	return op.Ispravan() && (op.Potpisao(mreza) || op.Vrsta == OpozivClanstva && primatelji[op.Potpisnik])
+	return vremenaOpoziva(op) && op.Ispravan() && (op.Potpisao(mreza) || op.Vrsta == OpozivClanstva && primatelji[op.Potpisnik])
 }
 
 // primateljiZaOpoziv su ključevi računala s ovlašću koja vrijedi
@@ -196,68 +201,143 @@ func (s *Service) primateljiZaOpoziv(ctx context.Context, poznata *poznataClanst
 }
 
 // clanstvaKojihNema su članstva iz poruke koja sada vrijede, a knjiga ni
-// upis (dolaze) nemaju ni njega ni kasnije izdano istog računala i ključa.
-// Od više takvih u poruci uzima se zadnje izdano.
+// upis (dolaze) nemaju ni njega, ni isto tako ili kasnije izdano istog
+// računala i ključa koje još vrijedi. Od više takvih u poruci uzima se
+// zadnje izdano. Prijepisi istog članstva gledaju se jednom, i u poruci i u
+// knjizi: poslati ih može bilo koji član, koliko hoće.
 func (s *Service) clanstvaKojihNema(ctx context.Context, mreza ed25519.PublicKey, izPoruke, dolaze []syncnet.Membership) ([]syncnet.Membership, error) {
 	uKnjizi, err := s.clanstvaUKnjizi(ctx)
 	if err != nil {
 		return nil, err
 	}
 	knjiga := &poznataClanstva{s: s, mreza: mreza, sva: append(uKnjizi, dolaze...)}
-	var out []syncnet.Membership
+	poznato := map[string]bool{}
+	for _, m := range knjiga.sva {
+		poznato[kljucSadrzaja(uUTC(m))] = true
+	}
+	zadnja := map[string]syncnet.Membership{}
 	for _, m := range izPoruke {
-		if !knjiga.vrijedi(ctx, m) || knjiga.imaNeStarije(m) {
+		if !vremenaClanstva(m) || rokPrijeIzdavanja(m) {
 			continue
 		}
-		knjiga.sva = append(knjiga.sva, m)
-		out = append(out, m)
-	}
-	return zadnjaPoKljucu(out), nil
-}
-
-// imaNeStarije: poznato je članstvo istog imena i ključa, valjanog potpisa,
-// koje nije izdano prije m
-func (p *poznataClanstva) imaNeStarije(m syncnet.Membership) bool {
-	for _, x := range p.potpisanaImena(m.DeviceID) {
-		if x.DeviceKey == m.DeviceKey && !x.IssuedAt.Before(m.IssuedAt) {
-			return true
+		m = uIzdanomObliku(m)
+		k := kljucSadrzaja(m)
+		if poznato[k] {
+			continue
 		}
+		poznato[k] = true
+		if z, ima := zadnja[racunaloIKljuc(m)]; ima && !z.IssuedAt.Before(m.IssuedAt) || !knjiga.vrijedi(ctx, m) {
+			continue
+		}
+		zadnja[racunaloIKljuc(m)] = m
 	}
-	return false
-}
-
-// zadnjaPoKljucu su od članstava ona zadnja po imenu i ključu. Niz je takav
-// da je svako sljedeće istog imena i ključa izdano kasnije.
-func zadnjaPoKljucu(clanstva []syncnet.Membership) []syncnet.Membership {
+	knjiga.izostaviStarija(ctx, zadnja)
 	var out []syncnet.Membership
-	mjesto := map[string]int{}
-	for _, m := range clanstva {
-		k := m.DeviceID + "\x00" + m.DeviceKey
-		if i, ima := mjesto[k]; ima {
-			out[i] = m
+	for _, k := range slices.Sorted(maps.Keys(zadnja)) {
+		out = append(out, zadnja[k])
+	}
+	return out, nil
+}
+
+// izostaviStarija iz zadnja (po računalu i ključu) makne svako za koje je
+// poznato isto tako ili kasnije izdano članstvo koje sada vrijedi
+func (p *poznataClanstva) izostaviStarija(ctx context.Context, zadnja map[string]syncnet.Membership) {
+	vidjeno := map[string]bool{}
+	for _, x := range p.sva {
+		k := racunaloIKljuc(x)
+		m, trazi := zadnja[k]
+		if !trazi || x.IssuedAt.Before(m.IssuedAt) || !vremenaClanstva(x) {
 			continue
 		}
-		mjesto[k] = len(out)
-		out = append(out, m)
+		sadrzaj := kljucSadrzaja(uUTC(x))
+		if vidjeno[sadrzaj] {
+			continue
+		}
+		vidjeno[sadrzaj] = true
+		if p.vrijedi(ctx, x) {
+			delete(zadnja, k)
+		}
 	}
-	return out
+}
+
+func racunaloIKljuc(m syncnet.Membership) string { return m.DeviceID + "\x00" + m.DeviceKey }
+
+// uUTC je isto članstvo s vremenima u UTC-u
+func uUTC(m syncnet.Membership) syncnet.Membership {
+	m.IssuedAt, m.ExpiresAt = m.IssuedAt.UTC(), m.ExpiresAt.UTC()
+	if m.Primatelj != nil {
+		o := m.Primatelj.UTC()
+		m.Primatelj = &o
+	}
+	return m
+}
+
+// uIzdanomObliku je članstvo onako kako ga piše onaj tko ga izdaje: vremena
+// u UTC-u i na sekundu, a potpisi u uobičajenom base64. Potpis ne pokriva
+// ni zonu, ni dijelove sekunde, ni vlastiti zapis, pa bi inače isto
+// članstvo moglo stići u bezbroj oblika, i svaki bi ušao u knjigu.
+func uIzdanomObliku(m syncnet.Membership) syncnet.Membership {
+	m = uUTC(m)
+	m.IssuedAt, m.ExpiresAt = m.IssuedAt.Truncate(time.Second), m.ExpiresAt.Truncate(time.Second)
+	m.Signature = potpisUBase64(m.Signature)
+	if o := m.Primatelj; o != nil {
+		o.IssuedAt, o.ExpiresAt = o.IssuedAt.Truncate(time.Second), o.ExpiresAt.Truncate(time.Second)
+		o.Signature = potpisUBase64(o.Signature)
+	}
+	return m
+}
+
+func potpisUBase64(potpis string) string {
+	b, err := base64.StdEncoding.DecodeString(potpis)
+	if err != nil {
+		return potpis
+	}
+	return base64.StdEncoding.EncodeToString(b)
+}
+
+// rokPrijeIzdavanja: članstvo je isteklo i prije nego što je izdano, pa
+// potpis u trenutku izdavanja ne vrijedi. Bez roka (prazno) ne istječe.
+func rokPrijeIzdavanja(m syncnet.Membership) bool {
+	return !m.ExpiresAt.IsZero() && m.ExpiresAt.Before(m.IssuedAt)
 }
 
 // upisiPotvrde upiše opozive i članstva u tablice i u knjigu, kao verzije
 // ovog računala. Redak članstva mijenja samo kasnije izdano
-// (redakJeNoviji), a u knjigu ide svako.
-func (s *Service) upisiPotvrde(ctx context.Context, tx *sql.Tx, p potvrdePoruke) error {
+// (redakJeNoviji), a u knjigu ide svako. Vraća je li išta upisano prvi put.
+//
+// Kad je zapis pod istom oznakom u knjizi novije sheme, ovo računalo ne smije
+// napisati svoju verziju, pa potvrda ostane samo u tablici: ovdje vrijedi, a
+// dalje je ne šalje. Ostatak primljenog zbog toga ne smije stati.
+func (s *Service) upisiPotvrde(ctx context.Context, tx *sql.Tx, p potvrdePoruke) (novo bool, err error) {
 	for _, op := range p.opozivi {
-		if err := s.upisiOpoziv(ctx, tx, op); err != nil {
-			return err
+		upisan, err := s.usprkosNovijojShemi(op.ID, op.Potpis, s.upisiOpoziv(ctx, tx, op))
+		if err != nil {
+			return false, err
 		}
+		novo = novo || upisan
 	}
 	for _, m := range p.clanstva {
-		if err := s.upisiPrimljenoClanstvo(ctx, tx, m); err != nil {
-			return err
+		upisano, err := s.usprkosNovijojShemi(m.DeviceID, m.Signature, s.upisiPrimljenoClanstvo(ctx, tx, m))
+		if err != nil {
+			return false, err
 		}
+		novo = novo || upisano
 	}
-	return nil
+	return novo, nil
+}
+
+// usprkosNovijojShemi propušta grešku upisa potvrde osim ErrNovijaShema: tu
+// jednom zapiše u dnevnik. Vraća je li to prvi upis te potvrde: bez verzije u
+// knjizi ista potvrda se sa svakom razmjenom upiše opet.
+func (s *Service) usprkosNovijojShemi(id, potpis string, err error) (prvi bool, _ error) {
+	if !errors.Is(err, ledger.ErrNovijaShema) {
+		return err == nil, err
+	}
+	_, bilo := s.javljenaShema.LoadOrStore(id+"\x00"+potpis, true)
+	if !bilo {
+		log.Printf("razmjena: primljena potvrda %.80q upisana je samo u tablicu, ne i u knjigu: %v", id, err)
+	}
+	return !bilo, nil
 }
 
 func (s *Service) upisiPrimljenoClanstvo(ctx context.Context, tx *sql.Tx, m syncnet.Membership) error {

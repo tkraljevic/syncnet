@@ -182,8 +182,9 @@ func (s *Service) NapraviZahtjev() ([]byte, string, error) {
 }
 
 // PostaviPraviloImena zadaje pravilo za ime računala koje se prima u mrežu,
-// uparivanjem ili na daljinu. Obnova članstva ga ne gleda, pa računalo koje
-// je već član zadržava ime. ProcitajZahtjev ga provjerava nakon oblika
+// uparivanjem ili na daljinu. Obnova članstva ga ne gleda, a uparivanje ne
+// gleda za računalo kojem je članstvo pod tim imenom već izdano
+// (provjeriImeNovog). Zahtjev na daljinu tu iznimku nema. ProcitajZahtjev ga provjerava nakon oblika
 // zahtjeva, a prije potpisa, i grešku pravila omota u „ime čvora u
 // zahtjevu: …”. Uparivanje je vraća u PairOutcome.Greska
 // (provjeriImeNovog). Bez pravila se ime ne provjerava.
