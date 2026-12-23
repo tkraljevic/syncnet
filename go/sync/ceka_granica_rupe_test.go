@@ -200,7 +200,9 @@ func TestCekanjeBezRupeIzvanPracenogIVlastito(t *testing.T) {
 // Druga provjera potpisa (primijeniAkoStigne): članstvo novog člana je u
 // poruci, pa njegova verzija u prvoj provjeri prođe, ali verzija članstva
 // sama čeka (potpisana je ključem koji nije vezan uz ime autora) i ne ide
-// u upis. U drugoj provjeri verzija novog člana zato čeka, a novija verzija
+// u upis. Članstvo je isteklo, pa se ne upisuje ni zasebno
+// (upisiPotvrdeIzPoruke); ono koje vrijedi se upiše, i tada verzija novog
+// člana prođe i drugu provjeru. U drugoj provjeri verzija novog člana zato čeka, a novija verzija
 // istog ključa (nepotpisana) prođe. Verzija koja čeka mora biti tražena.
 // Isto vrijedi za seriju uvoza (uveziSRupama, primijeniPodBravom), osim u
 // ključu u kojem se ništa novije ne upisuje, a traženje tu počinje od
@@ -208,7 +210,7 @@ func TestCekanjeBezRupeIzvanPracenogIVlastito(t *testing.T) {
 func TestCekanjeUDrugojProvjeri(t *testing.T) {
 	a := rubnaMreza(t, "cvor-a")
 	noviPub, noviPriv := noviKljuc(t)
-	m, err := a.network.Admit("novi-clan", noviPub, a.node.ID, time.Hour)
+	m, err := a.network.AdmitOd("novi-clan", noviPub, a.node.ID, time.Now().Add(-2*MembershipValidity), MembershipValidity)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,6 +234,27 @@ func TestCekanjeUDrugojProvjeri(t *testing.T) {
 		}
 		if !trazi(t, b, ledger.FrontierKey("novi-clan", kanal), odNovog.VersionID) {
 			t.Errorf("verzija koja čeka u drugoj provjeri nije tražena: %+v", rupeCvora(t, b))
+		}
+	})
+
+	t.Run("članstvo koje vrijedi", func(t *testing.T) {
+		b := primateljOd(t, a)
+		pub, priv := noviKljuc(t)
+		m, err := a.network.Admit("drugi-clan", pub, a.node.ID, time.Hour)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sadrzaj, err := json.Marshal(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		clanstvo := potpisanaProbe(t, tudji, a.node.ID, EntityMemberships, "drugi-clan", string(sadrzaj))
+		odNovog := potpisanaU(t, priv, "drugi-clan", kanal, "n1")
+		if err := razgovorZaCekanje(t, b).upisiPrimljeno(ctxRub, []ledger.Version{clanstvo, odNovog}); err != nil {
+			t.Fatal(err)
+		}
+		if procitaniRedak(t, b, clanstvo.VersionID) != nil || procitaniRedak(t, b, odNovog.VersionID) == nil {
+			t.Error("verzija novog člana mora proći, a verzija članstva čekati")
 		}
 	})
 
@@ -528,11 +551,11 @@ func TestCekanjeIspodOdbijenih(t *testing.T) {
 		t.Errorf("uz noviju verziju verzija koja čeka nije tražena: %+v", rupeCvora(t, b)[k])
 	}
 
-	// verzija koja čeka tek u drugoj provjeri potpisa: članstvo novog člana
-	// je u poruci, ali samo čeka, pa verzija novog člana prođe prvu
+	// verzija koja čeka tek u drugoj provjeri potpisa: isteklo članstvo novog
+	// člana je u poruci, ali samo čeka, pa verzija novog člana prođe prvu
 	// provjeru i čeka u drugoj, a novija verzija istog ključa ima kriv potpis
 	noviPub, noviPriv := noviKljuc(t)
-	m, err := a.network.Admit("novi-clan", noviPub, a.node.ID, time.Hour)
+	m, err := a.network.AdmitOd("novi-clan", noviPub, a.node.ID, time.Now().Add(-2*MembershipValidity), MembershipValidity)
 	if err != nil {
 		t.Fatal(err)
 	}

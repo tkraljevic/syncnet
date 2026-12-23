@@ -369,6 +369,14 @@ ignored. A revocation under an identifier that does not start this way
 revokes nothing. A revocation is valid when `potpisnik` is a key that may
 revoke and the signature is valid for that key.
 
+A revocation and a membership are valid by their own signature, not by the
+author of the version that carries them. When that version does not enter
+the ledger, the computer writes a valid revocation or membership from it
+as its own version, so it takes effect at once and travels on. A
+membership is written this way only if the ledger has neither the same one
+nor a later one for the same name and key. A record already in the ledger
+does not change.
+
 ### Renewal
 
 A computer whose membership has less than 30 days left writes a renewal

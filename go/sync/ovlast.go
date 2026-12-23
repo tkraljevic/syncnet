@@ -106,6 +106,11 @@ func (s *Service) zapisiOpoziv(ctx context.Context, tx *sql.Tx, priv ed25519.Pri
 		Vrsta: vrsta, NodeID: nodeID, PublicKey: kljuc, IssuedAt: izdano.UTC().Truncate(time.Second),
 		OpozvanoAt: s.sadOpoziva().UTC().Truncate(time.Second), Opozvao: s.node.ID,
 	}.Potpisi(priv)
+	return s.upisiOpoziv(ctx, tx, op)
+}
+
+// upisiOpoziv upiše potpisan opoziv u tablicu i ostavi verziju
+func (s *Service) upisiOpoziv(ctx context.Context, tx *sql.Tx, op Opoziv) error {
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO opozivi (`+stupciOpoziva+`)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)

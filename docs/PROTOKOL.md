@@ -336,6 +336,12 @@ ne gledaju. Opoziv pod oznakom koja tako ne počinje ne opoziva ništa.
 Opoziv vrijedi kad je `potpisnik` ključ koji smije opozivati i kad potpis
 vrijedi za taj ključ.
 
+Opoziv i članstvo vrijede po svojem potpisu, a ne po autoru verzije koja
+ih nosi. Kad ta verzija ne uđe u knjigu, računalo valjan opoziv ili
+članstvo iz nje upiše kao svoju verziju, pa vrijedi odmah i ide dalje.
+Članstvo se tako upisuje samo ako knjiga nema isto ni kasnije izdano za
+isto ime i ključ. Zapis koji je već u knjizi ne mijenja se.
+
 ### Obnova
 
 Računalo kojem članstvu ostane manje od 30 dana upiše zahtjev za obnovu,

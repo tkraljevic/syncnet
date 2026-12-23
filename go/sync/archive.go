@@ -162,7 +162,11 @@ func (s *Service) ImportFile(ctx context.Context, path string) (ImportReport, er
 	// prijeđe, pa se verzije koje čekaju bilježe u svima (zaCekanje). Rupa u
 	// kanalu koji se ne prati ne traži se (trazim), ali drugima za nju čvor
 	// ne jamči.
-	versions, _, cekaju := s.preskociNeispravne(ctx, prijem{put: "uvoz"}, versions)
+	stiglo := versions
+	versions, _, cekaju := s.preskociNeispravne(ctx, prijem{put: "uvoz"}, stiglo)
+	if err := s.upisiPotvrdeIzPoruke(ctx, stiglo, versions, s.uzmiBravu); err != nil {
+		return rep, err
+	}
 	odluke := odlukeUvoza{ograda: s.ogradaSada(), cekaju: cekaju}
 	rep.Applied, err = s.uveziSRupama(ctx, versions, s.promjenaUvoza(ctx, versions, odluke, rupeIzArhive(ctx, in, versions)))
 	return rep, err
