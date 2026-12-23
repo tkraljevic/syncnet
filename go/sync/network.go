@@ -221,10 +221,14 @@ func (s *Service) upisiMrezu(ctx context.Context, naziv, kljuc string, kad time.
 	return err
 }
 
-// myMembership vraća potvrdu ovog čvora, ako je ima
+// myMembership vraća potvrdu ovog čvora, ako je ima: onu koja vrijedi, a
+// kad takve nema, zadnju potpisanu, i isteklu (vlastito)
 func (s *Service) myMembership(ctx context.Context) *syncnet.Membership {
-	m, _ := s.getMembership(ctx, s.node.ID)
-	return m
+	p, err := s.ucitajClanstva(ctx)
+	if err != nil {
+		return nil
+	}
+	return p.vlastito(ctx)
 }
 
 // stupciClanstva su stupci tablice memberships redom koji čita scanMembership
@@ -256,17 +260,6 @@ func primateljJSON(m syncnet.Membership) string {
 	}
 	b, _ := json.Marshal(m.Primatelj.UTC())
 	return string(b)
-}
-
-func (s *Service) getMembership(ctx context.Context, nodeID string) (*syncnet.Membership, error) {
-	m, err := scanMembership(s.db.QueryRowContext(ctx, `SELECT `+stupciClanstva+` FROM memberships WHERE node_id = ?`, nodeID))
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return &m, nil
 }
 
 // saveMembership upisuje potvrdu i ostavlja verziju — članstva se
@@ -325,14 +318,21 @@ func (s *Service) RevokeMembership(ctx context.Context, nodeID string) ([]string
 		return nil, err
 	}
 	var pogodjeni []string
-	err = s.uTransakciji(ctx, func(tx *sql.Tx) error {
+	if o.mrezni {
+		if pogodjeni, err = s.primljeniKljucevima(ctx, o.kljucevi); err != nil {
+			return nil, err
+		}
+		pogodjeni = slices.DeleteFunc(pogodjeni, func(id string) bool { return id == nodeID })
+	}
+	if err := s.uTransakciji(ctx, func(tx *sql.Tx) error {
 		if err := s.opozoviClanstvaTx(ctx, tx, nodeID, o); err != nil || !o.mrezni {
 			return err
 		}
-		pogodjeni, err = s.opozoviOvlastiTx(ctx, tx, nodeID, o.kljucevi, o.ovlasti, o.priv)
-		return err
-	})
-	return pogodjeni, err
+		return s.opozoviOvlastiTx(ctx, tx, nodeID, o.kljucevi, o.ovlasti, o.priv)
+	}); err != nil {
+		return nil, err
+	}
+	return pogodjeni, nil
 }
 
 // opozivClana je ono što opoziv člana zapisuje: valjana članstva tog imena,

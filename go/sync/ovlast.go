@@ -419,12 +419,17 @@ func (s *Service) OpozoviOvlast(ctx context.Context, nodeID string) ([]string, e
 	if len(ovlasti) == 0 {
 		return nil, fmt.Errorf("čvor %s nema ovlast za primanje", nodeID)
 	}
-	var pogodjeni []string
-	err = s.uTransakciji(ctx, func(tx *sql.Tx) error {
-		pogodjeni, err = s.opozoviOvlastiTx(ctx, tx, nodeID, kljuceviZaOpoziv(nil, ovlasti), ovlasti, network.Private())
-		return err
-	})
-	return pogodjeni, err
+	kljucevi := kljuceviZaOpoziv(nil, ovlasti)
+	pogodjeni, err := s.primljeniKljucevima(ctx, kljucevi)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.uTransakciji(ctx, func(tx *sql.Tx) error {
+		return s.opozoviOvlastiTx(ctx, tx, nodeID, kljucevi, ovlasti, network.Private())
+	}); err != nil {
+		return nil, err
+	}
+	return pogodjeni, nil
 }
 
 // ovlastiCvora su ovlasti za primanje računala nodeID koje vrijede
@@ -496,19 +501,18 @@ func kljuceviZaOpoziv(clanstva []syncnet.Membership, ovlasti []syncnet.Ovlast) [
 // ovlast izdana kasnije (sat računala koje ju je izdalo ide naprijed),
 // trenutak te ovlasti (trenutakOpoziva). Tako vrijedi za svaku ovlast tih
 // ključeva izdanu do sada, i za onu koju ovaj čvor ne zna. Ovlast računala
-// nodeID miče s površine i arhivira. Vraća čvorove koje su ti ključevi
-// primili.
-func (s *Service) opozoviOvlastiTx(ctx context.Context, tx *sql.Tx, nodeID string, kljucevi []string, ovlasti []syncnet.Ovlast, mrezni ed25519.PrivateKey) ([]string, error) {
+// nodeID miče s površine i arhivira.
+func (s *Service) opozoviOvlastiTx(ctx context.Context, tx *sql.Tx, nodeID string, kljucevi []string, ovlasti []syncnet.Ovlast, mrezni ed25519.PrivateKey) error {
 	if err := s.makniOvlast(ctx, tx, nodeID, ovlasti); err != nil {
-		return nil, err
+		return err
 	}
 	izdano := trenutakOpoziva(s.sadOpoziva(), ovlasti)
 	for _, k := range kljucevi {
 		if err := s.zapisiOpoziv(ctx, tx, mrezni, OpozivOvlasti, nodeID, k, izdano); err != nil {
-			return nil, err
+			return err
 		}
 	}
-	return primljeniKljucevima(ctx, tx, kljucevi)
+	return nil
 }
 
 // sadOpoziva je „sada” koje nosi opoziv: trenutak opoziva članstva i ovlasti
@@ -553,27 +557,6 @@ func ovlastZaSpomenik(ctx context.Context, tx *sql.Tx, nodeID string, ovlasti []
 		return &ovlasti[len(ovlasti)-1], nil
 	}
 	return ovlastIz(ctx, tx, nodeID)
-}
-
-// primljeniKljucevima su čvorovi čija je članstva potpisao primatelj s
-// jednim od zadanih ključeva: s opozivom njegovih ovlasti ne vrijede
-func primljeniKljucevima(ctx context.Context, tx *sql.Tx, kljucevi []string) ([]string, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT `+stupciClanstva+` FROM memberships WHERE primatelj != '' ORDER BY node_id`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var pogodjeni []string
-	for rows.Next() {
-		m, err := scanMembership(rows)
-		if err != nil {
-			return nil, err
-		}
-		if slices.Contains(kljucevi, m.Primatelj.DeviceKey) {
-			pogodjeni = append(pogodjeni, m.DeviceID)
-		}
-	}
-	return pogodjeni, rows.Err()
 }
 
 // Primatelj je član s ovlašću za primanje, za prikaz

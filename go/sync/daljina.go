@@ -396,13 +396,15 @@ func (s *Service) cvoroviZaPotvrdu(ctx context.Context) ([]CvorPotvrde, error) {
 	if err != nil {
 		return nil, err
 	}
-	s.mu.Lock()
-	network := s.network
-	s.mu.Unlock()
+	poznata, err := s.ucitajClanstva(ctx)
+	if err != nil {
+		return nil, err
+	}
+	clanstva := poznata.svaIzabrana(ctx)
 
 	var izlozeni, lokalni []CvorPotvrde
 	for _, p := range append([]Peer{self}, ostali...) {
-		c, ok := s.cvorZaPotvrdu(ctx, network.Public, p)
+		c, ok := cvorZaPotvrdu(clanstva[p.NodeID], p)
 		switch {
 		case !ok:
 		case p.IsBootstrap:
@@ -414,18 +416,11 @@ func (s *Service) cvoroviZaPotvrdu(ctx context.Context) ([]CvorPotvrde, error) {
 	return append(izlozeni, lokalni...), nil
 }
 
-// cvorZaPotvrdu: čvor ide u potvrdu ako ima adresu i važeće članstvo
-// (novi čvor mu tako vjeruje prije prve razmjene); bilješke o razmjeni ne
-func (s *Service) cvorZaPotvrdu(ctx context.Context, mrezni ed25519.PublicKey, p Peer) (CvorPotvrde, bool) {
-	if len(p.Addresses) == 0 {
-		return CvorPotvrde{}, false
-	}
-	pub, err := syncnet.ParsePublicKey(p.PublicKey)
-	if err != nil {
-		return CvorPotvrde{}, false
-	}
-	m, err := s.getMembership(ctx, p.NodeID)
-	if err != nil || m == nil || s.provjeriClanstvo(ctx, mrezni, *m, pub) != nil {
+// cvorZaPotvrdu: čvor ide u potvrdu ako ima adresu i članstvo m koje vrijedi
+// za ključ iz njegova zapisa (novi čvor mu tako vjeruje prije prve
+// razmjene); bilješke o razmjeni ne
+func cvorZaPotvrdu(m *syncnet.Membership, p Peer) (CvorPotvrde, bool) {
+	if len(p.Addresses) == 0 || m == nil || m.DeviceKey != p.PublicKey {
 		return CvorPotvrde{}, false
 	}
 	p.LastSeen, p.LastSync, p.LastSyncNote = nil, nil, ""

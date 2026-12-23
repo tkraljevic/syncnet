@@ -522,7 +522,8 @@ func (s *Service) vlastitiKljuc(javni ed25519.PublicKey) bool {
 // manifestu naveden kao izdavač. Članstvo se traži po imenu izdavača, a ne
 // samo po ključu: član koji potpiše paket pod tuđim imenom i s visokim
 // izdanjem inače bi zauzeo mjesto tog čvora, pa bi se njegovi pravi paketi
-// odbijali kao starija izdanja. Dok čvor nema mrežu, članstvo se ne može
+// odbijali kao starija izdanja. Članstvo se bira kao na vratima razmjene
+// (kljucClana), a ne iz reda u tablici. Dok čvor nema mrežu, članstvo se ne može
 // provjeriti; tada vraća false bez greške.
 func (s *Service) izdavacClan(ctx context.Context, izdao string, javni ed25519.PublicKey) (bool, error) {
 	s.mu.Lock()
@@ -534,8 +535,7 @@ func (s *Service) izdavacClan(ctx context.Context, izdao string, javni ed25519.P
 	if !s.trusted(javni, nil) {
 		return false, fmt.Errorf("paket je potpisao čvor %s koji nije član naše mreže", izdao)
 	}
-	m, err := scanMembership(s.db.QueryRowContext(ctx, `SELECT `+stupciClanstva+` FROM memberships WHERE node_id = ?`, izdao))
-	if err != nil || s.provjeriClanstvo(ctx, network.Public, m, javni) != nil {
+	if kljuc, err := s.kljucClana(ctx, izdao); err != nil || !kljuc.Equal(javni) {
 		return false, fmt.Errorf("paket kaže da ga je izdao čvor %s, a potpisao ga je drugi član mreže, pa se ne ugrađuje", izdao)
 	}
 	return true, nil

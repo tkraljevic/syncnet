@@ -27,6 +27,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"maps"
 	"slices"
 
 	"github.com/tkraljevic/syncnet/go"
@@ -202,6 +203,49 @@ func (p *poznataClanstva) potpisanaImena(id string) []syncnet.Membership {
 		}
 	}
 	return out
+}
+
+// vlastito je članstvo ovog čvora za njegov sadašnji ključ, zadnje izdano:
+// od onih koja vrijede, a kad nijedno ne vrijedi, od neopozvanih čiji potpis
+// do ključa mreže vrijedi u trenutku izdavanja. Isteklo članstvo tako ostaje
+// vidljivo ovom računalu, da javi da je isteklo. Nil kad nema ni takvog.
+func (p *poznataClanstva) vlastito(ctx context.Context) *syncnet.Membership {
+	kljuc := p.s.node.PublicKey()
+	var zadnje *syncnet.Membership
+	for _, m := range slices.Backward(p.potpisanaImena(p.s.node.ID)) {
+		if m.DeviceKey != kljuc {
+			continue
+		}
+		if p.vrijedi(ctx, m) {
+			return &m
+		}
+		if zadnje == nil && p.s.opozivClanstva(ctx, p.mreza, m) == nil {
+			zadnje = &m
+		}
+	}
+	return zadnje
+}
+
+// primljeniKljucevima su računala koja bez članstava koja su potpisali
+// primatelji sa zadanim ključevima više nemaju članstvo koje vrijedi za
+// njihov ključ: s opozivom ovlasti tih ključeva treba ih primiti ponovno
+func (s *Service) primljeniKljucevima(ctx context.Context, kljucevi []string) ([]string, error) {
+	p, err := s.ucitajClanstva(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ostala := *p
+	ostala.sva = slices.DeleteFunc(slices.Clone(p.sva), func(m syncnet.Membership) bool {
+		return m.Primatelj != nil && slices.Contains(kljucevi, m.Primatelj.DeviceKey)
+	})
+	prije, poslije := p.svaIzabrana(ctx), ostala.svaIzabrana(ctx)
+	var pogodjeni []string
+	for _, id := range slices.Sorted(maps.Keys(prije)) {
+		if o := poslije[id]; o == nil || o.DeviceKey != prije[id].DeviceKey {
+			pogodjeni = append(pogodjeni, id)
+		}
+	}
+	return pogodjeni, nil
 }
 
 // neopozvana je broj zadanih članstava koja nisu opozvana, ni ona ni
