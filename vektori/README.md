@@ -203,6 +203,11 @@ osim ako je:
 - najveća verzija svog autora i kanala, ili najveća među onima koje ulaze u
   granicu;
 - verzija zapisa čiji je `entity_id` u `cuvajZapise`, bez obzira na vrstu;
+- nestao ispravak čije oznake nema u `pregledano`. To je verzija kojoj je
+  `supersedes` veći od njezina `version_id` i jednak zadnjoj verziji
+  zapisa: napisana je kao zamjena za verziju s računala kojem je sat bio
+  naprijed, pa je u poretku ostala ispred nje. Kad zapis dobije noviju
+  verziju, ispravak više nije nestao;
 - zadnja u skupini koju čuva pravilo iz `zadrziPo`. Skupinu čine verzije
   istog zapisa vrste `entity` s istom vrijednošću na JSON putu `put`,
   odvojeno žive i arhivirane. Verzije bez te vrijednosti i one kojima

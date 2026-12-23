@@ -41,6 +41,9 @@ type Brisanje struct {
 	OstajeZapisa     int    `json:"ostaje_zapisa"`
 	OstajeDokumenata int    `json:"ostaje_dokumenata"`
 	OstajeVerzija    int    `json:"ostaje_verzija"`
+	// Nepregledanih je koliko je među Verzija ispravaka koji se ne vide, a
+	// nitko ih nije pregledao (ledger.NepregledanihUKanalu)
+	Nepregledanih int `json:"nepregledanih"`
 }
 
 // PregledBrisanja kaže što bi PurgeChannel obrisao, a ne briše ništa
@@ -120,6 +123,9 @@ func (s *Service) brisanjeUBazi(ctx context.Context, tx *sql.Tx, b *Brisanje, ko
 	}
 	neupisanih, obnova, err := s.vlastitoUKnjizi(ctx, tx, b.Kanal, obrisi)
 	if err != nil {
+		return nil, err
+	}
+	if b.Nepregledanih, err = s.rec.NepregledanihUKanalu(ctx, tx, b.Kanal); err != nil {
 		return nil, err
 	}
 	b.Verzija, b.OstajeVerzija, err = s.rec.PurgeChannel(ctx, tx, b.Kanal, obrisi)

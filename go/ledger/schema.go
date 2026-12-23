@@ -47,4 +47,7 @@ CREATE INDEX IF NOT EXISTS idx_versions_shema ON record_versions(entity, schema_
 -- i brisanja su rijetka; obnova površine njime nađe obrisan zapis koji još
 -- stoji u tablici bez čitanja svih verzija očitanja
 CREATE INDEX IF NOT EXISTS idx_versions_arhivirane ON record_versions(entity, entity_id, version_id) WHERE archived = 1;
+-- verzija koja je u poretku ispred one koju zamjenjuje nastane samo uz krivi
+-- sat; djelomičan indeks nađe nestale ispravke bez prolaska knjige
+CREATE INDEX IF NOT EXISTS idx_versions_nestale ON record_versions(entity, entity_id, version_id) WHERE supersedes > version_id;
 `

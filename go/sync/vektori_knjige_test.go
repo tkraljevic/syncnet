@@ -149,11 +149,13 @@ type vektorZadrzi struct {
 }
 
 type vektorSazimanja struct {
-	Opis     string         `json:"opis"`
-	Rok      string         `json:"starijeOd"`
-	Cuvaj    []string       `json:"cuvajZapise"`
-	Zadrzi   []vektorZadrzi `json:"zadrziPo"`
-	Obrisano []string       `json:"obrisano"`
+	Opis   string         `json:"opis"`
+	Rok    string         `json:"starijeOd"`
+	Cuvaj  []string       `json:"cuvajZapise"`
+	Zadrzi []vektorZadrzi `json:"zadrziPo"`
+	// Pregledano su oznake nestalih ispravaka označenih prije sažimanja
+	Pregledano []string `json:"pregledano,omitempty"`
+	Obrisano   []string `json:"obrisano"`
 }
 
 // vektorVlastite je što u bazi piše uz vlastitu verziju nastalu kad je sat
@@ -315,6 +317,8 @@ func knjigaVektora() []redakKnjige {
 // knjigaZaSazimanje: zapis s-1 ima tri verzije dvaju autora, s-2 žive i
 // arhivirane verzije s poljem kod, a s-3 je obrisan. Zapis s-1 postoji i u
 // drugoj vrsti, a s-6 ima isti kod kao s-2: pravila ih ne smiju spojiti.
+// Zapisi s-11 i s-12 imaju ispravak koji je u poretku ispred verzije koju
+// zamjenjuje; s-12 je poslije ponovno upisan.
 func knjigaZaSazimanje() []redakKnjige {
 	arhiviran := func(r redakKnjige) redakKnjige { r.Archived = true; return r }
 	drugeVrste := func(r redakKnjige) redakKnjige { r.Entity = "drugo"; return r }
@@ -322,6 +326,9 @@ func knjigaZaSazimanje() []redakKnjige {
 	kasnije.VersionID = oznakaNa(time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC), 10)
 	krivaOznaka := redak(22, 25, "racunalo-d", "", "s-10", `{"n":2}`)
 	krivaOznaka.VersionID = inacicaCetiri(krivaOznaka.VersionID)
+	zamjenjuje := func(r redakKnjige, zamijenjena string) redakKnjige { r.Supersedes = zamijenjena; return r }
+	naprijed11 := redak(26, 29, "racunalo-b", "", "s-11", `{"n":1}`)
+	naprijed12 := redak(27, 30, "racunalo-b", "", "s-12", `{"n":1}`)
 	return []redakKnjige{
 		redak(0, 1, "racunalo-a", "", "s-1", `{"n":1}`),
 		redak(1, 2, "racunalo-b", "", "s-1", `{"n":2}`), // zadnja verzija autora u kanalu
@@ -355,6 +362,11 @@ func knjigaZaSazimanje() []redakKnjige {
 		redak(21, 24, "racunalo-d", "", "s-10", `{"n":1}`),
 		krivaOznaka,
 		redak(23, 26, "racunalo-a", "", "s-10", `{"n":3}`),
+		zamjenjuje(redak(24, 27, "racunalo-a", "", "s-11", `{"n":2}`), naprijed11.VersionID),
+		zamjenjuje(redak(25, 28, "racunalo-a", "", "s-12", `{"n":2}`), naprijed12.VersionID),
+		naprijed11,
+		naprijed12,
+		zamjenjuje(redak(28, 31, "racunalo-a", "", "s-12", `{"n":3}`), naprijed12.VersionID),
 	}
 }
 
@@ -916,6 +928,7 @@ func sazimanjeVektora(t *testing.T, k *vektoriKnjige) {
 			Zadrzi: []vektorZadrzi{{"stavke", "$.kod"}}},
 		{Opis: "pravilo za drugu vrstu zapisa ne čuva ništa", Rok: rok(3600),
 			Zadrzi: []vektorZadrzi{{"drugo", "$.kod"}}},
+		{Opis: "nestao ispravak nakon pregleda", Rok: rok(3600), Pregledano: []string{oznakaU(24*time.Second, 27)}},
 	}
 	for i := range s.Primjeri {
 		p := &s.Primjeri[i]
@@ -931,6 +944,11 @@ func sazimanjeVektora(t *testing.T, k *vektoriKnjige) {
 		var zadrzi []ledger.ZadrziPo
 		for _, z := range p.Zadrzi {
 			zadrzi = append(zadrzi, ledger.ZadrziPo{Entity: z.Entity, Kljuc: z.Put})
+		}
+		for _, id := range p.Pregledano {
+			if err := rec.OznaciPregledanim(ctx, id, "Ana Anić"); err != nil {
+				t.Fatal(err)
+			}
 		}
 		n, err := rec.CompactOsim(ctx, kad, p.Cuvaj, zadrzi...)
 		if err != nil {

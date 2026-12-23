@@ -227,6 +227,11 @@ Compaction deletes a version whose `created_at` is strictly before
   that count for the frontier;
 - a version of a record whose `entity_id` is in `cuvajZapise`, whatever its
   entity;
+- a lost correction whose id is not in `pregledano`. That is a version whose
+  `supersedes` is greater than its own `version_id` and equal to the last
+  version of the record: it was written to replace a version from a computer
+  whose clock was ahead, so it stayed before that version in the order. Once
+  the record gets a newer version, the correction is no longer lost;
 - the last one in a group that a rule in `zadrziPo` keeps. A group is the
   versions of the same record of type `entity` with the same value at the
   JSON path `put`, live and archived separately. Versions without that
