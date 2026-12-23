@@ -569,13 +569,13 @@ func (s *Service) upisiCvorIzPotvrde(ctx context.Context, mrezni ed25519.PublicK
 	}
 	peer := c.Peer
 	peer.LastSeen, peer.LastSync, peer.LastSyncNote, peer.CreatedAt = nil, nil, "", time.Time{}
-	_, err = s.IzmijeniCvor(ctx, peer.NodeID, func(postojeci *Peer) (*Peer, error) {
+	_, err = s.upisiCvorPrijema(ctx, peer.NodeID, func(postojeci *Peer) (*Peer, error) {
 		if postojeci != nil {
 			peer.Addresses = dedupe(append(postojeci.Addresses, peer.Addresses...))
 			peer.CreatedAt = postojeci.CreatedAt
 			peer.IsBootstrap = peer.IsBootstrap || postojeci.IsBootstrap
 		}
 		return &peer, nil
-	})
+	}, nil)
 	return true, err
 }

@@ -677,12 +677,11 @@ func (s *Service) spremiCvorUz(ctx context.Context, p Peer, uz func(*sql.Tx) err
 // primljenog spremila stari zapis kao novu verziju, a ta bi primljeno
 // pregazila i na ostalim čvorovima.
 func (s *Service) IzmijeniCvor(ctx context.Context, nodeID string, izmjena func(*Peer) (*Peer, error)) (*Peer, error) {
-	return s.izmijeniCvorUz(ctx, nodeID, izmjena, nil)
+	return s.izmijeniPodBravom(ctx, nodeID, izmjena, s.SavePeer)
 }
 
-// izmijeniCvorUz je IzmijeniCvor koji uz zapis čvora, u istoj transakciji,
-// upiše i uz
-func (s *Service) izmijeniCvorUz(ctx context.Context, nodeID string, izmjena func(*Peer) (*Peer, error), uz func(*sql.Tx) error) (*Peer, error) {
+// izmijeniPodBravom je IzmijeniCvor koji izmijenjeni zapis sprema kroz spremi
+func (s *Service) izmijeniPodBravom(ctx context.Context, nodeID string, izmjena func(*Peer) (*Peer, error), spremi func(context.Context, Peer) error) (*Peer, error) {
 	if err := s.uzmiBravu(ctx); err != nil {
 		return nil, err
 	}
@@ -695,7 +694,7 @@ func (s *Service) izmijeniCvorUz(ctx context.Context, nodeID string, izmjena fun
 	if err != nil || p == nil {
 		return p, err
 	}
-	if err := s.spremiCvorUz(ctx, *p, uz); err != nil {
+	if err := spremi(ctx, *p); err != nil {
 		return nil, err
 	}
 	return p, nil
@@ -751,7 +750,7 @@ func (s *Service) ForgetPeer(ctx context.Context, nodeID string) error {
 	if p == nil {
 		return fmt.Errorf("čvor %s nije poznat", nodeID)
 	}
-	return s.uTransakciji(ctx, func(tx *sql.Tx) error {
+	err = s.uTransakciji(ctx, func(tx *sql.Tx) error {
 		if err := obrisiZapisCvora(ctx, tx, nodeID); err != nil {
 			return err
 		}
@@ -763,7 +762,24 @@ func (s *Service) ForgetPeer(ctx context.Context, nodeID string) error {
 		_, err := s.rec.Archive(ctx, tx, EntityPeers, nodeID, p)
 		return err
 	})
+	if errors.Is(err, ledger.ErrNovijaShema) {
+		return zaboravNovijegError{nodeID: nodeID, err: err}
+	}
+	return err
 }
+
+// zaboravNovijegError: zapis o čvoru napisao je noviji program, pa ga ovaj
+// ne smije ni arhivirati
+type zaboravNovijegError struct {
+	nodeID string
+	err    error
+}
+
+func (e zaboravNovijegError) Error() string {
+	return fmt.Sprintf("Računalo %s nije zaboravljeno: podatke o njemu zapisao je noviji program. Najprije nadogradi program na ovom računalu, pa ga zaboravi.", e.nodeID)
+}
+
+func (e zaboravNovijegError) Unwrap() error { return e.err }
 
 // obrisiZapisCvora briše zapis čvora koji ovaj čvor zaboravlja, adrese koje
 // je o njemu naučio (naucene_adrese.go) i put razmjene s brojačima
@@ -1082,6 +1098,9 @@ type PairOutcome struct {
 	// (OtisakKljucaMreze), za usporedbu s drugim računalom; prazan kad
 	// drugo računalo nakon uparivanja nije član iste mreže (Member)
 	OtisakMreze string `json:"otisak_mreze,omitempty"`
+	// NovijiProgram: podatke o drugom računalu zapisao je noviji program, pa
+	// ih ovo nije mijenjalo; adresu za spajanje pamti samo kod sebe
+	NovijiProgram bool `json:"-"`
 }
 
 // ConfirmPair je odluka čovjeka o kodu na ekranu. Oba čvora moraju
@@ -1122,7 +1141,8 @@ func (s *Service) ConfirmPair(ctx context.Context, kod string, approved, primi b
 	case err != nil && p.primljen():
 		return PairOutcome{
 			Member: true, Primljen: true, Ishod: IshodPrimljenPrekid, Racunalo: res.Peer.DeviceID, Mreza: p.dan.NetworkName,
-			Greska: fmt.Errorf("računalo %s upisano je u mrežu, ali veza se prekinula prije kraja; upari ga ponovno, ili mu opozovi članstvo (%w)", res.Peer.DeviceID, err),
+			NovijiProgram: p.samoOvdje,
+			Greska:        fmt.Errorf("računalo %s upisano je u mrežu, ali veza se prekinula prije kraja; upari ga ponovno, ili mu opozovi članstvo (%w)", res.Peer.DeviceID, err),
 		}, nil
 	case err != nil:
 		return PairOutcome{}, err
@@ -1130,11 +1150,12 @@ func (s *Service) ConfirmPair(ctx context.Context, kod string, approved, primi b
 		return PairOutcome{Ishod: IshodOdbijeno}, nil
 	}
 	if !p.primljen() { // inače ga je upisao primiNakonPotvrde
-		if err := s.spremiUparenog(ctx, res); err != nil {
+		if p.samoOvdje, err = s.spremiUparenog(ctx, res); err != nil {
 			return PairOutcome{}, err
 		}
 	}
 	out := s.primiDobrodoslicu(ctx, res, p.stigao, p.dan)
+	out.NovijiProgram = p.samoOvdje
 	if out.Ishod == IshodNijeClan {
 		out.Greska = p.razlog
 	}
@@ -1144,12 +1165,14 @@ func (s *Service) ConfirmPair(ctx context.Context, kod string, approved, primi b
 
 // izmijenjeniPaketi su dan i primljen paket dobrodošlice; ok kad su
 // potvrdile obje strane. greska je zašto je ovaj čvor uparivanje odbio, a
-// razlog zašto drugome, inače uparenom, nije izdao članstvo.
+// razlog zašto drugome, inače uparenom, nije izdao članstvo. samoOvdje:
+// podaci o drugome zapisani su samo ovdje (upisiCvorPrijema).
 type izmijenjeniPaketi struct {
 	ok             bool
 	dan            *welcomePack
 	stigao         json.RawMessage
 	greska, razlog error
+	samoOvdje      bool
 }
 
 // primljen: ovaj čvor je drugi upravo primio, a članstvo mu je zapisano
@@ -1171,7 +1194,8 @@ func (s *Service) izmijeniPakete(ctx context.Context, res *syncnet.PairResult, n
 		return p, err
 	}
 	p.ok, p.stigao, err = res.FinishNakonDruge(func(stigao json.RawMessage) (any, error) {
-		p.dan, p.razlog, p.greska = s.primiNakonPotvrde(ctx, res, stigao, opozivi)
+		dan, prijem, err := s.primiNakonPotvrde(ctx, res, stigao, opozivi)
+		p.dan, p.razlog, p.samoOvdje, p.greska = dan, prijem.razlog, prijem.samoOvdje, err
 		return p.dan, p.greska
 	})
 	return p, err
@@ -1190,37 +1214,38 @@ func zastoNeCeka(res *syncnet.PairResult) error {
 // potvrdila: zapiše čvor i članstvo, pa vrati paket koji mu se šalje. Kad je
 // drugi čvor u drugoj mreži ili već pokaže valjano članstvo ove mreže,
 // članstvo se ne izda i paket je bez njega. Bez njega je i kad ga ovaj čvor
-// ne smije izdati; zašto, kaže razlog. opozivi su opozivi njegova ključa
+// ne smije izdati; zašto, kaže prijem. opozivi su opozivi njegova ključa
 // poznati kad je čovjek potvrdio kod (opoziviPrijema).
 //
 // Zapisano prethodi slanju, pa čvor koji je članstvo dobio uvijek postoji
 // i na popisu, gdje se da opozvati. Prekid nakon toga ništa ne opoziva:
 // ponovno uparivanje preda isto članstvo.
-func (s *Service) primiNakonPotvrde(ctx context.Context, res *syncnet.PairResult, stigao json.RawMessage, opozivi []string) (paket *welcomePack, razlog, err error) {
+func (s *Service) primiNakonPotvrde(ctx context.Context, res *syncnet.PairResult, stigao json.RawMessage, opozivi []string) (paket *welcomePack, p ishodPrijema, err error) {
 	njezin, err := procitajDobrodoslicu(stigao)
 	if err != nil {
-		return nil, nil, err
+		return nil, p, err
 	}
 	paket = s.paketMreze(ctx)
 	if njezin.NetworkKey != "" && njezin.NetworkKey != paket.NetworkKey || s.pokazaoClanstvo(ctx, njezin, res.Peer.DeviceID, res.PeerKey) {
-		return paket, nil, nil
+		return paket, p, nil
 	}
-	m, razlog, err := s.primiUparenog(ctx, res, opozivi)
-	if err != nil {
-		return nil, nil, err
+	if p, err = s.primiUparenog(ctx, res, opozivi); err != nil {
+		return nil, p, err
 	}
-	paket.ForYou = m
-	return paket, razlog, nil
+	paket.ForYou = p.clanstvo
+	return paket, p, nil
 }
 
 // primiUparenog izda članstvo drugom čvoru i zapiše ga zajedno s čvorom:
 // ili oboje, ili ništa. Ime i opozivi provjere se pod istom bravom, jer su
 // se dok se čekala potvrda mogli promijeniti. Bez članstva vraća razlog
-// zbog kojeg ga ovaj čvor ne smije izdati; tada ništa nije zapisano.
-func (s *Service) primiUparenog(ctx context.Context, res *syncnet.PairResult, opozivi []string) (_ *syncnet.Membership, razlog, err error) {
+// zbog kojeg ga ovaj čvor ne smije izdati; tada ništa nije zapisano. Zapis
+// čvora koji je napisao noviji program prijem ne zaustavlja.
+func (s *Service) primiUparenog(ctx context.Context, res *syncnet.PairResult, opozivi []string) (ishodPrijema, error) {
 	id, kljuc := res.Peer.DeviceID, res.PeerKey
 	var m syncnet.Membership
 	var novo bool
+	var razlog error
 	primi := func(postojeci *Peer) (*Peer, error) {
 		if err := cmp.Or(s.provjeriImeNovog(ctx, id, kljuc), s.provjeriImeDrugog(ctx, id, kljuc), s.provjeriNoviOpoziv(ctx, id, kljuc, opozivi)); err != nil {
 			return nil, err
@@ -1230,17 +1255,17 @@ func (s *Service) primiUparenog(ctx context.Context, res *syncnet.PairResult, op
 		}
 		return upareniCvor(res)(postojeci)
 	}
-	_, err = s.izmijeniCvorUz(ctx, id, primi, func(tx *sql.Tx) error {
+	samoOvdje, err := s.upisiCvorPrijema(ctx, id, primi, func(tx *sql.Tx) error {
 		if !novo {
 			return nil
 		}
 		return s.upisiClanstvo(ctx, tx, m)
 	})
 	if err != nil || razlog != nil {
-		return nil, razlog, err
+		return ishodPrijema{razlog: razlog}, err
 	}
 	s.zapamtiUparivanje(ctx, id, res.PeerHost(), res.Peer.Meta["exchange_port"])
-	return &m, nil, nil
+	return ishodPrijema{clanstvo: &m, samoOvdje: samoOvdje}, nil
 }
 
 // opoziviPrijema su oznake (Opoziv.Oznaka) opoziva članstva ključa kljuc koji
@@ -1332,13 +1357,13 @@ func (s *Service) uzmiUparivanje(kod string, approved bool) (*syncnet.PairResult
 }
 
 // spremiUparenog upisuje upareni čvor s adresom s koje se javio uz adrese
-// koje je ovaj već znao
-func (s *Service) spremiUparenog(ctx context.Context, res *syncnet.PairResult) error {
-	if _, err := s.IzmijeniCvor(ctx, res.Peer.DeviceID, upareniCvor(res)); err != nil {
-		return err
+// koje je ovaj već znao; samoOvdje kao upisiCvorPrijema
+func (s *Service) spremiUparenog(ctx context.Context, res *syncnet.PairResult) (samoOvdje bool, err error) {
+	if samoOvdje, err = s.upisiCvorPrijema(ctx, res.Peer.DeviceID, upareniCvor(res), nil); err != nil {
+		return false, err
 	}
 	s.zapamtiUparivanje(ctx, res.Peer.DeviceID, res.PeerHost(), res.Peer.Meta["exchange_port"])
-	return nil
+	return samoOvdje, nil
 }
 
 // upareniCvor je izmjena zapisa čvora (IzmijeniCvor) nakon uparivanja res

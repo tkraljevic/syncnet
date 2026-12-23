@@ -147,7 +147,7 @@ func (s *Service) ZatraziObnovu(ctx context.Context) (*syncnet.Membership, error
 		Kad: time.Now().UTC().Truncate(time.Second), Ovlast: s.ovlastZaObnovu(ctx, s.node.ID, s.node.PublicKey()) != nil}
 	z.Potpis = base64.StdEncoding.EncodeToString(ed25519.Sign(s.node.key, z.signedBytes()))
 	return nil, s.uTransakciji(ctx, func(tx *sql.Tx) error {
-		_, err := s.rec.Record(ctx, tx, EntityZahtjeviObnove, s.node.ID, z)
+		_, err := s.rec.RecordPotpisan(ctx, tx, EntityZahtjeviObnove, s.node.ID, z)
 		return err
 	})
 }
