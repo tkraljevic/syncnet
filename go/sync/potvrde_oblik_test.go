@@ -562,3 +562,64 @@ func TestRedakUGodiniNula(t *testing.T) {
 		t.Errorf("članstvo: %+v, %v", m, err)
 	}
 }
+
+// Opoziv, obnova i ovlast prolaze i kad u knjizi stoji zapis novije sheme
+// koji je o svojem članstvu i ovlasti napisao sam član
+func TestOdlukeOClanuUzZapisNovijeSheme(t *testing.T) {
+	for ime, odluka := range map[string]struct {
+		radnja       func(osn *Service) error
+		clan, ovlast bool
+	}{
+		"opoziv članstva": {func(osn *Service) error { _, err := osn.RevokeMembership(ctxRub, "laptop-x"); return err }, false, false},
+		"opoziv ovlasti":  {func(osn *Service) error { _, err := osn.OpozoviOvlast(ctxRub, "laptop-x"); return err }, true, false},
+		"obnova članstva": {func(osn *Service) error { _, err := osn.ObnoviClana(ctxRub, "laptop-x"); return err }, true, true},
+		"nova ovlast":     {func(osn *Service) error { _, err := osn.IzdajOvlast(ctxRub, "laptop-x"); return err }, true, true},
+	} {
+		osn, x := rubnaMreza(t, "ured-a"), rubniCvor(t, "laptop-x")
+		m, err := osn.network.AdmitOd("laptop-x", x.javni(), "ured-a", time.Now().Add(-time.Hour), 40*24*time.Hour)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := osn.saveMembership(ctxRub, m); err != nil {
+			t.Fatal(err)
+		}
+		n := osn.NetworkInfo()
+		if err := x.joinNetwork(ctxRub, welcomePack{NetworkName: n.Name, NetworkKey: n.PublicKey, ForYou: &m}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := osn.IzdajOvlast(ctxRub, "laptop-x"); err != nil {
+			t.Fatal(err)
+		}
+		razgovaraj(t, x, osn)
+		for _, entitet := range []string{EntityMemberships, EntityOvlasti} {
+			v := potpisanaProbe(t, nil, "laptop-x", entitet, "laptop-x", `{"novo":1}`)
+			v.SchemaVersion = 99
+			if v.Potpis, v.KljucAutora, err = syncnet.PotpisiVerziju(x.node.key, Protocol, PodaciVerzije(v)); err != nil {
+				t.Fatal(err)
+			}
+			if n, err := x.rec.Apply(ctxRub, []ledger.Version{v}); n != 1 || err != nil {
+				t.Fatalf("polazno: %d %v", n, err)
+			}
+		}
+		razgovaraj(t, x, osn)
+		for _, entitet := range []string{EntityMemberships, EntityOvlasti} {
+			if v, err := osn.rec.Latest(ctxRub, entitet, "laptop-x"); err != nil || v.SchemaVersion != 99 {
+				t.Fatalf("%s: zapis novije sheme nije stigao: %+v, %v", entitet, v, err)
+			}
+		}
+		if err := odluka.radnja(osn); err != nil {
+			t.Errorf("%s: %v", ime, err)
+			continue
+		}
+		razgovaraj(t, x, osn) // odluka je u knjizi, pa je i član dobije
+		for _, s := range []*Service{osn, x} {
+			ovlasti, err := s.ovlastiCvora(ctxRub, "laptop-x")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if pusta(t, s, x) != odluka.clan || (len(ovlasti) > 0) != odluka.ovlast {
+				t.Errorf("%s, %s: član %v, ovlasti %d", ime, s.node.ID, pusta(t, s, x), len(ovlasti))
+			}
+		}
+	}
+}

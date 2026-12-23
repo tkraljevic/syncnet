@@ -338,7 +338,7 @@ func (s *Service) upisiOvlast(ctx context.Context, tx *sql.Tx, o syncnet.Ovlast)
 	`, o.DeviceID, o.DeviceKey, o.Network, o.IssuedBy, o.IssuedAt.UTC(), o.ExpiresAt.UTC(), o.Signature, time.Now().UTC()); err != nil {
 		return err
 	}
-	_, err := s.rec.Record(ctx, tx, EntityOvlasti, o.DeviceID, o)
+	_, err := s.rec.RecordPotpisan(ctx, tx, EntityOvlasti, o.DeviceID, o)
 	return err
 }
 
@@ -604,7 +604,7 @@ func (s *Service) makniOvlast(ctx context.Context, tx *sql.Tx, nodeID string, ov
 	if _, err := tx.ExecContext(ctx, `DELETE FROM ovlasti WHERE node_id = ?`, nodeID); err != nil {
 		return err
 	}
-	_, err = s.rec.Archive(ctx, tx, EntityOvlasti, nodeID, *zadnja)
+	_, err = s.rec.ArchivePotpisan(ctx, tx, EntityOvlasti, nodeID, *zadnja)
 	return err
 }
 

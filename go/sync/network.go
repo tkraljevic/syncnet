@@ -487,7 +487,7 @@ func (s *Service) makniClanstva(ctx context.Context, tx *sql.Tx, nodeID string, 
 		return err
 	}
 	for _, m := range clanstva {
-		if _, err := s.rec.Archive(ctx, tx, EntityMemberships, nodeID, m); err != nil {
+		if _, err := s.rec.ArchivePotpisan(ctx, tx, EntityMemberships, nodeID, m); err != nil {
 			return err
 		}
 	}
