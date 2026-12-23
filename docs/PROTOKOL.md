@@ -714,6 +714,12 @@ Broj pokušaja ovisi o `nat` obiju strana. Kad je kod jedne `blokiran` ili
 Inače su tri. Kad druga strana nudi `lokalna` kandidata, a prvi valjan
 paket stigne s druge adrese, čeka se do 500 ms paket s lokalne.
 
+Valjan paket smije stići i s adrese koja nije među kandidatima. Računalo
+tada proba QUIC na nju, ali kandidat ima prednost: ako se javi dok ta veza
+još nije uspostavljena, dolazi na red u istom pokušaju, čim ona ne uspije,
+a najkasnije 2 s od njezina početka. Pamti se najviše 16 adresa druge
+strane, a među njima ostaje mjesto za svakog kandidata.
+
 Sastajalište poruku prosljeđuje netaknutu i odbaci je kad `od` nije ključ
 veze s koje je stigla. Kad je `za` ključ samog sastajališta, poruka se ne
 prosljeđuje: sastajalište je prima kao primatelj.
