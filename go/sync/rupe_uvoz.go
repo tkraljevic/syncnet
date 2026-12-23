@@ -10,6 +10,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -346,17 +347,30 @@ func (s *Service) rupePodBravom(ctx context.Context, p promjenaRupa, korak korak
 
 // rupeIzArhive su rupe izvoznika iz arhive knjige (archive_meta 'rupe').
 // Arhiva bez njih (stariji program) ne zna za rupe, pa joj se vjeruje kao
-// prije; pokvaren zapis znači da izvoznik ne jamči ni za što.
+// prije. Zapis koji postoji, a pokvaren je ili se ne da pročitati, znači da
+// izvoznik ne jamči ni za što.
 func rupeIzArhive(ctx context.Context, in *sql.DB, versions []ledger.Version) map[string]raspon {
 	var sirovo string
-	if in.QueryRowContext(ctx, `SELECT value FROM archive_meta WHERE key = 'rupe'`).Scan(&sirovo) != nil {
+	err := in.QueryRowContext(ctx, `SELECT value FROM archive_meta WHERE key = 'rupe'`).Scan(&sirovo)
+	if err != nil && bezZapisaRupa(ctx, in, err) {
 		return nil
 	}
 	var rupe map[string]raspon
-	if json.Unmarshal([]byte(sirovo), &rupe) != nil {
+	if err != nil || json.Unmarshal([]byte(sirovo), &rupe) != nil {
 		return sveNesigurno(versions)
 	}
 	return ocistiRupe(rupe, versions)
+}
+
+// bezZapisaRupa kaže znači li greška čitanja rupa da ih arhiva uopće ne
+// nosi: nema retka 'rupe' ili nema ni tablice archive_meta
+func bezZapisaRupa(ctx context.Context, in *sql.DB, err error) bool {
+	if errors.Is(err, sql.ErrNoRows) {
+		return true
+	}
+	var ima bool
+	err = in.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'archive_meta')`).Scan(&ima)
+	return err == nil && !ima
 }
 
 // rupeIzPaketa su rupe izdavača COP paketa; paket inačice 3 ih nema.
