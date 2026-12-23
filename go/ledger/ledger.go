@@ -977,10 +977,10 @@ func (r *Recorder) sazimljive(ctx context.Context, olderThan time.Time, cuvaj []
 	args = append([]any{olderThan.UTC()}, args...)
 	uvjet += ` AND NOT (` + ceka + `)`
 	if len(cuvaj) > 0 {
-		uvjet += ` AND entity_id NOT IN (?` + strings.Repeat(",?", len(cuvaj)-1) + `)`
-		for _, id := range cuvaj {
-			args = append(args, id)
-		}
+		// jedan parametar: broj parametara upita je ograničen, a zapisa nije
+		popis, _ := json.Marshal(cuvaj) // popis tekstova uvijek je JSON
+		uvjet += ` AND entity_id NOT IN (SELECT value FROM json_each(?))`
+		args = append(args, string(popis))
 	}
 	for _, z := range zadrzi {
 		uvjet += `

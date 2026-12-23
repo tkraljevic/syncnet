@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"log"
 	"slices"
+	"strings"
 
 	"github.com/tkraljevic/syncnet/go/ledger"
 )
@@ -46,9 +47,18 @@ var entitetiBiblioteke = []string{EntityPeers, EntityOpozivi, EntityMemberships,
 // verziju u zajednički kanal i preda ga na površinu (OnApplied), pa vrijedi
 // odmah i ide dalje. Zove se prije Serve.
 //
+// Zapis se upiše i kad ga Accept odbija i kad se kanal verzije koja ga nosi
+// ne prati, a zajednički kanal ide svima.
+//
 // Nova verzija nosi današnje vrijeme. Zato ovako smije samo entitet u kojem
 // površina ne gleda koja je verzija zadnja, nego sve verzije zapisa ili sam
-// sadržaj. Polja koja program ne zna u nju se ne prepisuju
+// sadržaj. Svaka odluka treba svoju oznaku, ili pravilo po kojem je sažimanje
+// čuva (ledger.ZadrziPo): starija od dviju odluka pod istom oznakom inače bi,
+// kad je sažimanje obriše, a stigne opet, ušla kao najnovija. Isto se može
+// vratiti i zapis obrisan iz knjige.
+//
+// Površinu tog entiteta aplikacija mora moći obnoviti iz knjige: kad je
+// OnApplied vratio grešku, isti zapis joj se više ne predaje. Polja koja program ne zna u nju se ne prepisuju
 // (ledger.BezPrijenosaPolja), jer ih potpis ne pokriva.
 func (s *Service) PrijaviSamostalne(entitet string, provjera ProvjeraZapisa) error {
 	switch {
@@ -70,7 +80,7 @@ func (s *Service) PrijaviSamostalne(entitet string, provjera ProvjeraZapisa) err
 // samostalneMedju su verzije entiteta koje je aplikacija prijavila
 func (s *Service) samostalneMedju(verzije []ledger.Version) (out []ledger.Version) {
 	for _, v := range verzije {
-		if s.samostalni[v.Entity] != nil && v.EntityID != "" {
+		if s.samostalni[v.Entity] != nil && strings.TrimSpace(v.EntityID) != "" {
 			out = append(out, v)
 		}
 	}
@@ -90,8 +100,8 @@ func (s *Service) samostalniKojihNema(ctx context.Context, stiglo, nove []ledger
 		if u, ima := ulazi[v.VersionID]; ima && istiZapis(u, v) {
 			continue
 		}
-		sadrzaj, vrijedi := s.samostalni[v.Entity](ctx, v)
-		if !vrijedi || len(sadrzaj) == 0 {
+		sadrzaj := s.sadrzajSamostalnog(ctx, v)
+		if sadrzaj == "" {
 			continue
 		}
 		zapis := v.Entity + "\x00" + v.EntityID
@@ -100,12 +110,27 @@ func (s *Service) samostalniKojihNema(ctx context.Context, stiglo, nove []ledger
 				return nil, err
 			}
 		}
-		if !poznati[zapis][string(sadrzaj)] {
-			poznati[zapis][string(sadrzaj)] = true
-			out = append(out, ledger.Version{Entity: v.Entity, EntityID: v.EntityID, Payload: sadrzaj})
+		if !poznati[zapis][sadrzaj] {
+			poznati[zapis][sadrzaj] = true
+			out = append(out, ledger.Version{Entity: v.Entity, EntityID: v.EntityID, Payload: json.RawMessage(sadrzaj)})
 		}
 	}
 	return out, nil
+}
+
+// sadrzajSamostalnog je sadržaj iz provjere u obliku u kojem ga knjiga
+// zapiše, da se zapis prepozna i kad ga provjera vrati drukčije složenog.
+// Prazan je kad zapis ne vrijedi ili sadržaj nije JSON.
+func (s *Service) sadrzajSamostalnog(ctx context.Context, v ledger.Version) string {
+	sadrzaj, vrijedi := s.samostalni[v.Entity](ctx, v)
+	if !vrijedi || len(sadrzaj) == 0 {
+		return ""
+	}
+	b, err := json.Marshal(sadrzaj)
+	if err != nil {
+		return ""
+	}
+	return string(b)
 }
 
 // poznatiSadrzaji su sadržaji zapisa iz v koji vrijede, a u knjizi su ili
@@ -121,8 +146,8 @@ func (s *Service) poznatiSadrzaji(ctx context.Context, v ledger.Version, nove []
 		if x.Entity != v.Entity || x.EntityID != v.EntityID {
 			continue
 		}
-		if sadrzaj, vrijedi := s.samostalni[x.Entity](ctx, x); vrijedi {
-			out[string(sadrzaj)] = true
+		if sadrzaj := s.sadrzajSamostalnog(ctx, x); sadrzaj != "" {
+			out[sadrzaj] = true
 		}
 	}
 	return out, nil
@@ -154,7 +179,7 @@ func (s *Service) upisiSamostalne(ctx context.Context, tx *sql.Tx, zapisi []ledg
 }
 
 // samostalneNaPovrsinu preda upisane verzije aplikaciji. Greška ide samo u
-// dnevnik: verzije su u knjizi, a površinu obnovi sljedeća primjena.
+// dnevnik: verzije su u knjizi, a površinu iz nje obnavlja aplikacija.
 func (s *Service) samostalneNaPovrsinu(ctx context.Context, oznake []string) {
 	if len(oznake) == 0 {
 		return

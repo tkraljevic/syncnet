@@ -212,7 +212,8 @@ func citajZapise(ctx context.Context, tx *sql.Tx, upit string, args []any, sSadr
 // obnoviVlastite vrati na površinu zadnju verziju zapisa kojima je brisanje
 // odnijelo tuđe izmjene: nakon brisanja to je vlastita verzija ili vlastiti
 // spomenik. Primjena je ista kao za primljeno (OnApplied), pa i isto što
-// pokretanje programa učini iz knjige, samo odmah.
+// pokretanje programa učini iz knjige, samo odmah. Zapis bez ijedne verzije
+// koja se da pročitati preskoči, a ostale vrati.
 func (s *Service) obnoviVlastite(ctx context.Context, zapisi []zapisKnjige) error {
 	if len(zapisi) == 0 || s.onApplied == nil {
 		return nil
@@ -220,6 +221,9 @@ func (s *Service) obnoviVlastite(ctx context.Context, zapisi []zapisKnjige) erro
 	verzije := make([]ledger.Version, 0, len(zapisi))
 	for _, z := range zapisi {
 		v, err := s.rec.Latest(ctx, z.entitet, z.id)
+		if errors.Is(err, ledger.ErrNoVersion) {
+			continue
+		}
 		if err != nil {
 			return fmt.Errorf(porukaObnove, err)
 		}

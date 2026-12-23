@@ -7,6 +7,7 @@ package sync
 // donijela.
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -232,5 +233,27 @@ func TestBrisanjeKanalaBrojiNepregledane(t *testing.T) {
 	}
 	if b := obrisiKanal(t, s, kanal); b.Nepregledanih != 1 || b.Verzija != 2 {
 		t.Errorf("brisanje: %+v, očekivano 2 verzije i 1 nepregledana", b)
+	}
+}
+
+// Zapis koji u knjizi nema nijednu verziju koja se da pročitati ne
+// zaustavlja vraćanje ostalih
+func TestObnovaVlastitihPreskaceZapisBezVerzije(t *testing.T) {
+	s := rubniCvor(t, "laptop-b")
+	vlastitaVerzija(t, s, "", "prijave", "p-losa")
+	necitljivoU(t, s, verzijeEntiteta(t, s, "prijave")[0].VersionID)
+	vlastitaVerzija(t, s, "", "prijave", "p-dobra")
+	var vraceno []string
+	s.OnApplied(func(_ context.Context, verzije []ledger.Version) error {
+		for _, v := range verzije {
+			vraceno = append(vraceno, v.EntityID)
+		}
+		return nil
+	})
+	if err := s.obnoviVlastite(ctxRub, []zapisKnjige{{"prijave", "p-losa"}, {"prijave", "p-dobra"}}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(vraceno, ",") != "p-dobra" {
+		t.Errorf("vraćeno: %v", vraceno)
 	}
 }
