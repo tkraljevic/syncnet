@@ -57,10 +57,7 @@ func (s *Service) spremiSamoOvdje(ctx context.Context, p Peer, uz func(*sql.Tx) 
 		`, p.NodeID, p.Name, p.PublicKey, string(adrese), boolInt(p.IsBootstrap), utcIliNull(p.LastSeen), time.Now().UTC()); err != nil {
 			return err
 		}
-		if uz == nil {
-			return nil
-		}
-		return uz(tx)
+		return upisiUz(tx, uz)
 	})
 	if err != nil {
 		return err
@@ -70,6 +67,14 @@ func (s *Service) spremiSamoOvdje(ctx context.Context, p Peer, uz func(*sql.Tx) 
 		s.upisiNaucenu(ctx, p.NodeID, a, sada)
 	}
 	return nil
+}
+
+// upisiUz upiše uz, kad ga ima
+func upisiUz(tx *sql.Tx, uz func(*sql.Tx) error) error {
+	if uz == nil {
+		return nil
+	}
+	return uz(tx)
 }
 
 // ishodPrijema je ishod prijema drugog čvora: članstvo koje mu se predaje, ili

@@ -260,7 +260,7 @@ func TestOpozivIzVerzijeKojaCeka(t *testing.T) {
 		t.Fatal(err)
 	}
 	op.IssuedAt = op.IssuedAt.Add(time.Hour)
-	v.Payload, _ = json.Marshal(op)
+	v.Payload, _ = json.Marshal(op) // opoziv je obična struktura, Marshal ne pada
 	prije := len(verzijeEntiteta(t, b, EntityOpozivi))
 	if err := b.potvrdeZaTest(v); err != nil || len(verzijeEntiteta(t, b, EntityOpozivi)) != prije {
 		t.Errorf("izmijenjen opoziv je upisan: %v", err)
@@ -271,7 +271,7 @@ func TestOpozivIzVerzijeKojaCeka(t *testing.T) {
 		t.Fatal(err)
 	}
 	op.ID, v.EntityID = "druga-oznaka", "druga-oznaka"
-	v.Payload, _ = json.Marshal(op)
+	v.Payload, _ = json.Marshal(op) // opoziv je obična struktura, Marshal ne pada
 	if err := b.potvrdeZaTest(v); err != nil || len(verzijeEntiteta(t, b, EntityOpozivi)) != prije {
 		t.Errorf("opoziv pod drugom oznakom je upisan: %v", err)
 	}

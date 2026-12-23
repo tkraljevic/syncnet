@@ -18,8 +18,8 @@ func pokvariRed(t *testing.T, s *Service, id string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n, _ := r.RowsAffected(); n != 1 {
-		t.Fatalf("redova članstva za %s: %d", id, n)
+	if n, err := r.RowsAffected(); err != nil || n != 1 {
+		t.Fatalf("redova članstva za %s: %d, %v", id, n, err)
 	}
 }
 

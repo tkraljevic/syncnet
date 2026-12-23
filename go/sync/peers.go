@@ -604,11 +604,8 @@ func (s *Service) SavePeer(ctx context.Context, p Peer) error {
 
 // spremiCvorUz je SavePeer koji u istoj transakciji upiše i uz, kad ga ima
 func (s *Service) spremiCvorUz(ctx context.Context, p Peer, uz func(*sql.Tx) error) error {
-	if p.NodeID == "" || p.PublicKey == "" {
-		return fmt.Errorf("čvor bez identifikatora ili ključa")
-	}
-	if _, err := syncnet.ParsePublicKey(p.PublicKey); err != nil {
-		return fmt.Errorf("neispravan javni ključ čvora: %w", err)
+	if err := provjeriCvor(p); err != nil {
+		return err
 	}
 	if p.CreatedAt.IsZero() {
 		p.CreatedAt = time.Now().UTC()
@@ -616,34 +613,40 @@ func (s *Service) spremiCvorUz(ctx context.Context, p Peer, uz func(*sql.Tx) err
 	// Zapis čvora putuje knjigom svima, a Tailscale je osobna mreža: njegove
 	// adrese ne ulaze ni u zapis ni u knjigu (vidi tailscale.go)
 	p.Addresses = bezTailscalea(p.Addresses)
-	addrs, _ := json.Marshal(dedupe(p.Addresses))
 
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-
-	// Verziju zaslužuje samo ono što drugi čvorovi trebaju znati: naziv,
-	// ključ, adrese, izloženost. Bilješke "zadnji put viđen / sinkroniziran"
-	// opisuju odnos DVA čvora i ne putuju — inače bi svaka razmjena rađala
-	// verziju koja se u sljedećoj razmjeni vraća, u beskraj.
-	var prevName, prevKey, prevAddrs string
-	var prevBootstrap int
-	err = tx.QueryRowContext(ctx, `SELECT name, public_key, addresses, is_bootstrap FROM peers WHERE node_id = ?`, p.NodeID).
-		Scan(&prevName, &prevKey, &prevAddrs, &prevBootstrap)
-	isNew := errors.Is(err, sql.ErrNoRows)
-	if err != nil && !isNew {
+	if err := s.upisiCvorTx(ctx, tx, p); err != nil {
 		return err
 	}
-	if !isNew && prevKey != p.PublicKey {
-		// isto ime, drugo računalo (ili isto računalo s novim ključem):
-		// ključ se ne prepisuje; stari čvor se najprije zaboravi
-		return fmt.Errorf("%w: %s", ErrIstoImeDrugiKljuc, p.NodeID)
+	if err := upisiUz(tx, uz); err != nil {
+		return err
 	}
-	identityChanged := isNew || prevName != p.Name || prevKey != p.PublicKey ||
-		prevAddrs != string(addrs) || prevBootstrap != boolInt(p.IsBootstrap)
+	return tx.Commit()
+}
 
+// provjeriCvor: zapis čvora mora imati ime i ispravan ključ
+func provjeriCvor(p Peer) error {
+	if p.NodeID == "" || p.PublicKey == "" {
+		return fmt.Errorf("čvor bez identifikatora ili ključa")
+	}
+	if _, err := syncnet.ParsePublicKey(p.PublicKey); err != nil {
+		return fmt.Errorf("neispravan javni ključ čvora: %w", err)
+	}
+	return nil
+}
+
+// upisiCvorTx upiše čvor u tablicu, a u knjigu kad se promijenilo ono što
+// drugi čvorovi trebaju znati (cvorZaKnjigu)
+func (s *Service) upisiCvorTx(ctx context.Context, tx *sql.Tx, p Peer) error {
+	addrs, _ := json.Marshal(dedupe(p.Addresses)) // popis tekstova uvijek se da zapisati
+	promijenjen, err := cvorZaKnjigu(ctx, tx, p, string(addrs))
+	if err != nil {
+		return err
+	}
 	_, err = tx.ExecContext(ctx, `
 		INSERT INTO peers (node_id, name, public_key, addresses, is_bootstrap, last_seen, last_sync, last_sync_note, created_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -655,19 +658,40 @@ func (s *Service) spremiCvorUz(ctx context.Context, p Peer, uz func(*sql.Tx) err
 	if err != nil {
 		return fmt.Errorf("greška pri spremanju čvora %s: %w", p.NodeID, err)
 	}
-	if identityChanged {
-		shared := p
-		shared.LastSeen, shared.LastSync, shared.LastSyncNote = nil, nil, ""
-		if _, err := s.rec.Record(ctx, tx, EntityPeers, p.NodeID, shared); err != nil {
-			return err
-		}
+	if !promijenjen {
+		return nil
 	}
-	if uz != nil {
-		if err := uz(tx); err != nil {
-			return err
-		}
+	shared := p
+	shared.LastSeen, shared.LastSync, shared.LastSyncNote = nil, nil, ""
+	_, err = s.rec.Record(ctx, tx, EntityPeers, p.NodeID, shared)
+	return err
+}
+
+// cvorZaKnjigu javlja treba li čvoru p, s adresama kako se zapisuju, nova
+// verzija. Verziju zaslužuje samo ono što drugi čvorovi trebaju znati: naziv,
+// ključ, adrese, izloženost. Bilješke "zadnji put viđen / sinkroniziran"
+// opisuju odnos DVA čvora i ne putuju — inače bi svaka razmjena rađala
+// verziju koja se u sljedećoj razmjeni vraća, u beskraj.
+func cvorZaKnjigu(ctx context.Context, tx *sql.Tx, p Peer, adrese string) (bool, error) {
+	type podaci struct {
+		ime, kljuc, adrese string
+		izlozen            int
 	}
-	return tx.Commit()
+	var prije podaci
+	err := tx.QueryRowContext(ctx, `SELECT name, public_key, addresses, is_bootstrap FROM peers WHERE node_id = ?`, p.NodeID).
+		Scan(&prije.ime, &prije.kljuc, &prije.adrese, &prije.izlozen)
+	if errors.Is(err, sql.ErrNoRows) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if prije.kljuc != p.PublicKey {
+		// isto ime, drugo računalo (ili isto računalo s novim ključem):
+		// ključ se ne prepisuje; stari čvor se najprije zaboravi
+		return false, fmt.Errorf("%w: %s", ErrIstoImeDrugiKljuc, p.NodeID)
+	}
+	return prije != podaci{p.Name, p.PublicKey, adrese, boolInt(p.IsBootstrap)}, nil
 }
 
 // IzmijeniCvor pročita zapis čvora (nil kad ga nema), preda ga izmjeni i
@@ -1122,34 +1146,56 @@ func (s *Service) ConfirmPair(ctx context.Context, kod string, approved, primi b
 		return PairOutcome{}, err
 	}
 	if !approved {
-		if _, _, err := res.Finish(false, nil); err != nil {
-			return PairOutcome{}, err
-		}
-		return PairOutcome{Ishod: IshodOdbijeno}, nil
+		return odbijUparivanje(res)
 	}
 	// Dvojnik imena se odbija prije nego što išta stigne drugoj strani: dva
 	// čvora istog imena miješala bi zapise u knjizi, a drugi bi tiho
 	// prepisao ključ prvoga na svim čvorovima.
 	if err := s.provjeriImeDrugog(ctx, res.Peer.DeviceID, res.PeerKey); err != nil {
-		_, _, _ = res.Finish(false, nil)
+		_, _, _ = res.Finish(false, nil) // uparivanje je već odbijeno; stigne li to drugoj strani, ishod ne mijenja
 		return PairOutcome{Ishod: IshodGreska, Greska: err}, nil
 	}
 	p, err := s.izmijeniPakete(ctx, res, s.smijePrimiti(ctx, primi))
+	if out, gotovo, err := ishodBezUpisa(res, p, err); gotovo {
+		return out, err
+	}
+	return s.zavrsiUparivanje(ctx, res, p, pozvao)
+}
+
+// odbijUparivanje javlja drugoj strani da čovjek kod nije potvrdio
+func odbijUparivanje(res *syncnet.PairResult) (PairOutcome, error) {
+	if _, _, err := res.Finish(false, nil); err != nil {
+		return PairOutcome{}, err
+	}
+	return PairOutcome{Ishod: IshodOdbijeno}, nil
+}
+
+// ishodBezUpisa je ishod uparivanja nakon kojeg nema više što upisati
+// (gotovo): odbijeno je, nije uspjelo ili se veza prekinula. err je greška
+// razmjene paketa p.
+func ishodBezUpisa(res *syncnet.PairResult, p izmijenjeniPaketi, err error) (out PairOutcome, gotovo bool, greska error) {
 	switch {
 	case p.greska != nil:
-		return PairOutcome{Ishod: IshodGreska, Greska: p.greska}, nil
+		return PairOutcome{Ishod: IshodGreska, Greska: p.greska}, true, nil
 	case err != nil && p.primljen():
 		return PairOutcome{
 			Member: true, Primljen: true, Ishod: IshodPrimljenPrekid, Racunalo: res.Peer.DeviceID, Mreza: p.dan.NetworkName,
 			NovijiProgram: p.samoOvdje,
 			Greska:        fmt.Errorf("računalo %s upisano je u mrežu, ali veza se prekinula prije kraja; upari ga ponovno, ili mu opozovi članstvo (%w)", res.Peer.DeviceID, err),
-		}, nil
+		}, true, nil
 	case err != nil:
-		return PairOutcome{}, err
+		return PairOutcome{}, true, err
 	case !p.ok:
-		return PairOutcome{Ishod: IshodOdbijeno}, nil
+		return PairOutcome{Ishod: IshodOdbijeno}, true, nil
 	}
+	return PairOutcome{}, false, nil
+}
+
+// zavrsiUparivanje upiše drugi čvor i ono što je stiglo u njegovu paketu,
+// nakon što su potvrdile obje strane
+func (s *Service) zavrsiUparivanje(ctx context.Context, res *syncnet.PairResult, p izmijenjeniPaketi, pozvao bool) (PairOutcome, error) {
 	if !p.primljen() { // inače ga je upisao primiNakonPotvrde
+		var err error
 		if p.samoOvdje, err = s.spremiUparenog(ctx, res); err != nil {
 			return PairOutcome{}, err
 		}
@@ -1190,7 +1236,7 @@ func (s *Service) izmijeniPakete(ctx context.Context, res *syncnet.PairResult, n
 	}
 	opozivi, err := s.opoziviPrijema(ctx, res.PeerKey)
 	if err != nil {
-		_, _, _ = res.Finish(false, nil)
+		_, _, _ = res.Finish(false, nil) // javlja se greška zbog koje se odustaje, ne greška odbijanja
 		return p, err
 	}
 	p.ok, p.stigao, err = res.FinishNakonDruge(func(stigao json.RawMessage) (any, error) {

@@ -409,7 +409,7 @@ func (s sasRazgovor) kaoSlusalica(moj []byte) ([]byte, error) {
 // side has confirmed. Use FinishNakonDruge for that.
 func (r *PairResult) Finish(approved bool, payload any) (bool, json.RawMessage, error) {
 	defer r.conn.Close()
-	_ = r.conn.SetDeadline(time.Now().Add(rokPotvrde))
+	r.postaviRokPotvrde()
 	if err := r.posaljiPotvrdu(approved, payload); err != nil {
 		return false, nil, err
 	}
@@ -451,9 +451,9 @@ const (
 // koja ne čeka funkcija vrati ErrNeCeka, a uparivanje je odbijeno.
 func (r *PairResult) FinishNakonDruge(slozi func(theirs json.RawMessage) (any, error)) (bool, json.RawMessage, error) {
 	defer r.conn.Close()
-	_ = r.conn.SetDeadline(time.Now().Add(rokPotvrde))
+	r.postaviRokPotvrde()
 	if !r.CekaDrugu(true) {
-		_ = r.posaljiPotvrdu(false, nil)
+		_ = r.posaljiPotvrdu(false, nil) // uparivanje je odbijeno i kad odbijanje ne stigne
 		return false, nil, ErrNeCeka
 	}
 	theirs, err := r.procitajPotvrdu()
@@ -461,7 +461,7 @@ func (r *PairResult) FinishNakonDruge(slozi func(theirs json.RawMessage) (any, e
 		return false, nil, err
 	}
 	if !theirs.Approved {
-		_ = r.conn.SetDeadline(time.Now().Add(rokPotvrde))
+		r.postaviRokPotvrde()
 		_ = r.posaljiPotvrdu(false, nil) // druga strana čeka odgovor; ishod je ionako odbijeno
 		return false, nil, nil
 	}
@@ -469,21 +469,35 @@ func (r *PairResult) FinishNakonDruge(slozi func(theirs json.RawMessage) (any, e
 		return false, nil, err
 	}
 	payload, err := slozi(theirs.Payload)
-	_ = r.conn.SetDeadline(time.Now().Add(rokPotvrde))
+	r.postaviRokPotvrde()
 	if err != nil {
-		_ = r.posaljiPotvrdu(false, nil)
+		_ = r.posaljiPotvrdu(false, nil) // pozivatelj dobije grešku iz slozi, i kad odbijanje ne stigne
 		return false, nil, err
 	}
-	if err := r.josTu(); err != nil { // mogla je otići i dok je slozi radio
+	if err := r.predaj(payload); err != nil {
 		return false, nil, err
-	}
-	if err := r.posaljiPotvrdu(true, payload); err != nil {
-		return false, nil, err
-	}
-	if err := r.cekajZatvaranje(cekanjeZatvaranja); err != nil {
-		return false, nil, fmt.Errorf("the peer did not close the connection after the answer: %w", err)
 	}
 	return true, theirs.Payload, nil
+}
+
+// postaviRokPotvrde daje vezi novi rokPotvrde. Na vezi koja je već zatvorena
+// rok se ne da postaviti, ali ondje i čitanje i pisanje odmah jave grešku.
+func (r *PairResult) postaviRokPotvrde() {
+	_ = r.conn.SetDeadline(time.Now().Add(rokPotvrde)) // grešku zatvorene veze javi čitanje ili pisanje koje slijedi
+}
+
+// predaj pošalje potvrdu s paketom i pričeka da druga strana zatvori vezu
+func (r *PairResult) predaj(payload any) error {
+	if err := r.josTu(); err != nil { // mogla je otići i dok se paket slagao
+		return err
+	}
+	if err := r.posaljiPotvrdu(true, payload); err != nil {
+		return err
+	}
+	if err := r.cekajZatvaranje(cekanjeZatvaranja); err != nil {
+		return fmt.Errorf("the peer did not close the connection after the answer: %w", err)
+	}
+	return nil
 }
 
 // josTu vraća grešku kad je druga strana nakon svoje potvrde već otišla
@@ -499,7 +513,7 @@ func (r *PairResult) josTu() error {
 // je veza nakon isteka još otvorena. Razmake (kraj retka iza potvrde)
 // preskoči; svaki drugi sadržaj je greška.
 func (r *PairResult) cekajZatvaranje(najvise time.Duration) error {
-	_ = r.conn.SetReadDeadline(time.Now().Add(najvise))
+	_ = r.conn.SetReadDeadline(time.Now().Add(najvise)) // grešku zatvorene veze javi čitanje koje slijedi
 	b := make([]byte, 64)
 	for {
 		n, err := r.conn.Read(b)

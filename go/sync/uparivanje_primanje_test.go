@@ -312,8 +312,10 @@ func TestTkoCekaDruguStranu(t *testing.T) {
 		if d := naPozivatelju.CekaDrugu(k.pozivatelj.smijePrimati(ctxRub)); d != k.cekaPoziva {
 			t.Errorf("pozivatelj %s čeka: %v", k.pozivatelj.node.ID, d)
 		}
-		go func() { _, _, _ = naPozvanom.Finish(false, nil) }() // svaka strana čeka drugu
-		_, _, _ = naPozivatelju.Finish(false, nil)
+		go func() { // svaka strana čeka drugu
+			_, _, _ = naPozvanom.Finish(false, nil) // odbijanje samo zatvori uparivanje; ishod se ne gleda
+		}()
+		_, _, _ = naPozivatelju.Finish(false, nil) // isto
 	}
 }
 
@@ -323,7 +325,7 @@ func TestPotvrdaBezPravaPrimanja(t *testing.T) {
 	naA, naB := dogovoreno(t, a, b)
 	raw := make(chan json.RawMessage, 1)
 	go func() {
-		_, p, _ := naB.Finish(true, nil)
+		_, p, _ := naB.Finish(true, nil) // bez paketa pada provjera koja slijedi
 		raw <- p
 	}()
 	if out, err := a.ConfirmPair(ctxRub, naA.SAS, true, false); err != nil || out.Primljen || out.Ishod != IshodNijeClan {

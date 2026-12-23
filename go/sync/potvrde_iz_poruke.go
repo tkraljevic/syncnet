@@ -38,25 +38,27 @@ type potvrdePoruke struct {
 // Opoziv vrijedi i iz arhivirane verzije, a članstvo i ovlast ne.
 func procitajPotvrde(verzije []ledger.Version) (p potvrdePoruke) {
 	for _, v := range verzije {
-		switch v.Entity {
-		case EntityOpozivi:
-			var op Opoziv
-			if json.Unmarshal(v.Payload, &op) == nil && op.ID == v.EntityID {
-				p.opozivi = append(p.opozivi, op)
-			}
-		case EntityMemberships:
-			var m syncnet.Membership
-			if !v.Archived && json.Unmarshal(v.Payload, &m) == nil && m.DeviceID == v.EntityID {
-				p.clanstva = append(p.clanstva, m)
-			}
-		case EntityOvlasti:
-			var o syncnet.Ovlast
-			if !v.Archived && json.Unmarshal(v.Payload, &o) == nil && o.DeviceID == v.EntityID {
-				p.ovlasti = append(p.ovlasti, o)
-			}
+		switch {
+		case v.Entity == EntityOpozivi:
+			p.opozivi = dodajPodOznakom(p.opozivi, v, func(op Opoziv) string { return op.ID })
+		case v.Archived:
+		case v.Entity == EntityMemberships:
+			p.clanstva = dodajPodOznakom(p.clanstva, v, func(m syncnet.Membership) string { return m.DeviceID })
+		case v.Entity == EntityOvlasti:
+			p.ovlasti = dodajPodOznakom(p.ovlasti, v, func(o syncnet.Ovlast) string { return o.DeviceID })
 		}
 	}
 	return p
+}
+
+// dodajPodOznakom doda u popis potvrdu iz verzije v kad joj je oznaka jednaka
+// oznaci zapisa
+func dodajPodOznakom[T any](popis []T, v ledger.Version, oznaka func(T) string) []T {
+	var x T
+	if json.Unmarshal(v.Payload, &x) != nil || oznaka(x) != v.EntityID {
+		return popis
+	}
+	return append(popis, x)
 }
 
 // upisiPotvrdeIzPoruke upiše valjane opozive, članstva i samostalne zapise
@@ -83,6 +85,12 @@ func (s *Service) upisiPotvrdeIzPoruke(ctx context.Context, stiglo, upis []ledge
 	if err != nil || fali.prazno() {
 		return err
 	}
+	return s.upisiKojihNema(ctx, fali)
+}
+
+// upisiKojihNema upiše potvrde i samostalne zapise fali kao verzije ovog
+// računala, sve ili ništa. Bravu upisa drži pozivatelj.
+func (s *Service) upisiKojihNema(ctx context.Context, fali potvrdePoruke) error {
 	var oznake []string
 	if err := s.uTransakciji(ctx, func(tx *sql.Tx) (err error) {
 		if err = s.upisiPotvrde(ctx, tx, fali); err == nil {
@@ -169,19 +177,12 @@ func (s *Service) opoziviKojihNema(ctx context.Context, poznata *poznataClanstva
 	if err != nil {
 		return nil, err
 	}
-	dolazi := map[string][]Opoziv{}
-	for _, op := range dolaze {
-		dolazi[op.ID] = append(dolazi[op.ID], op)
-	}
-	gledan := map[string]bool{}
+	gledan := oznakeIspravnih(dolaze)
 	for _, op := range p.opozivi {
 		if gledan[op.ID] || !opozivVrijedi(op, poznata.mreza, primatelji) {
 			continue
 		}
 		gledan[op.ID] = true
-		if slices.ContainsFunc(dolazi[op.ID], Opoziv.Ispravan) {
-			continue
-		}
 		uKnjizi, err := s.opozivUKnjizi(ctx, op.ID, "channel = '' AND "+ledger.UvjetVremena("created_at"))
 		if err != nil {
 			return nil, err
@@ -191,6 +192,17 @@ func (s *Service) opoziviKojihNema(ctx context.Context, poznata *poznataClanstva
 		}
 	}
 	return out, nil
+}
+
+// oznakeIspravnih su oznake opoziva koji su ispravni
+func oznakeIspravnih(opozivi []Opoziv) map[string]bool {
+	out := map[string]bool{}
+	for _, op := range opozivi {
+		if op.Ispravan() {
+			out[op.ID] = true
+		}
+	}
+	return out
 }
 
 // opozivVrijedi: opoziv je ispravan, s vremenima koja se mogu upisati, a
@@ -239,10 +251,19 @@ func (s *Service) clanstvaKojihNema(ctx context.Context, mreza ed25519.PublicKey
 		return nil, err
 	}
 	knjiga := &poznataClanstva{s: s, mreza: mreza, sva: append(uKnjizi, dolaze...)}
-	poznato := map[string]bool{}
-	for _, m := range knjiga.sva {
-		poznato[kljucSadrzaja(uUTC(m))] = true
+	zadnja := knjiga.zadnjaNova(ctx, izPoruke)
+	knjiga.izostaviStarija(ctx, zadnja)
+	var out []syncnet.Membership
+	for _, k := range slices.Sorted(maps.Keys(zadnja)) {
+		out = append(out, zadnja[k])
 	}
+	return out, nil
+}
+
+// zadnjaNova su, po računalu i ključu, zadnje izdana članstva iz poruke koja
+// sada vrijede, a među poznatima ih nema
+func (p *poznataClanstva) zadnjaNova(ctx context.Context, izPoruke []syncnet.Membership) map[string]syncnet.Membership {
+	poznato := sadrzajiClanstava(p.sva)
 	zadnja := map[string]syncnet.Membership{}
 	for _, m := range izPoruke {
 		if !vremenaClanstva(m) || rokPrijeIzdavanja(m) {
@@ -254,17 +275,21 @@ func (s *Service) clanstvaKojihNema(ctx context.Context, mreza ed25519.PublicKey
 			continue
 		}
 		poznato[k] = true
-		if z, ima := zadnja[racunaloIKljuc(m)]; ima && !z.IssuedAt.Before(m.IssuedAt) || !knjiga.vrijedi(ctx, m) {
+		if z, ima := zadnja[racunaloIKljuc(m)]; ima && !z.IssuedAt.Before(m.IssuedAt) || !p.vrijedi(ctx, m) {
 			continue
 		}
 		zadnja[racunaloIKljuc(m)] = m
 	}
-	knjiga.izostaviStarija(ctx, zadnja)
-	var out []syncnet.Membership
-	for _, k := range slices.Sorted(maps.Keys(zadnja)) {
-		out = append(out, zadnja[k])
+	return zadnja
+}
+
+// sadrzajiClanstava su sadržaji članstava (kljucSadrzaja) s vremenima u UTC-u
+func sadrzajiClanstava(clanstva []syncnet.Membership) map[string]bool {
+	out := map[string]bool{}
+	for _, m := range clanstva {
+		out[kljucSadrzaja(uUTC(m))] = true
 	}
-	return out, nil
+	return out
 }
 
 // izostaviStarija iz zadnja (po računalu i ključu) makne svako za koje je

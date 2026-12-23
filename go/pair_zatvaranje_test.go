@@ -3,6 +3,7 @@ package syncnet
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -29,7 +30,7 @@ func TestSadrzajIzaPotvrde(t *testing.T) {
 		ok, _, err := prva.res.FinishNakonDruge(func(json.RawMessage) (any, error) {
 			_, err := druga.conn.Write([]byte(visak))
 			go func() { // pročita odgovor pa zatvori vezu
-				_, _ = druga.conn.Read(make([]byte, 1024))
+				_, _ = druga.conn.Read(make([]byte, 1024)) // sadržaj odgovora ovdje nije važan
 				_ = druga.conn.Close()
 			}()
 			return "paket", err
@@ -117,5 +118,31 @@ func TestSlaganjeDuljeOdRoka(t *testing.T) {
 	}
 	if d := <-kraj; !d.ok || d.err != nil || string(d.paket) != `"paket"` {
 		t.Errorf("druga strana: %v, %s, %v", d.ok, d.paket, d.err)
+	}
+}
+
+// Paket koji se ne da zapisati ne šalje se, a uparivanje nije završeno.
+func TestPaketKojiSeNeDaZapisati(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	ceka, adresa := cekajUparivanje(t, ctx, newKey(t), Identity{Protocol: "proba", DeviceID: "A"})
+	druga, err := Dial(ctx, newKey(t), Identity{Protocol: "proba", DeviceID: "B"}, adresa)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prva := <-ceka
+	if prva.err != nil {
+		t.Fatal(prva.err)
+	}
+	if err := druga.posaljiPotvrdu(true, nil); err != nil {
+		t.Fatal(err)
+	}
+	ok, _, err := prva.res.FinishNakonDruge(func(json.RawMessage) (any, error) { return make(chan int), nil })
+	var tip *json.UnsupportedTypeError
+	if ok || !errors.As(err, &tip) {
+		t.Errorf("paket koji se ne da zapisati: %v, %v", ok, err)
+	}
+	if _, err := druga.procitajPotvrdu(); err == nil {
+		t.Error("druga strana dobila je potvrdu")
 	}
 }

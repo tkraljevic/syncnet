@@ -93,13 +93,10 @@ func (s *Service) samostalneMedju(verzije []ledger.Version) (out []ledger.Versio
 // ih ni u knjizi ni među verzijama koje u nju upravo ulaze (nove). Svaki je
 // jednom, sa sadržajem iz provjere. Verziju koja i sama ulazi ne provjerava.
 func (s *Service) samostalniKojihNema(ctx context.Context, stiglo, nove []ledger.Version) (out []ledger.Version, err error) {
-	ulazi := map[string]ledger.Version{}
-	for _, v := range nove {
-		ulazi[v.VersionID] = v
-	}
+	ulazi := poOznaci(nove)
 	poznati := map[string]map[string]bool{}
 	for _, v := range stiglo {
-		if u, ima := ulazi[v.VersionID]; ima && istiZapis(u, v) {
+		if istiZapis(ulazi[v.VersionID], v) {
 			continue
 		}
 		sadrzaj := s.sadrzajSamostalnog(ctx, v)
@@ -153,6 +150,15 @@ func (s *Service) poznatiSadrzaji(ctx context.Context, v ledger.Version, nove []
 		}
 	}
 	return out, nil
+}
+
+// poOznaci su verzije po oznaci verzije
+func poOznaci(verzije []ledger.Version) map[string]ledger.Version {
+	out := map[string]ledger.Version{}
+	for _, v := range verzije {
+		out[v.VersionID] = v
+	}
+	return out
 }
 
 // istiZapis: verzije nose isti zapis s istim sadržajem

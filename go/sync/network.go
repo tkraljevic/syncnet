@@ -326,22 +326,29 @@ func (s *Service) RevokeMembership(ctx context.Context, nodeID string) ([]string
 	if err != nil {
 		return nil, err
 	}
-	var pogodjeni []string
-	if o.mrezni {
-		if pogodjeni, err = s.primljeniKljucevima(ctx, o.kljucevi); err != nil {
-			return nil, err
-		}
-		pogodjeni = slices.DeleteFunc(pogodjeni, func(id string) bool { return id == nodeID })
+	pogodjeni, err := s.pogodjeniOpozivom(ctx, nodeID, o)
+	if err == nil {
+		err = s.uTransakciji(ctx, func(tx *sql.Tx) error {
+			if err := s.opozoviClanstvaTx(ctx, tx, nodeID, o); err != nil || !o.mrezni {
+				return err
+			}
+			return s.opozoviOvlastiTx(ctx, tx, nodeID, o.kljucevi, o.ovlasti, o.priv)
+		})
 	}
-	if err := s.uTransakciji(ctx, func(tx *sql.Tx) error {
-		if err := s.opozoviClanstvaTx(ctx, tx, nodeID, o); err != nil || !o.mrezni {
-			return err
-		}
-		return s.opozoviOvlastiTx(ctx, tx, nodeID, o.kljucevi, o.ovlasti, o.priv)
-	}); err != nil {
+	if err != nil {
 		return nil, err
 	}
 	return pogodjeni, nil
+}
+
+// pogodjeniOpozivom su drugi čvorovi čija su članstva potpisali ključevi
+// čvora nodeID; gube ih samo kad opoziva ključ mreže
+func (s *Service) pogodjeniOpozivom(ctx context.Context, nodeID string, o opozivClana) ([]string, error) {
+	if !o.mrezni {
+		return nil, nil
+	}
+	pogodjeni, err := s.primljeniKljucevima(ctx, o.kljucevi)
+	return slices.DeleteFunc(pogodjeni, func(id string) bool { return id == nodeID }), err
 }
 
 // opozivClana je ono što opoziv člana zapisuje: valjana članstva tog imena,
