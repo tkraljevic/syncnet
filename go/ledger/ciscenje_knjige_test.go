@@ -2,6 +2,7 @@ package ledger
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 )
@@ -85,5 +86,25 @@ func TestCiscenjeNeDiraIspravakIspredSata(t *testing.T) {
 	}
 	if z := zadnjaSat(t, r, "z"); z != ispravak {
 		t.Errorf("zadnja je %s, a ne ispravak %s", z, ispravak)
+	}
+}
+
+// Kad sat ovog računala kasni, uredne verzije drugih i vlastite izgledaju kao
+// da su iz budućnosti: čišćenje tada ne briše ništa. Verzije iz krive godine
+// s jednog računala i dalje se brišu.
+func TestCiscenjeUzSatKojiKasni(t *testing.T) {
+	ctx := context.Background()
+	r := New(openTestDB(t), "laptop-a")
+	uSat(t, r.db, "laptop-a", kanalSata, "z1", time.Now().Add(-2*time.Hour))
+	uSat(t, r.db, "laptop-b", kanalSata, "z2", time.Now().Add(-time.Hour))
+	uSat(t, r.db, "laptop-b", kanalSata, "z3", time.Now().AddDate(1, 0, 0))
+	if n, err := r.ObrisiNeispravne(ctx, time.Now().AddDate(0, -3, 0)); n != 0 || !errors.Is(err, ErrSatKasni) {
+		t.Errorf("uz sat koji kasni obrisano %d, %v", n, err)
+	}
+	if n := brojVerzija(t, r.db); n != 3 {
+		t.Errorf("u knjizi %d verzija, očekivano 3", n)
+	}
+	if n, err := r.ObrisiNeispravne(ctx, time.Now()); n != 1 || err != nil {
+		t.Errorf("uz točan sat obrisano %d, %v", n, err)
 	}
 }

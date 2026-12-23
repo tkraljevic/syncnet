@@ -174,11 +174,19 @@ func (r *Recorder) NeispravneUKnjizi(ctx context.Context, sada time.Time, najvis
 	return broj, primjeri, nil
 }
 
+// ErrSatKasni javlja da ObrisiNeispravne nije obrisao ništa: verzije iz
+// budućnosti napisalo je više računala, pa prije kasni sat ovog računala
+// nego što su svima satovi bili krivi. Uz sat koji kasni brisanje bi
+// odnijelo sve što je napisano poslije vremena koje on pokazuje.
+var ErrSatKasni = errors.New("verzije iz budućnosti napisalo je više računala, pa vjerojatno kasni sat ovog računala")
+
 // ObrisiNeispravne briše iz knjige verzije koje razmjena ne bi primila
 // (NeispravneUKnjizi) i vraća koliko ih je obrisano. Uz PreseliSadrzaj to je
 // jedina radnja koja mijenja knjigu; poziva je samo globalni administrator s
 // ovog računala ili iz lokalne mreže. Površinu ne
-// dira: nakon brisanja treba je obnoviti iz knjige.
+// dira: nakon brisanja treba je obnoviti iz knjige. Kad su verzije iz
+// budućnosti napisala barem dva računala, ne briše ništa i vraća
+// ErrSatKasni.
 func (r *Recorder) ObrisiNeispravne(ctx context.Context, sada time.Time) (int, error) {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -186,8 +194,17 @@ func (r *Recorder) ObrisiNeispravne(ctx context.Context, sada time.Time) (int, e
 	}
 	defer tx.Rollback()
 	var oznake []string
-	if err := neispravneIz(ctx, tx, sada, func(v Version) { oznake = append(oznake, v.VersionID) }); err != nil {
+	autori := map[string]bool{}
+	if err := neispravneIz(ctx, tx, sada, func(v Version) {
+		oznake = append(oznake, v.VersionID)
+		if t, ok := VrijemeOznake(v.VersionID); ok && t.After(sada.Add(najviseIzaPrethodne)) {
+			autori[v.NodeID] = true
+		}
+	}); err != nil {
 		return 0, err
+	}
+	if len(autori) > 1 {
+		return 0, ErrSatKasni
 	}
 	for _, o := range oznake {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM record_versions WHERE version_id = ?`, o); err != nil {
