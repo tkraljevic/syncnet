@@ -331,3 +331,34 @@ func TestOpozivArhiviraSvakoClanstvo(t *testing.T) {
 		}
 	}
 }
+
+// Uvoz potvrde javlja za koja računala podatke nije smio dopuniti, a poznatom
+// računalu ključ ne mijenja ni izravan upis.
+func TestUvozPotvrdeJavljaZapiseNovijegPrograma(t *testing.T) {
+	a, f := rubnaMreza(t, "ured-a"), rubniCvor(t, "laptop-b")
+	v := noviji(t, f, EntityPeers, "ured-a", cvorUZapisu(t, a, "192.0.2.10:4710"), false)
+	zahtjev, kod, err := f.NapraviZahtjev()
+	if err != nil {
+		t.Fatal(err)
+	}
+	potvrda, err := a.PrimiZahtjev(ctxRub, zahtjev, kod, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	uvoz, err := f.UveziPotvrdu(ctxRub, potvrdaSKodom(t, f, potvrda, func(p *Potvrda) {
+		ma, _ := a.getMembership(ctxRub, a.node.ID)
+		p.Cvorovi = []CvorPotvrde{{Peer: Peer{NodeID: "ured-a", PublicKey: a.node.PublicKey(), Addresses: []string{"192.168.1.20:4710"}}, Clanstvo: ma}}
+	}))
+	if err != nil || !slices.Equal(uvoz.Cvorovi, []string{"ured-a"}) || !slices.Equal(uvoz.NovijiProgram, uvoz.Cvorovi) {
+		t.Fatalf("uvoz: %+v, %v", uvoz, err)
+	}
+	samoNoviji(t, f, "ured-a", v)
+
+	drugi := rubniCvor(t, "ured-a")
+	if err := f.SavePeer(ctxRub, Peer{NodeID: "ured-a", Name: "Ured A", PublicKey: drugi.node.PublicKey()}); !errors.Is(err, ErrIstoImeDrugiKljuc) {
+		t.Errorf("upis s drugim ključem: %v", err)
+	}
+	if p, err := f.GetPeer(ctxRub, "ured-a"); err != nil || p == nil || p.PublicKey != a.node.PublicKey() {
+		t.Errorf("ključ poznatog računala: %+v, %v", p, err)
+	}
+}
