@@ -23,7 +23,7 @@ use std::{
     time::Duration,
 };
 use tokio::{
-    io::{AsyncRead, AsyncWrite, AsyncWriteExt},
+    io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
     net::{TcpListener, TcpStream},
     runtime::Handle,
     sync::oneshot,
@@ -38,6 +38,12 @@ pub const MAX_SAS_MSG_LEN: usize = 4 * 1024;
 pub const MAX_CONFIRM_LEN: usize = 1024 * 1024;
 pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(30);
 pub const CONFIRM_TIMEOUT: Duration = Duration::from_secs(120);
+/// How long the side that hands over a payload listens, before composing it, for whether the
+/// other side has gone. After its own confirmation the other side sends nothing more.
+const PEER_CHECK: Duration = Duration::from_millis(200);
+/// How long that side waits after its answer for the other side to close the connection,
+/// which the other side does as soon as it has read the answer.
+const CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Key in [`PairIdentity::meta`] with which a caller announces that it may admit members,
 /// and so waits for the other side ([`PendingPairing::waits_for_peer`]). A listener does not
@@ -223,6 +229,9 @@ pub enum PairingError {
     InvalidCommit,
     SelfPairing,
     PeerDisconnectedBeforeConfirm(String),
+    /// `finish_after_peer`: the payload was composed, but the other side left before the
+    /// answer or did not close the connection after it. The payload may not have arrived.
+    AnswerNotAcknowledged(String),
     Serialization(String),
     Frame(FrameError),
     Tls(TlsAuthError),
@@ -258,6 +267,9 @@ impl fmt::Display for PairingError {
             Self::SelfPairing => write!(f, "cannot pair with self"),
             Self::PeerDisconnectedBeforeConfirm(m) => {
                 write!(f, "peer disconnected before confirmation: {m}")
+            }
+            Self::AnswerNotAcknowledged(m) => {
+                write!(f, "it is not known whether the answer arrived: {m}")
             }
             Self::Serialization(m) => write!(f, "pairing serialization error: {m}"),
             Self::Frame(e) => write!(f, "{e}"),
@@ -599,7 +611,9 @@ where
 
     /// Confirms the pairing, but only after the other side has: reads its decision first,
     /// hands its payload to `compose`, and sends what `compose` returns. When the other side
-    /// refuses or goes away, `compose` is not called.
+    /// refuses or goes away, also after confirming, `compose` is not called. After sending
+    /// it waits for the other side to close the connection, which it does as soon as it has
+    /// read the answer. A side that closes just while the answer travels looks the same.
     ///
     /// `compose` is the place to issue a membership and to record it. Record it there,
     /// before returning: a computer that holds a membership can then always be revoked. When
@@ -643,21 +657,45 @@ where
                 payload: None,
             });
         }
+        if let Some(gone) = self.peer_gone().await {
+            return Err(PairingError::PeerDisconnectedBeforeConfirm(gone));
+        }
         let mine = compose(theirs.payload.clone())
             .await
             .map_err(PairingError::Application)
             .and_then(|payload| confirm_bytes(true, payload.as_ref()));
         match mine {
-            Ok(mine) => within_confirm_timeout(self.send_confirm(&mine)).await?,
+            Ok(mine) => {
+                // it may have left while `compose` ran
+                if let Some(gone) = self.peer_gone().await {
+                    return Err(PairingError::AnswerNotAcknowledged(gone));
+                }
+                within_confirm_timeout(self.send_confirm(&mine)).await?
+            }
             Err(e) => {
                 let _ = within_confirm_timeout(self.send_confirm(&refusal)).await;
                 return Err(e);
             }
         }
-        Ok(PairFinishResult {
-            approved: true,
-            payload: theirs.payload,
-        })
+        match wait_for_close(&mut self.stream, CLOSE_TIMEOUT).await {
+            Closing::Closed => Ok(PairFinishResult {
+                approved: true,
+                payload: theirs.payload,
+            }),
+            Closing::StillOpen => Err(PairingError::AnswerNotAcknowledged(
+                "the peer did not close the connection".to_owned(),
+            )),
+            Closing::Failed(m) => Err(PairingError::AnswerNotAcknowledged(m)),
+        }
+    }
+
+    /// Why the other side is no longer there after its confirmation; `None` while it is.
+    async fn peer_gone(&mut self) -> Option<String> {
+        match wait_for_close(&mut self.stream, PEER_CHECK).await {
+            Closing::StillOpen => None,
+            Closing::Closed => Some("the peer went away after confirming".to_owned()),
+            Closing::Failed(m) => Some(m),
+        }
     }
 
     async fn send_confirm(&mut self, bytes: &[u8]) -> Result<(), PairingError> {
@@ -671,6 +709,33 @@ where
         go_text::from_slice(&raw)
             .map_err(|e| PairingError::PeerDisconnectedBeforeConfirm(e.to_string()))
     }
+}
+
+/// What [`wait_for_close`] saw.
+enum Closing {
+    /// The other side closed the connection properly.
+    Closed,
+    /// The time ran out and the connection is still open.
+    StillOpen,
+    /// The connection broke, or the other side sent something after its confirmation.
+    Failed(String),
+}
+
+/// Reads until the other side closes the connection, for at most `limit`. White space (the
+/// end of the line after a confirmation) is skipped.
+async fn wait_for_close<S: AsyncRead + Unpin>(stream: &mut S, limit: Duration) -> Closing {
+    let close = async {
+        let mut buf = [0u8; 64];
+        loop {
+            match stream.read(&mut buf).await {
+                Ok(0) => return Closing::Closed,
+                Ok(n) if buf[..n].iter().all(u8::is_ascii_whitespace) => {}
+                Ok(_) => return Closing::Failed("unexpected data after the confirmation".into()),
+                Err(e) => return Closing::Failed(e.to_string()),
+            }
+        }
+    };
+    timeout(limit, close).await.unwrap_or(Closing::StillOpen)
 }
 
 /// The bytes of a `Confirm`; the payload goes only with an approval.
@@ -1493,6 +1558,59 @@ mod tests {
             assert_eq!(outcome, Err(PairingError::MustNotWait));
             assert!(!other.await.unwrap().unwrap().approved);
         }
+    }
+
+    /// Confirms on the side of the caller without waiting for the answer.
+    async fn confirm_only(caller: ActivePendingPairing) -> ClientTlsStream<TcpStream> {
+        let ActivePendingPairing::Dialed(mut p) = caller else {
+            panic!("the caller comes first")
+        };
+        let yes = confirm_bytes::<u8>(true, None).unwrap();
+        p.send_confirm(&yes).await.unwrap();
+        p.stream
+    }
+
+    #[tokio::test]
+    async fn nothing_is_composed_for_a_peer_that_confirmed_and_left() {
+        let [caller, listener] = agreed(Default::default()).await;
+        let mut stream = confirm_only(caller).await;
+        stream.shutdown().await.unwrap();
+        let outcome = listener
+            .finish_after_peer(|_| async { panic!("composed") as Result<Option<u8>, String> })
+            .await;
+        assert!(
+            matches!(outcome, Err(PairingError::PeerDisconnectedBeforeConfirm(_))),
+            "{outcome:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_peer_that_leaves_before_the_answer_is_not_a_completed_pairing() {
+        let [caller, listener] = agreed(Default::default()).await;
+        let mut stream = confirm_only(caller).await;
+        let outcome = listener
+            .finish_after_peer(|_| async move {
+                stream.shutdown().await.unwrap();
+                Ok(Some(1u8))
+            })
+            .await;
+        assert!(
+            matches!(outcome, Err(PairingError::AnswerNotAcknowledged(_))),
+            "{outcome:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_peer_that_never_closes_did_not_acknowledge_the_answer() {
+        let [caller, listener] = agreed(Default::default()).await;
+        let _stream = confirm_only(caller).await;
+        let outcome = listener
+            .finish_after_peer(|_| async { Ok(Some(1u8)) })
+            .await;
+        assert!(
+            matches!(outcome, Err(PairingError::AnswerNotAcknowledged(_))),
+            "{outcome:?}"
+        );
     }
 
     #[tokio::test]

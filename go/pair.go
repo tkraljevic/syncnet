@@ -2,6 +2,7 @@ package syncnet
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -12,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
 	"time"
 )
 
@@ -425,11 +427,22 @@ func (r *PairResult) Finish(approved bool, payload any) (bool, json.RawMessage, 
 // trajati slanje vlastite
 const rokPotvrde = 120 * time.Second
 
+// provjeraVeze je koliko strana koja predaje paket prije slaganja sluša je
+// li druga otišla, a cekanjeZatvaranja koliko nakon slanja čeka da druga
+// zatvori vezu. Druga strana nakon svoje potvrde ne šalje više ništa, a
+// vezu zatvori čim pročita odgovor.
+const (
+	provjeraVeze      = 200 * time.Millisecond
+	cekanjeZatvaranja = 5 * time.Second
+)
+
 // FinishNakonDruge je Finish za stranu koja potvrđuje i pritom predaje
 // nešto što vrijedi samo za sebe, npr. članstvo: najprije pričeka potvrdu
 // druge strane, pa tek onda pozove slozi s njezinim paketom i pošalje što
-// slozi vrati. Kad druga strana odbije ili nestane, slozi se ne zove i
-// ništa nije predano. Kad slozi vrati grešku, druga strana dobije odbijanje,
+// slozi vrati. Kad druga strana odbije ili nestane, i nakon što je
+// potvrdila, slozi se ne zove i ništa nije predano. Nakon slanja pričeka da
+// druga strana zatvori vezu: ona to napravi čim pročita odgovor. Zatvori li
+// je baš dok odgovor putuje, to se ne može razlikovati. Kad slozi vrati grešku, druga strana dobije odbijanje,
 // a pozivatelj tu grešku.
 //
 // Greška nakon slozi znači da se ne zna je li paket stigao; što je slozi
@@ -447,20 +460,59 @@ func (r *PairResult) FinishNakonDruge(slozi func(theirs json.RawMessage) (any, e
 	if err != nil {
 		return false, nil, err
 	}
-	_ = r.conn.SetDeadline(time.Now().Add(rokPotvrde))
 	if !theirs.Approved {
+		_ = r.conn.SetDeadline(time.Now().Add(rokPotvrde))
 		_ = r.posaljiPotvrdu(false, nil) // druga strana čeka odgovor; ishod je ionako odbijeno
 		return false, nil, nil
 	}
+	if err := r.josTu(); err != nil {
+		return false, nil, err
+	}
 	payload, err := slozi(theirs.Payload)
+	_ = r.conn.SetDeadline(time.Now().Add(rokPotvrde))
 	if err != nil {
 		_ = r.posaljiPotvrdu(false, nil)
+		return false, nil, err
+	}
+	if err := r.josTu(); err != nil { // mogla je otići i dok je slozi radio
 		return false, nil, err
 	}
 	if err := r.posaljiPotvrdu(true, payload); err != nil {
 		return false, nil, err
 	}
+	if err := r.cekajZatvaranje(cekanjeZatvaranja); err != nil {
+		return false, nil, fmt.Errorf("the peer did not close the connection after the answer: %w", err)
+	}
 	return true, theirs.Payload, nil
+}
+
+// josTu vraća grešku kad je druga strana nakon svoje potvrde već otišla
+func (r *PairResult) josTu() error {
+	if err := r.cekajZatvaranje(provjeraVeze); !errors.Is(err, os.ErrDeadlineExceeded) {
+		return fmt.Errorf("the peer went away after confirming: %w", cmp.Or(err, io.EOF))
+	}
+	return nil
+}
+
+// cekajZatvaranje čita dok druga strana ne zatvori vezu, najviše zadano
+// vrijeme. Vraća nil kad ju je uredno zatvorila, os.ErrDeadlineExceeded kad
+// je veza nakon isteka još otvorena. Razmake (kraj retka iza potvrde)
+// preskoči; svaki drugi sadržaj je greška.
+func (r *PairResult) cekajZatvaranje(najvise time.Duration) error {
+	_ = r.conn.SetReadDeadline(time.Now().Add(najvise))
+	b := make([]byte, 64)
+	for {
+		n, err := r.conn.Read(b)
+		if len(bytes.TrimSpace(b[:n])) > 0 {
+			return errors.New("unexpected data after the confirmation")
+		}
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+	}
 }
 
 // posaljiPotvrdu šalje odluku ove strane; paket ide samo uz potvrdu

@@ -39,6 +39,16 @@ nema, pa uz njih piše datum.
 - `PairingError` ima nove vrijednosti `AlreadyPairing`, `Superseded`,
   `NoPendingPairing` i `OtherCode`. Kao vrijednost ih vraća samo
   `take_pending`; `dial` i `start_listening` i dalje vraćaju tekst greške.
+- Aplikacija koja u uparivanju izdaje članstvo zove `finish_after_peer` umjesto
+  `finish`: članstvo složi tek kad druga strana potvrdi. Treba li ova strana
+  čekati, kaže `waits_for_peer`. Pozivatelj koji smije primati to najavi u
+  `PairIdentity::meta` ključem `META_ADMITS`.
+- `PairingError` uz to ima `MustNotWait`, `Application` i
+  `AnswerNotAcknowledged`. Uz zadnju je članstvo složeno, ali se ne zna je li
+  stiglo.
+- `Revocation::revokes_membership` kaže opoziva li opoziv zadano članstvo.
+  Aplikacija mu daje samo opozive čija oznaka zapisa počinje s
+  `<vrsta>:<publicKey>:`.
 
 ## Što još ostaje za dovršiti
 

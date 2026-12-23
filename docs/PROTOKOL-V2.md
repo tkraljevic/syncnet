@@ -109,6 +109,8 @@ Granice i rokovi uparivanja su iz `src/pairing.rs`, ne iz odjeljka 7:
 | TLS rukovanje (`HANDSHAKE_TIMEOUT`) | 30 s |
 | pozdrav i dogovor SAS koda zajedno (`HANDSHAKE_TIMEOUT`) | 30 s |
 | slanje svoje i primanje tuđe potvrde zajedno (`CONFIRM_TIMEOUT`) | 120 s |
+| strana koja prima člana (`finish_after_peer`): primanje tuđe potvrde i slanje svoje, svako (`CONFIRM_TIMEOUT`) | 120 s |
+| čekanje da druga strana nakon odgovora zatvori vezu (`CLOSE_TIMEOUT`) | 5 s |
 
 U načinu JSON po retku granica uključuje i znak novog retka.
 

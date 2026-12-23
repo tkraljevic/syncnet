@@ -935,8 +935,9 @@ impl Revocation {
     /// - a membership an admitter issued also ends when the network key revokes the ovlast
     ///   it carries.
     ///
-    /// The signature is checked here. The revocation's `id` is not, as in Go when a
-    /// revocation is used. The membership must already have passed [`Membership::verify`]
+    /// The signature is checked here, the revocation's `id` is not. The caller passes only
+    /// revocations whose record id starts with `<vrsta>:<publicKey>:` (PROTOKOL §7). The
+    /// membership must already have passed [`Membership::verify`]
     /// (`Expired` within the grace period counts as passed): this does not look at its own
     /// signature. The caller asks about every revocation it holds, and the membership
     /// holds only if none of them revokes it.
@@ -1356,7 +1357,15 @@ mod tests {
             assert!(!r.revokes_membership(&by_network, &net.public));
             assert!(!r.revokes_membership(&by_admitter, &net.public));
         }
-        // the id is not looked at when a revocation is used, as in Go
+        // signed by the network key, but another key is named as the signer
+        let mut misnamed = Revocation {
+            signer_key: text(&other),
+            ..good.clone()
+        };
+        misnamed.signature = STANDARD.encode(net_sk.sign(&misnamed.signed_bytes()).to_bytes());
+        assert!(!misnamed.revokes_membership(&by_network, &net.public));
+        assert!(!misnamed.revokes_membership(&by_admitter, &net.public));
+        // the id is for the caller to look at
         let id = Revocation {
             id: "drugo".to_owned(),
             ..good
