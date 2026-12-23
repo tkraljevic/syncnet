@@ -27,7 +27,7 @@ func prijaviPotvrde(t *testing.T, s *Service) *atomic.Int64 {
 		provjera.Add(1)
 		var p syncnet.PotvrdaPrava
 		if json.Unmarshal(v.Payload, &p) != nil || p.ID != v.EntityID || !p.Vrijedi(s.network.Public) {
-			return nil, false
+			return v.Payload, false // sadržaj uz „ne vrijedi” se ne gleda
 		}
 		b, err := json.Marshal(p.UIzdanomObliku())
 		return b, err == nil
@@ -137,7 +137,7 @@ func TestSamostalanZapisJednom(t *testing.T) {
 	polje.Payload = json.RawMessage(strings.Replace(string(polje.Payload), "{", `{"tudje":1,`, 1))
 	spomenik := potvrdaUVerziji(t, p)
 	spomenik.Archived = true
-	oblici := []ledger.Version{potvrdaUVerziji(t, zona), potvrdaUVerziji(t, prijelom), polje, spomenik, potvrdaUVerziji(t, p)}
+	oblici := []ledger.Version{polje, potvrdaUVerziji(t, zona), potvrdaUVerziji(t, prijelom), spomenik, potvrdaUVerziji(t, p)}
 	if err := b.potvrdeZaTest(oblici...); err != nil || upisano() != 1 {
 		t.Fatalf("jedna poruka: %v, upisano %d", err, upisano())
 	}
@@ -167,6 +167,61 @@ func TestSamostalanZapisJednom(t *testing.T) {
 		t.Fatal("odbijanje nije potpisano")
 	} else if err := b.potvrdeZaTest(potvrdaUVerziji(t, odbijena)); err != nil || upisano() != 2 {
 		t.Errorf("odbijanje: %v, upisano %d", err, upisano())
+	}
+}
+
+// Isti zapis iz dvije razmjene koje obje čekaju bravu upisa: druga ga nakon
+// čekanja nađe u knjizi, pa je upisan jednom
+func TestSamostalanZapisIzDvijeRazmjene(t *testing.T) {
+	osn, cl := mrezaPotvrda(t, "laptop-b")
+	b := cl[0]
+	prijaviPotvrde(t, b)
+	v := potvrdaUVerziji(t, zapisiPotvrdu(t, osn, "racun-1"))
+	if err := b.uzmiBravu(ctxRub); err != nil {
+		t.Fatal(err)
+	}
+	ceka, gotovo := make(chan struct{}, 2), make(chan error, 2)
+	for range 2 {
+		go func() {
+			gotovo <- b.upisiPotvrdeIzPoruke(ctxRub, []ledger.Version{v}, nil, func(ctx context.Context) error {
+				ceka <- struct{}{}
+				return b.uzmiBravu(ctx)
+			})
+		}()
+	}
+	<-ceka
+	<-ceka
+	b.pustiBravu()
+	for range 2 {
+		if err := <-gotovo; err != nil {
+			t.Error(err)
+		}
+	}
+	if n := len(verzijeEntiteta(t, b, entitetPotvrda)); n != 1 {
+		t.Errorf("upisano %d", n)
+	}
+}
+
+// Provjera aplikacije koja sadržaj vrati kakav je stigao, ili uopće nije
+// JSON, ne piše isti zapis iznova i ne zaustavi ostale iz poruke
+func TestSamostalanZapisUzNepreciznuProvjeru(t *testing.T) {
+	s := rubniCvor(t, "laptop-b")
+	const entitet = "kako_je_stiglo"
+	if err := s.PrijaviSamostalne(entitet, func(_ context.Context, v ledger.Version) (json.RawMessage, bool) {
+		return v.Payload, true
+	}); err != nil {
+		t.Fatal(err)
+	}
+	zapis := func(id, sadrzaj string) ledger.Version {
+		return ledger.Version{Entity: entitet, EntityID: id, Payload: json.RawMessage(sadrzaj)}
+	}
+	for range 3 {
+		if err := s.potvrdeZaTest(zapis(" ", `{"a":1}`), zapis("smece", `{"a":`), zapis("z", `{ "a": "<b>" }`)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if v := verzijeEntiteta(t, s, entitet); len(v) != 1 || v[0].EntityID != "z" {
+		t.Errorf("upisano: %+v", v)
 	}
 }
 

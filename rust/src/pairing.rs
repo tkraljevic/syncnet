@@ -1563,6 +1563,32 @@ mod tests {
         }
     }
 
+    /// The other side only reads here, so the connection stays open until the refusal is in.
+    #[tokio::test]
+    async fn a_side_that_must_not_wait_sends_the_refusal() {
+        let announces = BTreeMap::from([(META_ADMITS.to_owned(), "1".to_owned())]);
+        for (caller_meta, listener_waits) in [(announces, true), (BTreeMap::new(), false)] {
+            let [caller, listener] = agreed([caller_meta, BTreeMap::new()]).await;
+            let (wrong, other) = if listener_waits {
+                (listener, caller)
+            } else {
+                (caller, listener)
+            };
+            let other = tokio::spawn(async move {
+                match other {
+                    ActivePendingPairing::Dialed(mut p) => p.read_confirm().await,
+                    ActivePendingPairing::Accepted(mut p) => p.read_confirm().await,
+                }
+            });
+            let outcome = wrong
+                .finish_after_peer(|_| async { panic!("composed") as Result<Option<u8>, String> })
+                .await;
+            assert_eq!(outcome, Err(PairingError::MustNotWait));
+            let refusal = other.await.unwrap().expect("a refusal");
+            assert!(!refusal.approved && refusal.payload.is_none());
+        }
+    }
+
     /// Confirms on the side of the caller without waiting for the answer.
     async fn confirm_only(caller: ActivePendingPairing) -> ClientTlsStream<TcpStream> {
         let ActivePendingPairing::Dialed(mut p) = caller else {
