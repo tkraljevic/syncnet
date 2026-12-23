@@ -152,15 +152,15 @@ func (z *zbrojVrata) gotovo() bool {
 	return !z.tece
 }
 
-// upisujVrata upisuje odbijene na vratima dok ih ima, s razmakom
+// upisujVrata upiše odbijene na vratima, a nakon razmaka opet, dok ih ima.
+// Razmak čeka odgođeni poziv, a ne gorutina, pa između upisa ništa ne radi.
 func (s *Service) upisujVrata() {
-	for {
-		s.upisiVrata(context.Background())
-		time.Sleep(razmakUpisaVrata)
-		if s.vrataOdbila.gotovo() {
-			return
+	s.upisiVrata(context.Background())
+	time.AfterFunc(razmakUpisaVrata, func() {
+		if !s.vrataOdbila.gotovo() {
+			s.upisujVrata()
 		}
-	}
+	})
 }
 
 // upisiVrata upiše odbijene na vratima koje još nisu u bazi
