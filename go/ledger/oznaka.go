@@ -181,33 +181,36 @@ func (r *Recorder) NeispravneUKnjizi(ctx context.Context, sada time.Time, najvis
 var ErrSatKasni = errors.New("sat ovog računala možda kasni, pa verzije koje izgledaju kao da su iz budućnosti možda nisu neispravne")
 
 // ObrisiNeispravne briše iz knjige verzije koje razmjena ne bi primila
-// (NeispravneUKnjizi) i vraća koliko ih je obrisano. Uz PreseliSadrzaj to je
+// (NeispravneUKnjizi) i vraća obrisane, redom oznake. Uz PreseliSadrzaj to je
 // jedina radnja koja mijenja knjigu; poziva je samo globalni administrator s
 // ovog računala ili iz lokalne mreže. Površinu ne
-// dira: nakon brisanja treba je obnoviti iz knjige. Kad sat ovog računala
-// možda kasni, ne briše ništa i vraća ErrSatKasni, osim kad je administrator
-// provjerio sat i potvrdio da je točan (satJeTocan).
-func (r *Recorder) ObrisiNeispravne(ctx context.Context, sada time.Time, satJeTocan bool) (int, error) {
+// dira: pozivatelj je nakon toga obnovi iz knjige za obrisane verzije. Kad sat
+// ovog računala možda kasni, ne briše ništa i vraća ErrSatKasni, osim kad je
+// administrator provjerio sat i potvrdio da je točan (satJeTocan).
+func (r *Recorder) ObrisiNeispravne(ctx context.Context, sada time.Time, satJeTocan bool) ([]Version, error) {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	defer tx.Rollback()
 	if !satJeTocan {
 		if err := r.satMozdaKasni(ctx, tx, sada); err != nil {
-			return 0, err
+			return nil, err
 		}
 	}
-	var oznake []string
-	if err := neispravneIz(ctx, tx, sada, func(v Version) { oznake = append(oznake, v.VersionID) }); err != nil {
-		return 0, err
+	var obrisane []Version
+	if err := neispravneIz(ctx, tx, sada, func(v Version) { obrisane = append(obrisane, v) }); err != nil {
+		return nil, err
 	}
-	for _, o := range oznake {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM record_versions WHERE version_id = ?`, o); err != nil {
-			return 0, fmt.Errorf("brisanje neispravne verzije: %w", err)
+	for _, v := range obrisane {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM record_versions WHERE version_id = ?`, v.VersionID); err != nil {
+			return nil, fmt.Errorf("brisanje neispravne verzije: %w", err)
 		}
 	}
-	return len(oznake), tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return obrisane, nil
 }
 
 // satMozdaKasni vraća ErrSatKasni kad verzije iz budućnosti ne govore jesu li

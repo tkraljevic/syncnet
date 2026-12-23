@@ -23,7 +23,7 @@ func TestObrisiNeispravne(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if n, err := rec.ObrisiNeispravne(ctx, sada, false); err != nil || n != 0 {
+	if n, err := obrisiNeispravne(rec, ctx, sada, false); err != nil || n != 0 {
 		t.Fatalf("prazna knjiga: %d %v", n, err)
 	}
 	dobra := oznakaU(sada.Add(-time.Hour), "000000000001")
@@ -32,7 +32,7 @@ func TestObrisiNeispravne(t *testing.T) {
 	ubaci("~", "cvor-a")
 	ubaci("ffffffff-ffff-7fff-bfff-ffffffffffff", "cvor-a")
 	ubaci(oznakaU(sada.Add(-2*time.Hour), "000000000003"), "cvor|a")
-	n, err := rec.ObrisiNeispravne(ctx, sada, false)
+	n, err := obrisiNeispravne(rec, ctx, sada, false)
 	if err != nil || n != 3 {
 		t.Fatalf("obrisano %d, %v; očekivano 3", n, err)
 	}
@@ -48,7 +48,7 @@ func TestObrisiNeispravne(t *testing.T) {
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := rec.ObrisiNeispravne(ctx, sada, false); err == nil {
+	if _, err := obrisiNeispravne(rec, ctx, sada, false); err == nil {
 		t.Error("zatvorena baza mora javiti grešku")
 	}
 }
@@ -64,7 +64,7 @@ func TestObrisiNeispravneKadBrisanjeNeProde(t *testing.T) {
 	if _, err := db.Exec(`CREATE TRIGGER bez_brisanja BEFORE DELETE ON record_versions BEGIN SELECT RAISE(ABORT, 'zabranjeno'); END`); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := rec.ObrisiNeispravne(context.Background(), time.Now(), false); err == nil || n != 0 {
+	if n, err := obrisiNeispravne(rec, context.Background(), time.Now(), false); err == nil || n != 0 {
 		t.Fatalf("obrisano %d, %v; očekivana greška", n, err)
 	}
 	if n := brojVerzija(t, db); n != 1 {
@@ -83,7 +83,7 @@ func TestCiscenjeNeDiraIspravakIspredSata(t *testing.T) {
 	if n, _, err := r.NeispravneUKnjizi(ctx, time.Now(), 0); n != 1 || err != nil {
 		t.Errorf("neispravnih %d, %v", n, err)
 	}
-	if n, err := r.ObrisiNeispravne(ctx, time.Now(), true); n != 1 || err != nil {
+	if n, err := obrisiNeispravne(r, ctx, time.Now(), true); n != 1 || err != nil {
 		t.Errorf("obrisano %d, %v", n, err)
 	}
 	if z := zadnjaSat(t, r, "z"); z != ispravak {
@@ -100,13 +100,13 @@ func TestCiscenjeUzSatKojiKasni(t *testing.T) {
 	uSat(t, r.db, "laptop-a", kanalSata, "z1", time.Now().Add(-2*time.Hour))
 	uSat(t, r.db, "laptop-b", kanalSata, "z2", time.Now().Add(-time.Hour))
 	uSatPrimljeno(t, r, "laptop-b", "z3", time.Now().AddDate(1, 0, 0), time.Now())
-	if n, err := r.ObrisiNeispravne(ctx, time.Now().AddDate(0, -3, 0), false); n != 0 || !errors.Is(err, ErrSatKasni) {
+	if n, err := obrisiNeispravne(r, ctx, time.Now().AddDate(0, -3, 0), false); n != 0 || !errors.Is(err, ErrSatKasni) {
 		t.Errorf("uz sat koji kasni obrisano %d, %v", n, err)
 	}
 	if n := brojVerzija(t, r.db); n != 3 {
 		t.Errorf("u knjizi %d verzija, očekivano 3", n)
 	}
-	if n, err := r.ObrisiNeispravne(ctx, time.Now(), false); n != 1 || err != nil {
+	if n, err := obrisiNeispravne(r, ctx, time.Now(), false); n != 1 || err != nil {
 		t.Errorf("uz točan sat obrisano %d, %v", n, err)
 	}
 }
@@ -138,7 +138,7 @@ func TestCiscenjeUzSatKojiKasniJedanAutor(t *testing.T) {
 				uSatPrimljeno(t, r, "laptop-a", "novi", kasni, kasni)
 				ima++
 			}
-			if n, err := r.ObrisiNeispravne(ctx, kasni, false); n != 0 || !errors.Is(err, ErrSatKasni) {
+			if n, err := obrisiNeispravne(r, ctx, kasni, false); n != 0 || !errors.Is(err, ErrSatKasni) {
 				t.Errorf("%s, upisano %v: obrisano %d, %v", autor, upisano, n, err)
 			}
 			if n := brojVerzija(t, r.db); n != ima {
@@ -158,14 +158,14 @@ func TestCiscenjeKriveGodine(t *testing.T) {
 	uSatPrimljeno(t, r, "laptop-b", "z1", sada.AddDate(1, 0, 0), sada.Add(-time.Hour))
 	uSatPrimljeno(t, r, "laptop-c", "z2", sada.AddDate(2, 0, 0), sada.Add(-time.Hour))
 	uSatPrimljeno(t, r, "laptop-b", "z3", sada.Add(-time.Hour), sada.Add(-time.Hour))
-	if n, err := r.ObrisiNeispravne(ctx, sada, false); n != 2 || err != nil {
+	if n, err := obrisiNeispravne(r, ctx, sada, false); n != 2 || err != nil {
 		t.Errorf("tuđe: obrisano %d, %v", n, err)
 	}
 	uSatPrimljeno(t, r, "laptop-a", "z4", sada.AddDate(1, 0, 0), sada.AddDate(1, 0, 0))
-	if n, err := r.ObrisiNeispravne(ctx, sada, false); n != 0 || !errors.Is(err, ErrSatKasni) {
+	if n, err := obrisiNeispravne(r, ctx, sada, false); n != 0 || !errors.Is(err, ErrSatKasni) {
 		t.Errorf("vlastita bez potvrde: obrisano %d, %v", n, err)
 	}
-	if n, err := r.ObrisiNeispravne(ctx, sada, true); n != 1 || err != nil {
+	if n, err := obrisiNeispravne(r, ctx, sada, true); n != 1 || err != nil {
 		t.Errorf("vlastita uz potvrdu: obrisano %d, %v", n, err)
 	}
 	if n := brojVerzija(t, r.db); n != 1 {
@@ -187,13 +187,13 @@ func TestCiscenjeVlastitihIBezVremenaPrimanja(t *testing.T) {
 		r := New(openTestDB(t), "laptop-a")
 		uSatPrimljeno(t, r, "laptop-c", "z1", sada.Add(72*time.Hour+time.Minute), sada) // sama bi se obrisala i bez potvrde
 		upisi(r)
-		if n, err := r.ObrisiNeispravne(ctx, sada, false); n != 0 || !errors.Is(err, ErrSatKasni) {
+		if n, err := obrisiNeispravne(r, ctx, sada, false); n != 0 || !errors.Is(err, ErrSatKasni) {
 			t.Errorf("%s: bez potvrde obrisano %d, %v", ime, n, err)
 		}
 		if n := brojVerzija(t, r.db); n != 2 {
 			t.Errorf("%s: u knjizi %d verzija, očekivano 2", ime, n)
 		}
-		if n, err := r.ObrisiNeispravne(ctx, sada, true); n != 2 || err != nil {
+		if n, err := obrisiNeispravne(r, ctx, sada, true); n != 2 || err != nil {
 			t.Errorf("%s: uz potvrdu obrisano %d, %v", ime, n, err)
 		}
 	}
