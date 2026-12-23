@@ -9,8 +9,6 @@ package sync
 import (
 	"strconv"
 	"time"
-
-	"github.com/tkraljevic/syncnet/go/ledger"
 )
 
 // najveciSat je zadnja milisekunda godine 9999; veće vrijeme nije moguće
@@ -101,14 +99,14 @@ func (z *satiDrugih) zapamtiRazliku(racunalo string, r razlikaSata, sada time.Ti
 	}
 }
 
-// razlikuju su računala čiji se sat u zadnjih satOdstupaDo razlikovao od
-// ovoga za više od ledger.NajviseUnaprijed: toliko prijem verzija podnosi
-func (z *satiDrugih) razlikuju(sada time.Time) map[string]time.Duration {
+// izmjerene su razlike satova iz razgovora u zadnjih satOdstupaDo, po
+// računalu
+func (z *satiDrugih) izmjerene(sada time.Time) map[string]time.Duration {
 	z.mu.Lock()
 	defer z.mu.Unlock()
 	out := map[string]time.Duration{}
 	for ime, m := range z.razlike {
-		if sada.Sub(m.kad) <= satOdstupaDo && m.ispred.Abs() > ledger.NajviseUnaprijed {
+		if sada.Sub(m.kad) <= satOdstupaDo {
 			out[ime] = m.ispred
 		}
 	}

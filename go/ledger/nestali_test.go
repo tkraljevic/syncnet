@@ -148,7 +148,20 @@ func TestNepregledanihUKanalu(t *testing.T) {
 // Traženje nestalih ispravaka ide svojim indeksom, a ne kroz cijelu knjigu
 func TestNestaliIdeSvojimIndeksom(t *testing.T) {
 	r, _, _, _ := nestaoSat(t)
-	rows, err := r.db.Query(`EXPLAIN QUERY PLAN SELECT v.entity_id FROM record_versions v WHERE v.entity = 'proba' AND ` + nestao("v"))
+	// prolazak ovog indeksa čita samo nestale ispravke, jer je djelomičan
+	for korak, upit := range map[string]string{
+		"SEARCH v USING":                   `SELECT v.entity_id FROM record_versions v WHERE v.entity = 'proba' AND ` + nestao("v"),
+		"SCAN record_versions USING INDEX": upitNepregledanih(nestao("record_versions")),
+	} {
+		if plan := planUpita(t, r, upit); !strings.Contains(plan, korak) || !strings.Contains(plan, "idx_versions_nestale") {
+			t.Errorf("plan upita:\n%s", plan)
+		}
+	}
+}
+
+func planUpita(t *testing.T, r *Recorder, upit string) string {
+	t.Helper()
+	rows, err := r.db.Query(`EXPLAIN QUERY PLAN ` + upit)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,9 +175,10 @@ func TestNestaliIdeSvojimIndeksom(t *testing.T) {
 		}
 		plan += korak + "\n"
 	}
-	if err := rows.Err(); err != nil || !strings.Contains(plan, "SEARCH v USING") || !strings.Contains(plan, "idx_versions_nestale") {
-		t.Errorf("plan upita (%v):\n%s", err, plan)
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
 	}
+	return plan
 }
 
 // Kad se knjiga ne da pročitati ili oznaka upisati, svaka radnja javi grešku

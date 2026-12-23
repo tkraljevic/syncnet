@@ -79,6 +79,13 @@ func NepregledaniZapisi(ctx context.Context, db *sql.DB, entity string) (map[str
 	return out, rows.Err()
 }
 
+// upitNepregledanih čita ispravke po uvjetu nepregledan, od najnovijeg. Plus
+// uz version_id u poretku drži upit na idx_versions_nestale: bez njega bi
+// poredak po glavnom ključu prošao cijelu knjigu.
+func upitNepregledanih(uvjet string) string {
+	return `SELECT ` + columns + ` FROM record_versions WHERE ` + uvjet + ` ORDER BY +version_id DESC`
+}
+
 // NepregledaniIspravci su svi nestali ispravci koje nitko nije pregledao, od
 // najnovijeg
 func (r *Recorder) NepregledaniIspravci(ctx context.Context) ([]Version, error) {
@@ -86,7 +93,7 @@ func (r *Recorder) NepregledaniIspravci(ctx context.Context) ([]Version, error) 
 	if err != nil {
 		return nil, err
 	}
-	return r.query(ctx, `SELECT `+columns+` FROM record_versions WHERE `+uvjet+` ORDER BY version_id DESC`)
+	return r.query(ctx, upitNepregledanih(uvjet))
 }
 
 // NepregledanihUKanalu broji nestale ispravke drugih čvorova koje bi

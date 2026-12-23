@@ -1051,7 +1051,10 @@ fields `mogucnosti`, `vrste` and `cekaNadogradnju` must never change: a
 different type would break reading of the whole message in an older
 release.
 
-`sat` only lets both computers warn that their clocks differ. The value is
+`sat` only lets both computers warn that their clocks differ. When the
+clocks agree but versions from the other computer still arrive with a time
+in the future, its clock has probably been corrected without restarting the
+program, and the warning says so. The value is
 from 1 to 253402300799999 (the end of the year 9999). Any other value, also
 one of another type, counts as a missing field and does not end the
 conversation. What is received, sent or rejected, and in what order, must not
@@ -1422,8 +1425,13 @@ actually made later:
   skips it again. When its time comes, it is applied and wins over
   everything written in the meantime with a lower time.
 - The edit that loses is not shown. It stays in the ledger and travels
-  on until history pruning removes it. The library does not notify
-  anyone about this.
+  on until history pruning removes it. The exception is an edit that is
+  below the version it replaced in the order, because that version was
+  written with a fast clock. Pruning does not remove it until it is marked
+  as reviewed on that computer, the record is edited again, or that other
+  version leaves the ledger. The library lists such edits, and the
+  application shows them to a person. The application may itself mark an
+  edit that carries the same content as the version that is shown.
 - A version carries the whole record. Two edits to different fields of
   the same record are not merged: one of them is shown.
 - The author signature does not change the order. It only says who wrote

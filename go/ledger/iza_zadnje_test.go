@@ -278,5 +278,30 @@ func TestVracenZapisOstajeIzaPonovljenogBrisanja(t *testing.T) {
 		if err != nil || ponovljeno <= brisanje || vraceno <= ponovljeno {
 			t.Errorf("brisao %s: brisanje %s, ponovljeno %s, vraćeno %s: %v", brisao, brisanje, ponovljeno, vraceno, err)
 		}
+		// poredak oznaka iste milisekunde ovisi o slučaju, pa se gleda vrijeme
+		tb, _ := VrijemeOznake(brisanje)
+		if tv, _ := VrijemeOznake(vraceno); tv.Sub(tb) != 2*time.Millisecond {
+			t.Errorf("brisao %s: vraćena verzija je %v iza brisanja, a ne 2 ms", brisao, tv.Sub(tb))
+		}
+	}
+}
+
+// Oznaka ispravka ide iza verzije koju mijenja, a vrijeme nastanka ostaje sat
+// računala: po njemu se računaju epizode, ovjere i upozorenje o satu
+func TestVrijemeNastankaJeSatRacunala(t *testing.T) {
+	r := New(openTestDB(t), "laptop-b")
+	uSat(t, r.db, "laptop-a", kanalSata, "z", time.Now().Add(4*time.Minute))
+	prije := time.Now()
+	pisiSat(t, r, kanalSata, "z", "ispravak")
+	v, err := r.Latest(context.Background(), "proba", "z")
+	if err != nil {
+		t.Fatal(err)
+	}
+	oznaka, _ := VrijemeOznake(v.VersionID)
+	if ispred := oznaka.Sub(prije); ispred < 3*time.Minute || ispred > 5*time.Minute {
+		t.Errorf("oznaka je %v ispred sata", ispred)
+	}
+	if razlika := v.CreatedAt.Sub(prije).Abs(); razlika > 10*time.Second {
+		t.Errorf("vrijeme nastanka odstupa od sata %v", razlika)
 	}
 }

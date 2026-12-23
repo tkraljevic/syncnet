@@ -318,7 +318,7 @@ func knjigaVektora() []redakKnjige {
 // arhivirane verzije s poljem kod, a s-3 je obrisan. Zapis s-1 postoji i u
 // drugoj vrsti, a s-6 ima isti kod kao s-2: pravila ih ne smiju spojiti.
 // Zapisi s-11 i s-12 imaju ispravak koji je u poretku ispred verzije koju
-// zamjenjuje; s-12 je poslije ponovno upisan.
+// zamjenjuje.
 func knjigaZaSazimanje() []redakKnjige {
 	arhiviran := func(r redakKnjige) redakKnjige { r.Archived = true; return r }
 	drugeVrste := func(r redakKnjige) redakKnjige { r.Entity = "drugo"; return r }
@@ -366,6 +366,7 @@ func knjigaZaSazimanje() []redakKnjige {
 		zamjenjuje(redak(25, 28, "racunalo-a", "", "s-12", `{"n":2}`), naprijed12.VersionID),
 		naprijed11,
 		naprijed12,
+		// s-12 je poslije ponovno upisan
 		zamjenjuje(redak(28, 31, "racunalo-a", "", "s-12", `{"n":3}`), naprijed12.VersionID),
 	}
 }

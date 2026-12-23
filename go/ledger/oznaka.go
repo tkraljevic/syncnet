@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -174,37 +175,32 @@ func (r *Recorder) NeispravneUKnjizi(ctx context.Context, sada time.Time, najvis
 	return broj, primjeri, nil
 }
 
-// ErrSatKasni javlja da ObrisiNeispravne nije obrisao ništa: verzije iz
-// budućnosti napisalo je više računala, pa prije kasni sat ovog računala
-// nego što su svima satovi bili krivi. Uz sat koji kasni brisanje bi
+// ErrSatKasni javlja da ObrisiNeispravne nije obrisao ništa, jer sat ovog
+// računala možda kasni (satMozdaKasni). Uz sat koji kasni brisanje bi
 // odnijelo sve što je napisano poslije vremena koje on pokazuje.
-var ErrSatKasni = errors.New("verzije iz budućnosti napisalo je više računala, pa vjerojatno kasni sat ovog računala")
+var ErrSatKasni = errors.New("sat ovog računala možda kasni, pa verzije koje izgledaju kao da su iz budućnosti možda nisu neispravne")
 
 // ObrisiNeispravne briše iz knjige verzije koje razmjena ne bi primila
 // (NeispravneUKnjizi) i vraća koliko ih je obrisano. Uz PreseliSadrzaj to je
 // jedina radnja koja mijenja knjigu; poziva je samo globalni administrator s
 // ovog računala ili iz lokalne mreže. Površinu ne
-// dira: nakon brisanja treba je obnoviti iz knjige. Kad su verzije iz
-// budućnosti napisala barem dva računala, ne briše ništa i vraća
-// ErrSatKasni.
-func (r *Recorder) ObrisiNeispravne(ctx context.Context, sada time.Time) (int, error) {
+// dira: nakon brisanja treba je obnoviti iz knjige. Kad sat ovog računala
+// možda kasni, ne briše ništa i vraća ErrSatKasni, osim kad je administrator
+// provjerio sat i potvrdio da je točan (satJeTocan).
+func (r *Recorder) ObrisiNeispravne(ctx context.Context, sada time.Time, satJeTocan bool) (int, error) {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
 	}
 	defer tx.Rollback()
-	var oznake []string
-	autori := map[string]bool{}
-	if err := neispravneIz(ctx, tx, sada, func(v Version) {
-		oznake = append(oznake, v.VersionID)
-		if t, ok := VrijemeOznake(v.VersionID); ok && t.After(sada.Add(najviseIzaPrethodne)) {
-			autori[v.NodeID] = true
+	if !satJeTocan {
+		if err := satMozdaKasni(ctx, tx, sada); err != nil {
+			return 0, err
 		}
-	}); err != nil {
-		return 0, err
 	}
-	if len(autori) > 1 {
-		return 0, ErrSatKasni
+	var oznake []string
+	if err := neispravneIz(ctx, tx, sada, func(v Version) { oznake = append(oznake, v.VersionID) }); err != nil {
+		return 0, err
 	}
 	for _, o := range oznake {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM record_versions WHERE version_id = ?`, o); err != nil {
@@ -212,6 +208,54 @@ func (r *Recorder) ObrisiNeispravne(ctx context.Context, sada time.Time) (int, e
 		}
 	}
 	return len(oznake), tx.Commit()
+}
+
+// satMozdaKasni vraća ErrSatKasni kad verzije iz budućnosti ne govore jesu li
+// krive one ili sat ovog računala: ovo ih je računalo upisalo u vrijeme koje
+// po satu još nije došlo, ili se za više autora ne zna kad ih je upisalo
+// (verzije otprije stupca primljeno). Sat je tada unatrag prema času upisa,
+// a ne vidi se je li prije žurio ili sada kasni.
+func satMozdaKasni(ctx context.Context, db Execer, sada time.Time) error {
+	var poslije, autora int
+	err := db.QueryRowContext(ctx, `SELECT COUNT(CASE WHEN primljeno > ? THEN 1 END), COUNT(DISTINCT CASE WHEN primljeno IS NULL THEN node_id END)
+		FROM record_versions WHERE version_id GLOB ? AND version_id > ?`,
+		sada.UTC(), globOznake, oznakaZa(sada.Add(najviseIzaPrethodne))).Scan(&poslije, &autora)
+	if err != nil {
+		return fmt.Errorf("provjera sata: %w", err)
+	}
+	if poslije > 0 || autora > 1 {
+		return ErrSatKasni
+	}
+	return nil
+}
+
+// Buducnost su verzije u knjizi kojima je vrijeme u oznaci toliko ispred
+// sata da bi ih ObrisiNeispravne obrisao: koliko ih je, tko ih je napisao
+// (poredano) i od kojeg su do kojeg vremena
+type Buducnost struct {
+	Broj   int
+	Autori []string
+	Od, Do time.Time
+}
+
+// VerzijeIzBuducnosti pokazuje administratoru što bi brisanje odnijelo, da
+// prema tome provjeri sat ovog računala. Knjigu ne mijenja.
+func (r *Recorder) VerzijeIzBuducnosti(ctx context.Context, sada time.Time) (Buducnost, error) {
+	var b Buducnost
+	err := neispravneIz(ctx, r.db, sada, func(v Version) {
+		t, ok := VrijemeOznake(v.VersionID)
+		if !ok || !t.After(sada.Add(najviseIzaPrethodne)) {
+			return
+		}
+		if b.Broj == 0 {
+			b.Od = t // čitaju se redom oznake
+		}
+		b.Broj, b.Do = b.Broj+1, t
+		if i, ima := slices.BinarySearch(b.Autori, v.NodeID); !ima {
+			b.Autori = slices.Insert(b.Autori, i, v.NodeID)
+		}
+	})
+	return b, err
 }
 
 // citac je baza ili transakcija iz koje se čitaju verzije

@@ -201,7 +201,8 @@ func TestRazgovorNeOvisiOSatu(t *testing.T) {
 }
 
 // Ploča javlja razliku satova samo dok je ima. Kad se satovi slažu, a
-// verzije i dalje stižu iz budućnosti, ostaje upozorenje da sat odstupa.
+// verzije i dalje stižu iz budućnosti, kaže da treba ponovno pokrenuti
+// program; bez javljenog sata ostaje upozorenje da sat odstupa.
 func TestUpozorenjeORazliciSatova(t *testing.T) {
 	sada := time.Now()
 	razlika := func(d time.Duration) syncOutcome { return syncOutcome{sat: razlikaSata{ispred: d, poznata: true}} }
@@ -217,7 +218,8 @@ func TestUpozorenjeORazliciSatova(t *testing.T) {
 		{"ispred", false, []syncOutcome{razlika(6 * time.Minute)}, 0, "sat_razlika 6m0s"},
 		{"iza", false, []syncOutcome{razlika(-6 * time.Minute)}, 0, "sat_razlika -6m0s"},
 		{"razlika zamijeni staro upozorenje", true, []syncOutcome{razlika(-time.Hour)}, 0, "sat_razlika -1h0m0s"},
-		{"sat ispravljen, program nije ponovno pokrenut", true, []syncOutcome{razlika(-time.Hour), razlika(0)}, 0, "sat_odstupa"},
+		{"sat ispravljen, program nije ponovno pokrenut", true, []syncOutcome{razlika(-time.Hour), razlika(0)}, 0, "stari_sat"},
+		{"sat ispravljen, razlika točno na granici", true, []syncOutcome{razlika(-ledger.NajviseUnaprijed)}, 0, "stari_sat"},
 		{"bez javljenog sata", true, []syncOutcome{{}}, 0, "sat_odstupa"},
 		{"drugo računalo prestalo je javljati", false, []syncOutcome{razlika(time.Hour), {}}, 0, ""},
 		{"razgovor pao prije granice", false, []syncOutcome{razlika(time.Hour), {err: errors.New("veza")}}, 0, "sat_razlika 1h0m0s"},
@@ -255,5 +257,20 @@ func TestRazlikeSatovaOtpadnu(t *testing.T) {
 	z.zapamtiRazliku("b", razlikaSata{time.Hour, true}, sada.Add(satOdstupaDo+time.Second))
 	if len(z.razlike) != 1 {
 		t.Errorf("zapamćeno %d", len(z.razlike))
+	}
+}
+
+// Ovo računalo kaže da ga treba ponovno pokrenuti kad mu je vrijeme knjige
+// ispred sata više nego što drugi podnose
+func TestUpozorenjeStarogSata(t *testing.T) {
+	sat := time.Now()
+	for knjiga, javi := range map[time.Duration]bool{-time.Hour: false, 0: false, ledger.NajviseUnaprijed: false, ledger.NajviseUnaprijed + time.Millisecond: true, 48 * time.Hour: true} {
+		u := upozorenjeStarogSata(sat.Add(knjiga), sat)
+		if (len(u) == 1) != javi || javi && (u[0].Vrsta != UpozorenjeStariSat || u[0].Racunalo != "") {
+			t.Errorf("knjiga %v ispred sata: %+v", knjiga, u)
+		}
+	}
+	if u := (&Service{}).upozorenjaSata(&Status{}, ledger.Sada().Add(-time.Hour)); len(u) != 1 || u[0].Vrsta != UpozorenjeStariSat {
+		t.Errorf("ploča: %+v", u)
 	}
 }

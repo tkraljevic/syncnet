@@ -134,24 +134,33 @@ func (z *satiDrugih) nedavno(sada time.Time) []string {
 }
 
 // upozorenjaSata su upozorenja za ploču razmjene, najviše jedno po poznatom
-// računalu. Kad se dva sata razlikuju, piše za koliko (sat_razgovora.go).
-// Inače, i kad se sada slažu, javlja se računalo čije su verzije nedavno
-// stigle s vremenom predaleko ispred sata ovog računala: sat mu je možda
-// ispravljen, a program nije ponovno pokrenut. Autor kojeg ovo računalo ne
-// poznaje ne ide na ploču, jer ime piše druga strana; on je samo u dnevniku.
+// računalu. Kad se dva sata razlikuju više nego što prijem verzija podnosi
+// (ledger.NajviseUnaprijed), piše za koliko (sat_razgovora.go). Inače se
+// javlja računalo čije su verzije nedavno stigle s vremenom predaleko ispred
+// sata ovog računala: kad se zna da se satovi slažu, sat mu je ispravljen, a
+// program nije ponovno pokrenut. Isto se kaže i za ovo računalo. Autor kojeg
+// ovo računalo ne poznaje ne ide na ploču, jer ime piše druga strana; on je
+// samo u dnevniku.
 func (s *Service) upozorenjaSata(st *Status, now time.Time) []Upozorenje {
 	imena := map[string]string{}
 	for _, p := range st.Peers {
 		imena[p.NodeID] = label(p.Peer)
 	}
+	razlike := s.satiDrugih.izmjerene(now)
 	javi := map[string]Upozorenje{}
 	for _, autor := range s.satiDrugih.nedavno(now) {
-		javi[autor] = Upozorenje{Vrsta: UpozorenjeSatOdstupa}
+		vrsta := UpozorenjeSatOdstupa
+		if _, poznata := razlike[autor]; poznata {
+			vrsta = UpozorenjeStariSat
+		}
+		javi[autor] = Upozorenje{Vrsta: vrsta}
 	}
-	for racunalo, ispred := range s.satiDrugih.razlikuju(now) {
-		javi[racunalo] = Upozorenje{Vrsta: UpozorenjeSatRazlika, Razlika: ispred}
+	for racunalo, ispred := range razlike {
+		if ispred.Abs() > ledger.NajviseUnaprijed {
+			javi[racunalo] = Upozorenje{Vrsta: UpozorenjeSatRazlika, Razlika: ispred}
+		}
 	}
-	var out []Upozorenje
+	out := upozorenjeStarogSata(ledger.Sada(), now)
 	for _, racunalo := range slices.Sorted(maps.Keys(javi)) {
 		if ime, ok := imena[racunalo]; ok {
 			u := javi[racunalo]
@@ -160,4 +169,14 @@ func (s *Service) upozorenjaSata(st *Status, now time.Time) []Upozorenje {
 		}
 	}
 	return out
+}
+
+// upozorenjeStarogSata javlja da ovaj program još piše po vremenu prije nego
+// što je sat vraćen: vrijeme knjige (ledger.Sada) ne ide unatrag, pa ostaje
+// ispred sata dok se program ponovno ne pokrene ili dok ga sat ne sustigne
+func upozorenjeStarogSata(knjiga, sat time.Time) []Upozorenje {
+	if knjiga.Sub(sat) > ledger.NajviseUnaprijed {
+		return []Upozorenje{{Vrsta: UpozorenjeStariSat}}
+	}
+	return nil
 }

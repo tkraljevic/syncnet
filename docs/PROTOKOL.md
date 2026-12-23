@@ -955,6 +955,9 @@ Sva polja osim `frontier` izostaju kad su prazna. Tipovi polja
 drugi tip srušio bi čitanje cijele poruke kod starijeg izdanja.
 
 `sat` služi samo tome da oba računala mogu upozoriti na razliku satova.
+Kad se satovi slažu, a verzije drugog računala i dalje stižu s vremenom iz
+budućnosti, vjerojatno mu je sat ispravljen, a program nije ponovno
+pokrenut, pa upozorenje kaže to.
 Vrijednost je od 1 do 253402300799999 (kraj godine 9999). Svaka druga,
 i ona drugog tipa, vrijedi kao da polja nema i ne prekida razgovor. O tom
 polju ne smije ovisiti što se prima, šalje ili odbija ni kojim redom.
@@ -1304,7 +1307,12 @@ stvarno nastala kasnije:
   je tada opet preskoči. Kad joj vrijeme dođe, upiše se i pobijedi sve što
   je u međuvremenu napisano s manjim vremenom.
 - Izmjena koja izgubi ne vidi se. Ostaje u knjizi i putuje dalje, dok je
-  čišćenje povijesti ne makne. Biblioteka o tome nikoga ne obavještava.
+  čišćenje povijesti ne makne. Iznimka je izmjena koja je u poretku ispod
+  verzije koju je zamijenila, jer je onoj sat žurio. Nju čišćenje ne miče
+  dok na tom računalu nije označena pregledanom, dok zapis nije ponovno
+  izmijenjen ili dok ta druga verzija ne ode iz knjige. Biblioteka daje
+  popis takvih izmjena, a aplikacija ih pokazuje čovjeku. Izmjenu koja nosi
+  isto što i verzija koja se vidi aplikacija smije označiti sama.
 - Verzija nosi cijeli zapis. Dvije izmjene različitih polja istog zapisa
   se ne spajaju: vidi se jedna.
 - Potpis autora poredak ne mijenja. Kaže samo tko je verziju napisao, pa

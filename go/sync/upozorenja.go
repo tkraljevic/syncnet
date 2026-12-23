@@ -48,6 +48,9 @@ const (
 	// satovi ovog računala i računala Racunalo razlikuju se za Razlika, više
 	// od ledger.NajviseUnaprijed; ne zna se koji je točan
 	UpozorenjeSatRazlika VrstaUpozorenja = "sat_razlika"
+	// satovi se slažu, a program na računalu Racunalo (prazno: na ovom) još
+	// piše po vremenu prije ispravka sata: treba ga ponovno pokrenuti
+	UpozorenjeStariSat VrstaUpozorenja = "stari_sat"
 	// kvarovi razmjene koji se sami ne poprave (KvaroviRazmjene): poznato
 	// računalo (Racunalo) zove ovo, a ovdje nije član mreže; promjene s
 	// krivim potpisom autora od računala (Racunalo; prazno: uvezena
