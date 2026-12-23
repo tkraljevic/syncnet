@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"log"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/tkraljevic/syncnet/go"
@@ -94,11 +95,80 @@ func (s *Service) ocistiOdbijeno(ctx context.Context, sada time.Time) {
 	}
 }
 
-// naVratima je ono što ograda vrata radi kad ne pusti vezu: zapiše razlog
-// i računalo s tim ključem, kad ga ovaj čvor zna
+// naVratima je ono što ograda vrata radi kad ne pusti vezu: broji razlog i
+// računalo s tim ključem, kad ga ovaj čvor zna. Vezu odbijenu na vratima
+// može poslati bilo tko, pa vrata ne čekaju bazu (zbrojVrata).
 func (s *Service) naVratima(put string) func(syncnet.RazlogVrata, ed25519.PublicKey) {
 	return func(r syncnet.RazlogVrata, kljuc ed25519.PublicKey) {
-		s.zabiljeziOdbijeno(context.Background(), VrstaVrata, put, string(r), s.imeKljuca(kljuc))
+		if s.vrataOdbila.dodaj(odbijenoNaVratima{put, string(r), s.imeKljuca(kljuc)}) {
+			go s.upisujVrata()
+		}
+	}
+}
+
+// razmakUpisaVrata je najmanji razmak dvaju upisa odbijenih na vratima
+const razmakUpisaVrata = 5 * time.Second
+
+// odbijenoNaVratima je ono po čemu se odbijene veze zbrajaju
+type odbijenoNaVratima struct{ put, razlog, racunalo string }
+
+// zbrojVrata su veze odbijene na vratima koje još nisu u bazi. Prva se
+// upiše odmah, a ostale kao zbroj, najviše jednom u razmakUpisaVrata, i prije
+// svakog čitanja zapisa (Odbijeno), pa pregled pokazuje sve.
+type zbrojVrata struct {
+	mu    sync.Mutex
+	broj  map[odbijenoNaVratima]int
+	tece  bool       // upisujVrata radi
+	upisi sync.Mutex // jedan upis odjednom: tko čita, pričeka upis koji traje
+}
+
+// dodaj broji jednu vezu i javlja treba li pokrenuti upis
+func (z *zbrojVrata) dodaj(o odbijenoNaVratima) bool {
+	z.mu.Lock()
+	defer z.mu.Unlock()
+	if z.broj == nil {
+		z.broj = map[odbijenoNaVratima]int{}
+	}
+	z.broj[o]++
+	prvi := !z.tece
+	z.tece = true
+	return prvi
+}
+
+// uzmi vraća što još nije upisano i počinje brojiti ispočetka
+func (z *zbrojVrata) uzmi() map[odbijenoNaVratima]int {
+	z.mu.Lock()
+	defer z.mu.Unlock()
+	broj := z.broj
+	z.broj = nil
+	return broj
+}
+
+// gotovo javlja da nema više što upisati; tada iduća veza pokreće nov upis
+func (z *zbrojVrata) gotovo() bool {
+	z.mu.Lock()
+	defer z.mu.Unlock()
+	z.tece = len(z.broj) > 0
+	return !z.tece
+}
+
+// upisujVrata upisuje odbijene na vratima dok ih ima, s razmakom
+func (s *Service) upisujVrata() {
+	for {
+		s.upisiVrata(context.Background())
+		time.Sleep(razmakUpisaVrata)
+		if s.vrataOdbila.gotovo() {
+			return
+		}
+	}
+}
+
+// upisiVrata upiše odbijene na vratima koje još nisu u bazi
+func (s *Service) upisiVrata(ctx context.Context) {
+	s.vrataOdbila.upisi.Lock()
+	defer s.vrataOdbila.upisi.Unlock()
+	for o, broj := range s.vrataOdbila.uzmi() {
+		s.zabiljeziOdbijenoBroj(ctx, VrstaVrata, o.put, o.razlog, o.racunalo, broj)
 	}
 }
 
@@ -222,6 +292,7 @@ func (s *Service) novost(n ledger.Novost, program string) {
 
 // Odbijeno je zapis zadnjih dana, od najnovijeg dana, u danu od najčešćeg
 func (s *Service) Odbijeno(ctx context.Context, dana int) ([]ZapisOdbijenog, error) {
+	s.upisiVrata(context.WithoutCancel(ctx)) // prekinut pregled ne smije izgubiti zbroj
 	od := time.Now().UTC().AddDate(0, 0, 1-dana).Format(time.DateOnly)
 	rows, err := s.db.QueryContext(ctx, `SELECT dan, vrsta, put, razlog, racunalo, broj, zadnje
 		FROM razmjena_odbijeno WHERE dan >= ? ORDER BY dan DESC, broj DESC, vrsta, razlog, racunalo`, od)

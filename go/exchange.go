@@ -303,7 +303,7 @@ type Ograda struct {
 	rok       time.Duration
 	prvi      time.Duration // rok do kraja prve poruke rukovanja (ClientHello)
 	odbijeno  func(RazlogVrata, ed25519.PublicKey)
-	javlja    atomic.Bool // odbijanje na ulazu se upravo zapisuje
+	naUlazu   atomic.Int64 // odbijanja na ulazu koja još nisu javljena
 
 	mu       sync.Mutex
 	poAdresi map[netip.Addr]int
@@ -331,7 +331,9 @@ const (
 
 // KadOdbije postavlja što vrata s ovom ogradom rade kad ne puste vezu:
 // dobiju razlog i ključ druge strane, kad se zna. Postavlja se prije nego
-// što vrata krenu, a f se zove iz gorutina vrata.
+// što vrata krenu, a f se zove iz gorutina vrata. Dobije svako odbijanje,
+// pa neka bude kratka: tko odbijanja zapisuje u bazu, neka ih broji u
+// memoriji i upisuje zbroj.
 func (o *Ograda) KadOdbije(f func(RazlogVrata, ed25519.PublicKey)) { o.odbijeno = f }
 
 func (o *Ograda) odbij(r RazlogVrata, kljuc ed25519.PublicKey) {

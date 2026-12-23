@@ -151,6 +151,36 @@ func TestStranacDobivaRetryPaOdbijanje(t *testing.T) {
 	})
 }
 
+// Dok se odbijene veze zapisuju, vrata puštaju onoga tko smije: petlja
+// poslužitelja ne čeka zapis. Zapisane su na kraju sve.
+func TestZapisOdbijenihNeZaustavljaPustene(t *testing.T) {
+	uMjehuru(t, func(t *testing.T) {
+		ov := otvoriVrata(t)
+		pusti := make(chan struct{})
+		ov.b.w.Ograda.KadOdbije(func(r RazlogVrata, k ed25519.PublicKey) {
+			<-pusti
+			ov.z.biljezi(r, k)
+		})
+		const odbijenih = 4
+		var gotovi sync.WaitGroup
+		for i := range odbijenih {
+			u := uticnicaUdaraca(t, ov.m.Racunalo(netip.AddrPortFrom(netip.AddrFrom4([4]byte{203, 0, 113, byte(60 + i)}), 5000), natsim.PostavkeRacunala{Kasnjenje: 5 * time.Millisecond}))
+			priv := newKey(t)
+			gotovi.Go(func() {
+				if _, err := ov.nazovi(t, u, priv); !odbijenaVeza(err) {
+					t.Errorf("odbijeni %d: %v", i, err)
+				}
+			})
+		}
+		gotovi.Wait()
+		if _, err := ov.nazovi(t, ov.uA, ov.privA); err != nil {
+			t.Errorf("pušteni ne može nazvati dok se odbijeni zapisuju: %v", err)
+		}
+		close(pusti)
+		ov.z.cekaj(t, odbijenih)
+	})
+}
+
 // S adrese koju su vrata pustila javi se drugi ključ: nečlan s ispravnim
 // TLS-om (certifikat čvora), član C s vlastitim ključem i ključ samog B-a
 // (sesija sa samim sobom). Rukovanje kod

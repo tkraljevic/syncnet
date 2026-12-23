@@ -565,11 +565,12 @@ func (w *WebSync) otpusti(p *priprema) {
 // vrataQUIC je ConnContext slušalice: pušta samo adresu s koje je u zadnjih
 // 30 s stigao valjan paket druge strane neke pripreme, i uz vezu zapamti te
 // pripreme. Odbijenu adresu broji ograda kao rukovanje (pravilo 18): ključ
-// se tu još ne zna, a do TLS-a nije došla.
+// se tu još ne zna, a do TLS-a nije došla. Zove se na petlji poslužitelja,
+// koja je jedna za sve nove veze, pa ne smije čekati (odbijNaUlazu).
 func (w *WebSync) vrataQUIC(ctx context.Context, ci *quic.ClientInfo) (context.Context, error) {
 	pp := w.pustaju(ci.RemoteAddr)
 	if len(pp) == 0 {
-		w.Ograda.odbij(VrataRukovanje, nil)
+		w.Ograda.odbijNaUlazu()
 		return ctx, errNePusta
 	}
 	return context.WithValue(ctx, kljucPustenih{}, pp), nil

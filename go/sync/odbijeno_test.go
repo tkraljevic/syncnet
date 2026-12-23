@@ -225,3 +225,63 @@ func TestKvaroviPotpisa(t *testing.T) {
 		t.Errorf("zbroj: %+v, %v", z, err)
 	}
 }
+
+// Vrata ne čekaju bazu, a mnogo odbijenih veza je malo upisa: prva odmah, a
+// ostale kao zbroj. Pregled ih svejedno pokazuje sve, i dok zbroj čeka.
+func TestOdbijenoNaVratimaNeCekaBazu(t *testing.T) {
+	s := rubniCvor(t, "cvor-a")
+	if _, err := s.db.Exec(`CREATE TABLE brojac (n INTEGER);
+		CREATE TRIGGER upis_novi AFTER INSERT ON razmjena_odbijeno BEGIN INSERT INTO brojac VALUES (1); END;
+		CREATE TRIGGER upis_zbroj AFTER UPDATE ON razmjena_odbijeno BEGIN INSERT INTO brojac VALUES (1); END`); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := s.db.BeginTx(ctxRub, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`DELETE FROM brojac`); err != nil { // drži bravu upisa
+		t.Fatal(err)
+	}
+	const veza = 300
+	pocetak := time.Now()
+	for range veza {
+		s.naVratima(PutVrataWeb)(syncnet.VrataRukovanje, nil)
+	}
+	if trajalo := time.Since(pocetak); trajalo > time.Second {
+		t.Errorf("vrata su čekala bazu %s", trajalo)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	z := zapisOdbijenog(t, s)
+	if len(z) != 1 || z[0].Broj != veza || z[0].Put != PutVrataWeb {
+		t.Errorf("pregled: %+v, a odbijeno je %d", z, veza)
+	}
+	var upisa int
+	if err := s.db.QueryRow(`SELECT count(*) FROM brojac`).Scan(&upisa); err != nil || upisa > 2 {
+		t.Errorf("upisa %d (%v)", upisa, err)
+	}
+}
+
+// Zbroj: upis pokreće samo prva veza, a nakon zadnjeg upisa opet prva iduća.
+// Veza koja stigne za vrijeme upisa čeka idući.
+func TestZbrojVrata(t *testing.T) {
+	var z zbrojVrata
+	a, b := odbijenoNaVratima{razlog: "a"}, odbijenoNaVratima{razlog: "b"}
+	if !z.dodaj(a) || z.dodaj(a) || z.dodaj(b) {
+		t.Error("upis ne pokreće samo prva veza")
+	}
+	if m := z.uzmi(); len(m) != 2 || m[a] != 2 || m[b] != 1 {
+		t.Errorf("zbroj %v", m)
+	}
+	if z.dodaj(a) || z.gotovo() {
+		t.Error("veza za vrijeme upisa nije ostavljena za idući")
+	}
+	if m := z.uzmi(); len(m) != 1 || m[a] != 1 || !z.gotovo() {
+		t.Errorf("drugi zbroj %v", m)
+	}
+	if !z.dodaj(b) {
+		t.Error("nakon zadnjeg upisa veza ne pokreće nov")
+	}
+}

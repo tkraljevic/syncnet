@@ -287,6 +287,8 @@ type Service struct {
 	// odbijenoOcisceno je dan (UTC) kad je zapis odbijenog zadnji put
 	// očišćen od starih redaka (odbijeno.go)
 	odbijenoOcisceno atomic.Value
+	// vrataOdbila su veze odbijene na vratima koje čekaju upis (odbijeno.go)
+	vrataOdbila zbrojVrata
 	// obnovaTece: obnova uz razmjenu ide u jednoj razmjeni odjednom, a
 	// javljenaObnova pamti zahtjeve čija je neuspjela obnova već u dnevniku
 	// (obnova.go)
