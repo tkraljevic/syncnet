@@ -258,6 +258,9 @@ type Service struct {
 	brojPreskocenih atomic.Int64
 	// strogiEntiteti su entiteti prava i mreže (PostaviStrogePotpise)
 	strogiEntiteti map[string]bool
+	// samostalni su provjere zapisa aplikacije koji vrijede sami za sebe, po
+	// entitetu (PrijaviSamostalne)
+	samostalni map[string]ProvjeraZapisa
 	// satiDrugih su autori čije su verzije nedavno stigle s vremenom
 	// predaleko ispred sata ovog računala (sat_drugih.go); samo u memoriji
 	satiDrugih satiDrugih

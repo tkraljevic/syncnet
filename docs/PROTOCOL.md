@@ -406,6 +406,13 @@ does not write its own version over it. The revocation or membership is
 then valid on that computer, but it does not send it on, and it processes
 the rest of the message as usual.
 
+The same holds for application records that the application has registered
+as standing on their own (`PrijaviSamostalne`), for example a decision signed
+with the network key. The application says whether such a record is valid.
+The computer writes it as its own version in the shared channel only if the
+ledger does not have the same one. It does not write it over a record with a
+newer schema.
+
 ### Renewal
 
 A computer whose membership has less than 30 days left writes a renewal

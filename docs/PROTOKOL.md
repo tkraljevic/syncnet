@@ -367,6 +367,11 @@ Kad je zapis pod istom oznakom u knjizi novije sheme, računalo ne piše
 svoju verziju preko njega. Potvrda tada vrijedi na tom računalu, ali je
 ono ne šalje dalje, a ostatak poruke obradi kao i inače.
 
+Isto vrijedi za zapise aplikacije koje je ona prijavila kao samostalne
+(`PrijaviSamostalne`), npr. odluku potpisanu ključem mreže. Vrijedi li takav
+zapis, kaže aplikacija. Računalo ga upiše kao svoju verziju u zajednički
+kanal samo ako knjiga nema isti takav. Pod zapisom novije sheme ga ne upiše.
+
 ### Obnova
 
 Računalo kojem članstvu ostane manje od 30 dana upiše zahtjev za obnovu,

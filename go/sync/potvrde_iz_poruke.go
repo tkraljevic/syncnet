@@ -29,6 +29,9 @@ type potvrdePoruke struct {
 	opozivi  []Opoziv
 	clanstva []syncnet.Membership
 	ovlasti  []syncnet.Ovlast
+	// samostalni su zapisi entiteta koje je prijavila aplikacija
+	// (samostalni_zapisi.go)
+	samostalni []ledger.Version
 }
 
 // procitajPotvrde čita potvrde iz verzija pod čijom su oznakom zapisa.
@@ -56,14 +59,16 @@ func procitajPotvrde(verzije []ledger.Version) (p potvrdePoruke) {
 	return p
 }
 
-// upisiPotvrdeIzPoruke upiše valjane opozive i članstva iz stiglo kojih
-// nema u knjizi, a neće ih donijeti ni upis verzija koje slijede (upis).
+// upisiPotvrdeIzPoruke upiše valjane opozive, članstva i samostalne zapise
+// aplikacije iz stiglo kojih nema u knjizi, a neće ih donijeti ni upis
+// verzija koje slijede (upis).
 // Zove se prije tog upisa, s onim što je stiglo i prije ijedne provjere
 // verzija: kad ne uspije, granica knjige još nije prešla preko njih, pa će
 // stići opet. Bravu uzima (uzmi) samo kad ima što upisati.
 func (s *Service) upisiPotvrdeIzPoruke(ctx context.Context, stiglo, upis []ledger.Version, uzmi func(context.Context) error) error {
 	p := procitajPotvrde(stiglo)
-	if len(p.opozivi)+len(p.clanstva) == 0 {
+	p.samostalni = s.samostalneMedju(stiglo)
+	if p.prazno() {
 		return nil
 	}
 	if fali, err := s.potvrdeKojihNema(ctx, p, upis); err != nil || fali.prazno() {
@@ -78,27 +83,43 @@ func (s *Service) upisiPotvrdeIzPoruke(ctx context.Context, stiglo, upis []ledge
 		return err
 	}
 	var novo bool
-	if err := s.uTransakciji(ctx, func(tx *sql.Tx) (err error) { novo, err = s.upisiPotvrde(ctx, tx, fali); return err }); err != nil || !novo {
+	var oznake []string
+	if err := s.uTransakciji(ctx, func(tx *sql.Tx) (err error) {
+		if novo, err = s.upisiPotvrde(ctx, tx, fali); err == nil {
+			oznake, err = s.upisiSamostalne(ctx, tx, fali.samostalni)
+		}
 		return err
+	}); err != nil {
+		return err
+	}
+	s.samostalneNaPovrsinu(ctx, oznake)
+	if !novo {
+		return nil
 	}
 	log.Printf("razmjena: %d opoziva i %d članstava stiglo je u verzijama koje ne ulaze u knjigu, pa ih je ovo računalo upisalo kao svoje", len(fali.opozivi), len(fali.clanstva))
 	s.javiPromjenuClanstva()
 	return nil
 }
 
-func (p potvrdePoruke) prazno() bool { return len(p.opozivi)+len(p.clanstva) == 0 }
+func (p potvrdePoruke) prazno() bool {
+	return len(p.opozivi)+len(p.clanstva)+len(p.samostalni) == 0
+}
 
-// potvrdeKojihNema su valjani opozivi i članstva iz p kojih nema u knjizi
-// ni među verzijama koje upis u nju donosi. Izvan mreže nema nijedne.
+// potvrdeKojihNema su valjani opozivi, članstva i samostalni zapisi iz p
+// kojih nema u knjizi ni među verzijama koje upis u nju donosi. Izvan mreže
+// nema nijednog opoziva ni članstva.
 func (s *Service) potvrdeKojihNema(ctx context.Context, p potvrdePoruke, upis []ledger.Version) (fali potvrdePoruke, err error) {
+	nove, err := s.nezauzete(ctx, upis)
+	if err != nil {
+		return fali, err
+	}
+	if fali.samostalni, err = s.samostalniKojihNema(ctx, p.samostalni, nove); err != nil || len(p.opozivi)+len(p.clanstva) == 0 {
+		return fali, err
+	}
 	poznata, err := s.ucitajClanstva(ctx)
 	if errors.Is(err, errNijeClan) {
 		return fali, nil
 	}
-	if err != nil {
-		return fali, err
-	}
-	nove, err := s.nezauzete(ctx, upis)
 	if err != nil {
 		return fali, err
 	}
@@ -118,7 +139,7 @@ func (s *Service) nezauzete(ctx context.Context, verzije []ledger.Version) ([]le
 	for _, v := range verzije {
 		bilo := vidjeno[v.VersionID]
 		vidjeno[v.VersionID] = true
-		if bilo || v.Entity != EntityOpozivi && v.Entity != EntityMemberships {
+		if bilo || v.Entity != EntityOpozivi && v.Entity != EntityMemberships && s.samostalni[v.Entity] == nil {
 			continue
 		}
 		var n int
