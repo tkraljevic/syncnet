@@ -86,6 +86,33 @@ func TestUvozArhiveOdbija(t *testing.T) {
 	}
 }
 
+// Arhiva kojoj se čitanje prekine nakon prvog retka se ne uvozi: uvoz javi
+// da datoteka možda nije cijela, a u knjigu ne uđe ni redak koji je
+// pročitan. Ista arhiva bez pokvarenog retka se uvozi.
+func TestUvozArhiveKojaSeNeProcitaDoKraja(t *testing.T) {
+	// sadržaj se računa pri čitanju, pa red s neispravnim izvorom prekine
+	// čitanje usred redaka
+	tablica := `CREATE TABLE record_versions (version_id TEXT PRIMARY KEY, entity TEXT, entity_id TEXT, node_id TEXT, supersedes TEXT,
+		archived INTEGER, izvor TEXT, created_at DATETIME, schema_version INTEGER, channel TEXT)`
+	const sadrzaj = `ALTER TABLE record_versions ADD COLUMN payload TEXT AS (json(izvor))`
+	redak := func(broj, izvor string) string {
+		return `INSERT INTO record_versions VALUES ('0190a000-0000-7000-8000-00000000000` + broj + `', 'ocitanja', 'r-` + broj + `', 'ured-b', '', 0, '` +
+			izvor + `', '2026-10-13 08:00:00', 1, 'ocitanja/16/2026')`
+	}
+	cijeli, pokvaren := redak("1", `{"id":"r-1"}`), redak("2", `{`)
+	s := rubniCvor(t, "laptop-a")
+	rep, err := s.ImportFile(ctxRub, arhivaSaShemom(t, tablica, cijeli, pokvaren, sadrzaj))
+	if err == nil || !strings.Contains(err.Error(), "ne da pročitati do kraja") || rep.Applied != 0 {
+		t.Errorf("uvoz: %+v %v", rep, err)
+	}
+	if c, err := s.rec.CountByChannel(ctxRub); err != nil || len(c) != 0 {
+		t.Errorf("knjiga nakon prekinutog čitanja: %v %v", c, err)
+	}
+	if rep, err := s.ImportFile(ctxRub, arhivaSaShemom(t, tablica, cijeli, sadrzaj)); err != nil || rep.Applied != 1 {
+		t.Errorf("uvoz bez pokvarenog retka: %+v %v", rep, err)
+	}
+}
+
 // Kad čvor verzije iz arhive ne može upisati, uvoz javi grešku, a izvješće
 // kaže koliko ih je u datoteci.
 func TestUvozArhiveKadUpisPadne(t *testing.T) {
