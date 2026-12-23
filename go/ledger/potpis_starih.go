@@ -111,8 +111,9 @@ func (r *Recorder) potpisiSeriju(ctx context.Context, entiteti []string, prijePr
 // zadnja verzija napisana pod imenom ovog računala, a nema potpis: takav
 // zapis drugo računalo možda ne primi. Broji i verzije koje naknadni potpis
 // ne dira: one iz izdanja 0.0.70–0.0.92 (primljeno = created_at) i one koje
-// razmjena ne bi primila. Primljene od drugih ne broji. Zapis se prestane
-// brojati kad dobije noviju verziju. Bez potpisnika vraća nulu.
+// razmjena ne bi primila. Ne broji primljene od drugih ni obrisane zapise:
+// obrisani se ne može ponovno spremiti. Zapis se prestane brojati kad dobije
+// noviju verziju. Bez potpisnika vraća nulu.
 func (r *Recorder) BrojStarihBezPotpisa(ctx context.Context, entiteti []string) (n int, err error) {
 	if r.potpisnik.Load() == nil || len(entiteti) == 0 {
 		return 0, nil
@@ -122,7 +123,7 @@ func (r *Recorder) BrojStarihBezPotpisa(ctx context.Context, entiteti []string) 
 		args = append(args, e)
 	}
 	if err := r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM record_versions v
-		WHERE v.node_id = ? AND v.potpis = '' AND v.kljuc_autora = ''
+		WHERE v.node_id = ? AND v.archived = 0 AND v.potpis = '' AND v.kljuc_autora = ''
 		AND (v.primljeno IS NULL OR v.primljeno = v.created_at)
 		AND v.entity IN (?`+strings.Repeat(",?", len(entiteti)-1)+`)
 		AND NOT EXISTS (SELECT 1 FROM record_versions n

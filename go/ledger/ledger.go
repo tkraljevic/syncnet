@@ -318,7 +318,7 @@ func (r *Recorder) upisiVlastitu(ctx context.Context, tx Execer, v Version) erro
 	`, v.VersionID, v.Entity, v.EntityID, v.NodeID, v.Supersedes, boolInt(v.Archived), string(v.Payload), v.CreatedAt,
 		v.SchemaVersion, v.Channel, potpis, kljuc, primljeno)
 	if err != nil {
-		return fmt.Errorf("greška pri upisu verzije %s/%s: %w", v.Entity, v.EntityID, err)
+		return fmt.Errorf("greška pri upisu verzije %.80q/%.80q: %w", v.Entity, v.EntityID, err)
 	}
 	return nil
 }

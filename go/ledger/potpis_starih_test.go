@@ -426,6 +426,22 @@ func TestBrojStarihBezPotpisa(t *testing.T) {
 	if n := broj("users", "duties"); n != 0 {
 		t.Errorf("nakon ponovnog spremanja: %d", n)
 	}
+
+	// obrisan zapis se ne broji, i kad brisanje nema potpis
+	if _, err := db.Exec(`UPDATE record_versions SET potpis = '', kljuc_autora = '' WHERE entity = 'duties'`); err != nil {
+		t.Fatal(err)
+	}
+	if n := broj("users", "duties"); n != 1 {
+		t.Errorf("zapis bez potpisa: %d", n)
+	}
+	rec.PostaviPotpisnika(nil)
+	if _, err := rec.Archive(ctx, db, "duties", "z1", map[string]string{}); err != nil {
+		t.Fatal(err)
+	}
+	rec.PostaviPotpisnika(func(Version) (string, string, error) { return "UA==", "Sw==", nil })
+	if n := broj("users", "duties"); n != 0 {
+		t.Errorf("obrisan zapis: %d", n)
+	}
 	db.Close()
 	if _, err := rec.BrojStarihBezPotpisa(ctx, []string{"users"}); err == nil {
 		t.Error("greška baze nije javljena")
@@ -449,4 +465,8 @@ func TestGreskaPotpisaBezPrijelomaRetka(t *testing.T) {
 	rec.PostaviPotpisnika(func(Version) (string, string, error) { return "", "", nil })
 	_, _, err = rec.potpisiStaru(v)
 	provjeri("prazan potpis", err)
+	rec.PostaviPotpisnika(nil)
+	db := openTestDB(t)
+	db.Close()
+	provjeri("upis u knjigu", rec.upisiVlastitu(context.Background(), db, v))
 }
