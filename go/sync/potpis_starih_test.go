@@ -56,7 +56,7 @@ func novoRacunalo(t *testing.T, c, autor *Service, potpisana ledger.Version) {
 	}
 }
 
-// Zapis prava napisan prije potpisa (0.0.69, bez vremena primanja) novo
+// Zapis prava upisan bez potpisa (pa i bez vremena primanja) novo
 // računalo razmjenom ne prima, jer autor već potpisuje. Kad ga autor naknadno
 // potpiše (PotpisiVlastiteStare), isti zapis stigne potpisan i uđe u knjigu, a
 // potpis te stare verzije zapiše se u dnevnik. Računalo koje je zapis već
@@ -69,12 +69,9 @@ func TestStariZapisPravaStizePotpisan(t *testing.T) {
 	staro.SetWantsAll(true)
 
 	stari := zapisKorisnika(t, a, "u-staro")
-	if _, err := a.db.Exec(`UPDATE record_versions SET primljeno = NULL WHERE version_id = ?`, stari.VersionID); err != nil {
-		t.Fatal(err)
-	}
 	razgovaraj(t, staro, a) // računalo koje je zapis primilo dok nije bio potpisan
 	if v := procitaniRedak(t, staro, stari.VersionID); v == nil || v.Potpis != "" {
-		t.Fatalf("stari zapis kod računala iz 0.0.69: %+v", v)
+		t.Fatalf("stari zapis kod računala koje ne traži potpis: %+v", v)
 	}
 
 	a.rec.PostaviPotpisnika(a.node.PotpisnikVerzija(Protocol))
@@ -182,13 +179,13 @@ func TestStariZapisUzDrugiKljucOstaje(t *testing.T) {
 		t.Fatal(err)
 	}
 	dnevnik := pratiDnevnik(t)
-	if n, err := a.PotpisiVlastiteStare(ctxRub); err != nil || n != 0 || strings.Contains(dnevnik.String(), "bez potpisa ostaju") {
+	if n, err := a.PotpisiVlastiteStare(ctxRub); err != nil || n != 0 || strings.Contains(dnevnik.String(), "nemaju potpis") {
 		t.Errorf("bez nepotpisanih: %d, %v, dnevnik %q", n, err, dnevnik.String())
 	}
 	if v := potpisi("u-uz-pravo", 0); v == nil || v.Potpis != "" {
 		t.Errorf("verzija potpisana uz drugi ključ pod istim imenom: %+v", v)
 	}
-	if n := strings.Count(dnevnik.String(), "bez potpisa ostaju verzije pod imenom ovog računala, njih 1: "); n != 1 {
+	if n := strings.Count(dnevnik.String(), "koji nemaju potpis: 1. Program ih ne potpisuje sam"); n != 1 {
 		t.Errorf("broj nepotpisanih u dnevniku %d puta: %q", n, dnevnik.String())
 	}
 
@@ -266,6 +263,35 @@ func TestUvezenaVlastitaOstajeBezPotpisa(t *testing.T) {
 	}
 	if n, err := a.PotpisiVlastiteStare(ctxRub); err != nil || n != 0 {
 		t.Errorf("uvezena verzija naknadno potpisana: %d, %v", n, err)
+	}
+}
+
+// Zapis koji su izdanja 0.0.70–0.0.92 upisala bez ključa ima vrijeme
+// primanja, pa ne dobije naknadni potpis. Dnevnik to javi i kad drugog
+// ključa nema, sve dok se zapis ponovno ne spremi.
+func TestVlastitaSVremenomPrimanjaJaviSe(t *testing.T) {
+	a := rubnaMreza(t, "cvor-a")
+	a.PostaviStrogePotpise("users")
+	a.rec.PostaviPotpisnika(nil)
+	v := zapisKorisnika(t, a, "u-bez-kljuca")
+	if _, err := a.db.Exec(`UPDATE record_versions SET primljeno = created_at WHERE version_id = ?`, v.VersionID); err != nil {
+		t.Fatal(err)
+	}
+	a.rec.PostaviPotpisnika(a.node.PotpisnikVerzija(Protocol))
+	const redak = "koji nemaju potpis: 1. Druga računala ih možda ne prime."
+	dnevnik := pratiDnevnik(t)
+	if n, err := a.PotpisiVlastiteStare(ctxRub); err != nil || n != 0 {
+		t.Fatalf("potpisano %d, %v", n, err)
+	}
+	if n := strings.Count(dnevnik.String(), redak); n != 1 {
+		t.Errorf("zapis bez potpisa u dnevniku %d puta: %q", n, dnevnik.String())
+	}
+	zapisKorisnika(t, a, "u-bez-kljuca")
+	if n, err := a.PotpisiVlastiteStare(ctxRub); err != nil || n != 0 {
+		t.Fatalf("nakon ponovnog spremanja: %d, %v", n, err)
+	}
+	if n := strings.Count(dnevnik.String(), redak); n != 1 {
+		t.Errorf("ponovno spremljen zapis i dalje se javlja: %q", dnevnik.String())
 	}
 }
 

@@ -24,9 +24,10 @@ import (
 // pokrenutom bez datoteke ključa. Za starije se iz knjige ne vidi tko ih je
 // napisao. Zato bez potpisa ostaju sve kad pod ovim imenom postoji članstvo
 // s drugim ključem (drugiKljucPodImenom) ili kad se članstva ne daju
-// pročitati. Svaka naknadno potpisana verzija zapiše se u dnevnik, da se
-// može pregledati, a uz drugi ključ zapiše se koliko ih je ostalo bez
-// potpisa.
+// pročitati. Bez potpisa ostaju i vlastite verzije koje su bez ključa
+// upisala izdanja 0.0.70–0.0.92, jer su im upisivala i vrijeme primanja.
+// Svaka naknadno potpisana verzija zapiše se u dnevnik, da se može
+// pregledati. Zapiše se i koliko je zapisa ostalo bez potpisa.
 func (s *Service) PotpisiVlastiteStare(ctx context.Context) (int, error) {
 	entiteti := slices.Sorted(maps.Keys(s.strogiEntiteti))
 	if len(entiteti) == 0 {
@@ -41,16 +42,23 @@ func (s *Service) PotpisiVlastiteStare(ctx context.Context) (int, error) {
 		return 0, fmt.Errorf("članstva ovog računala ne daju se pročitati, pa verzije upisane bez potpisa ostaju bez njega: %w", err)
 	}
 	if drugi {
-		n, err := s.rec.BrojStarihBezPotpisa(ctx, entiteti)
-		if n > 0 {
-			log.Printf("razmjena: bez potpisa ostaju verzije pod imenom ovog računala, njih %d: pod istim imenom postoji članstvo s drugim ključem, pa se ne zna tko ih je napisao", n)
-		}
-		return 0, err
+		return 0, s.javiBezPotpisa(ctx, entiteti, " Program ih ne potpisuje sam, jer pod istim imenom postoji članstvo s drugim ključem.")
 	}
-	return s.rec.PotpisiVlastiteStare(ctx, entiteti, func(v ledger.Version) {
+	n, err := s.rec.PotpisiVlastiteStare(ctx, entiteti, func(v ledger.Version) {
 		log.Printf("razmjena: naknadno potpisana verzija pod imenom ovog računala: %.80q/%.80q, verzija %.80q, napisana %s",
 			v.Entity, v.EntityID, v.VersionID, v.CreatedAt.UTC().Format("2006-01-02 15:04:05"))
 	})
+	return n, errors.Join(err, s.javiBezPotpisa(ctx, entiteti, ""))
+}
+
+// javiBezPotpisa zapiše u dnevnik koliko zapisa pod imenom ovog računala
+// nema potpis i što s njima napraviti; razlog se doda iza broja
+func (s *Service) javiBezPotpisa(ctx context.Context, entiteti []string, razlog string) error {
+	n, err := s.rec.BrojStarihBezPotpisa(ctx, entiteti)
+	if n > 0 {
+		log.Printf("razmjena: zapisi prava i mreže pod imenom ovog računala koji nemaju potpis: %d.%s Druga računala ih možda ne prime. Zapis se popravi kad ga na ovom računalu provjeriš i ponovno spremiš.", n, razlog)
+	}
+	return err
 }
 
 // drugiKljucPodImenom: postoji članstvo pod imenom ovog računala s drugim

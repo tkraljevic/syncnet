@@ -212,8 +212,9 @@ names and payloads are made up. Results refer to versions by their id
   `NULL` is in a computer's own version written without a signature and in
   versions older than that column;
 - `vrijeme`: `vlastita` is what the database holds for a computer's own
-  signed version made when the clock showed `sat`. `citanje` is how a text already
-  in `created_at` is read; `greska` means that the version cannot be read;
+  signed version made when the clock showed `sat`. `citanje` is how a text
+  already in `created_at` is read; `greska` means that the version cannot be
+  read;
 - `sazimanje`: what compaction deletes from the given ledger. The rules are
   below.
 

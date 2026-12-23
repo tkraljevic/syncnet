@@ -27,7 +27,9 @@ const serijaStarih = 500
 // upisalo bez potpisa (upisiVlastitu). Verzija s vremenom primanja ostaje
 // kakva jest: ili je već potpisana, ili je stigla od drugih (Apply). Tako
 // bez potpisa ostaje i vlastita verzija koja se vratila razmjenom nakon
-// gubitka baze, i kad je ključ isti.
+// gubitka baze, i kad je ključ isti. Izdanja 0.0.70–0.0.92 vlastitoj su
+// verziji bez potpisa upisivala i vrijeme primanja (jednako vremenu
+// nastanka), pa i ona ostaje bez potpisa.
 //
 // Za verziju otprije 0.0.70 iz knjige se ne vidi tko ju je napisao, pa o
 // potpisu odlučuje pozivatelj. Bez prijePrimanja se ne potpisuje ništa.
@@ -105,15 +107,27 @@ func (r *Recorder) potpisiSeriju(ctx context.Context, entiteti []string, prijePr
 	return s, nil
 }
 
-// BrojStarihBezPotpisa vraća koliko verzija zadanih entiteta čeka naknadni
-// potpis (PotpisiVlastiteStare), uključujući one koje razmjena ne bi primila
+// BrojStarihBezPotpisa vraća koliko je zapisa zadanih entiteta kojima je
+// zadnja verzija napisana pod imenom ovog računala, a nema potpis: takav
+// zapis drugo računalo možda ne primi. Broji i verzije koje naknadni potpis
+// ne dira: one iz izdanja 0.0.70–0.0.92 (primljeno = created_at) i one koje
+// razmjena ne bi primila. Primljene od drugih ne broji. Zapis se prestane
+// brojati kad dobije noviju verziju. Bez potpisnika vraća nulu.
 func (r *Recorder) BrojStarihBezPotpisa(ctx context.Context, entiteti []string) (n int, err error) {
-	if len(entiteti) == 0 {
+	if r.potpisnik.Load() == nil || len(entiteti) == 0 {
 		return 0, nil
 	}
-	uvjet, args := r.uvjetStarih(entiteti)
-	if err := r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM record_versions WHERE `+uvjet, args...).Scan(&n); err != nil {
-		return 0, fmt.Errorf("brojanje starih vlastitih verzija: %w", err)
+	args := []any{r.nodeID}
+	for _, e := range entiteti {
+		args = append(args, e)
+	}
+	if err := r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM record_versions v
+		WHERE v.node_id = ? AND v.potpis = '' AND v.kljuc_autora = ''
+		AND (v.primljeno IS NULL OR v.primljeno = v.created_at)
+		AND v.entity IN (?`+strings.Repeat(",?", len(entiteti)-1)+`)
+		AND NOT EXISTS (SELECT 1 FROM record_versions n
+			WHERE n.entity = v.entity AND n.entity_id = v.entity_id AND n.version_id > v.version_id)`, args...).Scan(&n); err != nil {
+		return 0, fmt.Errorf("brojanje vlastitih zapisa bez potpisa: %w", err)
 	}
 	return n, nil
 }
@@ -186,7 +200,7 @@ func (r *Recorder) upisiPotpiseStarih(ctx context.Context, tx *sql.Tx, serija []
 func (r *Recorder) potpisiStaru(v Version) (string, string, error) {
 	potpis, kljuc, err := r.potpisi(v)
 	if err == nil && (potpis == "" || kljuc == "") {
-		err = fmt.Errorf("potpis verzije %s/%s je prazan", v.Entity, v.EntityID)
+		err = fmt.Errorf("potpis verzije %.80q/%.80q je prazan", v.Entity, v.EntityID)
 	}
 	return potpis, kljuc, err
 }

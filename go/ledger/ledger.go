@@ -170,7 +170,7 @@ func (r *Recorder) potpisi(v Version) (potpis, kljuc string, err error) {
 	}
 	potpis, kljuc, err = (*p)(v)
 	if err != nil {
-		return "", "", fmt.Errorf("potpis verzije %s/%s: %w", v.Entity, v.EntityID, err)
+		return "", "", fmt.Errorf("potpis verzije %.80q/%.80q: %w", v.Entity, v.EntityID, err)
 	}
 	return potpis, kljuc, nil
 }

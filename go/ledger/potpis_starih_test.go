@@ -252,7 +252,7 @@ func TestPotpisiVlastiteStarePrazanPotpis(t *testing.T) {
 	}
 	rec.PostaviPotpisnika(func(Version) (string, string, error) { return "UA==", "", nil })
 	n, err := rec.PotpisiVlastiteStare(ctx, []string{"users"}, func(Version) {})
-	if n != 0 || err == nil || !strings.Contains(err.Error(), "users/u1 je prazan") {
+	if n != 0 || err == nil || !strings.Contains(err.Error(), `"users"/"u1" je prazan`) {
 		t.Fatalf("potpisano %d, %v", n, err)
 	}
 	if v := redakStarih(t, rec, id); v.Potpis != "" || v.KljucAutora != "" {
@@ -392,21 +392,61 @@ func TestBrojStarihBezPotpisa(t *testing.T) {
 	if _, err := rec.Apply(ctx, []Version{fiksna("01950000-0000-7000-8000-000000000001", "users", "u2", "cvor-a", "", pocetak)}); err != nil {
 		t.Fatal(err)
 	}
+	if n := broj("users", "duties"); n != 0 {
+		t.Errorf("bez potpisnika: %d", n)
+	}
+	rec.PostaviPotpisnika(func(Version) (string, string, error) { return "UA==", "Sw==", nil })
 	if n := broj("users", "duties"); n != 2 {
 		t.Errorf("users i duties: %d", n)
 	}
 	if n := broj(); n != 0 {
 		t.Errorf("bez entiteta: %d", n)
 	}
-	rec.PostaviPotpisnika(func(Version) (string, string, error) { return "UA==", "Sw==", nil })
 	if _, err := rec.PotpisiVlastiteStare(ctx, []string{"users"}, func(Version) {}); err != nil {
 		t.Fatal(err)
 	}
 	if n := broj("users", "duties"); n != 1 {
 		t.Errorf("nakon potpisa users: %d", n)
 	}
+
+	// kao u 0.0.70–0.0.92: bez potpisa, a s vremenom primanja. Naknadni
+	// potpis je ne dira, a broji se dok zapis ne dobije noviju verziju.
+	if _, err := db.Exec(`UPDATE record_versions SET primljeno = created_at WHERE entity = 'duties'`); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := rec.PotpisiVlastiteStare(ctx, []string{"duties"}, func(Version) {}); err != nil || n != 0 {
+		t.Fatalf("verzija s vremenom primanja potpisana: %d, %v", n, err)
+	}
+	if n := broj("users", "duties"); n != 1 {
+		t.Errorf("verzija s vremenom primanja: %d", n)
+	}
+	if _, err := rec.Record(ctx, db, "duties", "z1", map[string]string{}); err != nil {
+		t.Fatal(err)
+	}
+	if n := broj("users", "duties"); n != 0 {
+		t.Errorf("nakon ponovnog spremanja: %d", n)
+	}
 	db.Close()
 	if _, err := rec.BrojStarihBezPotpisa(ctx, []string{"users"}); err == nil {
 		t.Error("greška baze nije javljena")
 	}
+}
+
+// Oznaka zapisa u greškama potpisa ide u navodnicima i ograničene duljine,
+// pa prijelom retka u njoj ne napravi novi redak u dnevniku
+func TestGreskaPotpisaBezPrijelomaRetka(t *testing.T) {
+	rec := New(openTestDB(t), "cvor-a")
+	v := Version{Entity: "users", EntityID: "u1\nlažan redak " + strings.Repeat("x", 200)}
+	provjeri := func(sto string, err error) {
+		t.Helper()
+		if err == nil || strings.Contains(err.Error(), "\n") || !strings.Contains(err.Error(), `"users"/"u1\nlažan redak`) || len(err.Error()) > 200 {
+			t.Errorf("%s: %v", sto, err)
+		}
+	}
+	rec.PostaviPotpisnika(func(Version) (string, string, error) { return "", "", errors.New("nema ključa") })
+	_, _, err := rec.potpisi(v)
+	provjeri("potpisnik vrati grešku", err)
+	rec.PostaviPotpisnika(func(Version) (string, string, error) { return "", "", nil })
+	_, _, err = rec.potpisiStaru(v)
+	provjeri("prazan potpis", err)
 }
