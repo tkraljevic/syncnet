@@ -27,7 +27,7 @@ const najvisePoljaZnanja = 8
 
 // kljuceviGranice su ključevi granice ispred znanja (frontierMsg); polje
 // znanja se ne smije tako zvati
-var kljuceviGranice = []string{"frontier", "wants", "program", "gradnja"}
+var kljuceviGranice = []string{"frontier", "wants", "program", "gradnja", "sat"}
 
 // ErrPoljePrijavljeno: polje znanja s tim imenom već je prijavljeno
 var ErrPoljePrijavljeno = errors.New("polje znanja s tim imenom već je prijavljeno")
@@ -158,13 +158,14 @@ type glavaGranice struct {
 	Wants    *Wants            `json:"wants,omitempty"`
 	Program  string            `json:"program,omitempty"`
 	Gradnja  string            `json:"gradnja,omitempty"`
+	Sat      satPosiljatelja   `json:"sat,omitempty"`
 }
 
 // MarshalJSON zapiše granicu kao i prije: glava, pa ključevi znanja u
 // istom objektu. Bez nje bi se JSON metode ugrađenog Znanja promovirale i
 // granica bi bila samo znanje.
 func (m frontierMsg) MarshalJSON() ([]byte, error) {
-	glava, err := json.Marshal(glavaGranice{Frontier: m.Frontier, Wants: m.Wants, Program: m.Program, Gradnja: m.Gradnja})
+	glava, err := json.Marshal(glavaGranice{Frontier: m.Frontier, Wants: m.Wants, Program: m.Program, Gradnja: m.Gradnja, Sat: m.Sat})
 	znanje, errZnanja := json.Marshal(m.Znanje)
 	if err := errors.Join(err, errZnanja); err != nil {
 		return nil, err

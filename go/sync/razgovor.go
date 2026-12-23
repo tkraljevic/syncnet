@@ -286,14 +286,19 @@ func (r *razgovorSCvorom) razmijeni(kind string, moja, njihova any) error {
 // dekodira se ravno u theirs, pa i djelomično dekodirana ide u bilješku o
 // razmjeni. Granicu s pravilima koja Pretplate ne znaju pročitati čvor
 // odbije odmah po primitku, pa je pozvani i ne odgovori svojom. Uz nju ide
-// otisak stanja obiju strana (napredak.go).
+// otisak stanja obiju strana (napredak.go) i razlika njihovih satova
+// (sat_razgovora.go), koja je samo za prikaz.
 func (r *razgovorSCvorom) granice(ctx context.Context) error {
 	err := r.redom(
-		func() error { return r.posalji(kindFrontier, r.moja) },
+		func() error {
+			r.moja.Sat = satIz(r.s.mojSat())
+			return r.posalji(kindFrontier, r.moja)
+		},
 		func() error {
 			if err := r.ocekuj(kindFrontier, &r.theirs); err != nil {
 				return err
 			}
+			r.theirs.razlikaSata = razlikaOd(r.s.mojSat(), r.theirs.Sat)
 			return r.s.provjeriPravila(ctx, r.theirs.Wants)
 		},
 	)

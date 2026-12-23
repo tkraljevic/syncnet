@@ -12,6 +12,7 @@ package sync
 import (
 	"errors"
 	"log"
+	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -91,10 +92,12 @@ func (s *Service) zabiljeziKasne(put string, kasne kasneVerzije) {
 }
 
 // satiDrugih su autori čije su verzije stigle s vremenom predaleko ispred
-// sata ovog računala, uz vrijeme kad je stigla zadnja
+// sata ovog računala, uz vrijeme kad je stigla zadnja, i razlike satova iz
+// razgovora (sat_razgovora.go), po računalu
 type satiDrugih struct {
-	mu  sync.Mutex
-	kad map[string]time.Time
+	mu      sync.Mutex
+	kad     map[string]time.Time
+	razlike map[string]izmjerenaRazlika
 }
 
 // zapamti zabilježi autora; stare zapise usput izbaci, a novog autora ne
@@ -130,19 +133,30 @@ func (z *satiDrugih) nedavno(sada time.Time) []string {
 	return out
 }
 
-// upozorenjaSata su upozorenja za ploču razmjene: za svako poznato računalo čije
-// su verzije nedavno stigle s vremenom predaleko ispred sata ovog računala.
-// Autor kojeg ovo računalo ne poznaje ne ide na ploču, jer ime piše druga
-// strana; on je samo u dnevniku.
+// upozorenjaSata su upozorenja za ploču razmjene, najviše jedno po poznatom
+// računalu. Kad se dva sata razlikuju, piše za koliko (sat_razgovora.go).
+// Inače, i kad se sada slažu, javlja se računalo čije su verzije nedavno
+// stigle s vremenom predaleko ispred sata ovog računala: sat mu je možda
+// ispravljen, a program nije ponovno pokrenut. Autor kojeg ovo računalo ne
+// poznaje ne ide na ploču, jer ime piše druga strana; on je samo u dnevniku.
 func (s *Service) upozorenjaSata(st *Status, now time.Time) []Upozorenje {
 	imena := map[string]string{}
 	for _, p := range st.Peers {
 		imena[p.NodeID] = label(p.Peer)
 	}
-	var out []Upozorenje
+	javi := map[string]Upozorenje{}
 	for _, autor := range s.satiDrugih.nedavno(now) {
-		if ime, ok := imena[autor]; ok {
-			out = append(out, Upozorenje{Vrsta: UpozorenjeSatOdstupa, Racunalo: ime})
+		javi[autor] = Upozorenje{Vrsta: UpozorenjeSatOdstupa}
+	}
+	for racunalo, ispred := range s.satiDrugih.razlikuju(now) {
+		javi[racunalo] = Upozorenje{Vrsta: UpozorenjeSatRazlika, Razlika: ispred}
+	}
+	var out []Upozorenje
+	for _, racunalo := range slices.Sorted(maps.Keys(javi)) {
+		if ime, ok := imena[racunalo]; ok {
+			u := javi[racunalo]
+			u.Racunalo = ime
+			out = append(out, u)
 		}
 	}
 	return out

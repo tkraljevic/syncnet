@@ -143,6 +143,11 @@ Since 26 Nov 2026 the file also holds:
   scrypt (N = 2^16, r = 8, p = 1) over the code (without the hyphen) and the
   salt, with the prefix `gocop-primanje/1|`.
 
+Since 23 Dec 2026 the file also holds `frontierSaSatom` and
+`frontierNemoguciSat`: the same message as `frontier`, with the sender's
+clock in the field `sat`. In the second one the clock is outside the possible
+years, so it reads the same as `frontier`.
+
 ## vektori-knjige.json
 
 What the version ledger answers for given rows. The Go module in this

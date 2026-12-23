@@ -1039,6 +1039,7 @@ only versions that wait, and the next one starts after them (section 14.1).
 | `wants` | `{all, rules}` | what the sender wants; no field means everything |
 | `program` | text | application release |
 | `gradnja` | text | full build tag |
+| `sat` | integer | the sender's clock at the time of sending, in Unix milliseconds; for display only |
 | `mogucnosti` | list of text | `ime/N` tags (section 12) |
 | `vrste` | map text → integer | record type → highest schema the sender understands |
 | `cekaNadogradnju` | integer | how many records at the sender are waiting for a newer application |
@@ -1049,6 +1050,12 @@ All fields except `frontier` are omitted when empty. The types of the
 fields `mogucnosti`, `vrste` and `cekaNadogradnju` must never change: a
 different type would break reading of the whole message in an older
 release.
+
+`sat` only lets both computers warn that their clocks differ. The value is
+from 1 to 253402300799999 (the end of the year 9999). Any other value, also
+one of another type, counts as a missing field and does not end the
+conversation. What is received, sent or rejected, and in what order, must not
+depend on this field.
 
 ### `granica-odbijenih`
 

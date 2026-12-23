@@ -78,6 +78,7 @@ type syncOutcome struct {
 	// dodatno su polja znanja aplikacije kako ih je drugi čvor javio,
 	// neočišćena; čisti ih zapamtiZnanje
 	dodatno []syncnet.PoljeZnanja
+	sat     razlikaSata // koliko se satovi dvaju računala razlikuju
 	took    time.Duration
 	err     error
 	// dolazna: razmjenu je započeo drugi čvor, pa je njegova adresa veze
@@ -103,7 +104,7 @@ type syncOutcome struct {
 func ishodRazmjene(applied, sent int, theirs frontierMsg, prednost, uloge []string, took time.Duration, err error) syncOutcome {
 	return syncOutcome{applied: applied, sent: sent, frontier: granicaZaPamcenje(theirs.Frontier),
 		program: skrati(theirs.Program, najduljiProgram), gradnja: skrati(theirs.Gradnja, najduljiProgram),
-		tailscale: theirs.tailscale, znanje: theirs.Znanje.OciscenoUz(prednost, uloge), dodatno: theirs.Dodatno, took: took, err: err}
+		tailscale: theirs.tailscale, znanje: theirs.Znanje.OciscenoUz(prednost, uloge), dodatno: theirs.Dodatno, sat: theirs.razlikaSata, took: took, err: err}
 }
 
 // recordSyncState upisuje ishod razmjene u lokalno stanje

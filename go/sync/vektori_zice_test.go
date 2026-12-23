@@ -31,6 +31,10 @@ type vektoriRazgovora struct {
 	// poruke redom kojim idu u razgovoru; svaka završava novim retkom
 	Granica       string `json:"frontier"`
 	GranicaStarog string `json:"frontierBezZnanja"` // kako je šalje čvor bez oznaka
+	// GranicaSaSatom je Granica sa satom pošiljatelja. GranicaNemoguciSat je
+	// ista poruka sa satom izvan mogućih godina: čita se kao Granica.
+	GranicaSaSatom     string `json:"frontierSaSatom"`
+	GranicaNemoguciSat string `json:"frontierNemoguciSat"`
 	// GranicaSKartom i GranicaBezKarte: granica s ulogama i kartom (polje
 	// karta iza uloga). Karta je složena, odnosno prijenos je postavljen, a
 	// karte nema ({"otisak":""}). ZnanjeSKartom je isto znanje u pozdravu WEB
@@ -138,14 +142,19 @@ func izradiVektoreRazgovora(t *testing.T) vektoriRazgovora {
 
 	var v vektoriRazgovora
 	v.Posiljatelj = ja
-	v.Granica = redakPoruke(t, ja, kindFrontier, frontierMsg{
+	poruka := frontierMsg{
 		Frontier: granica, Wants: &Wants{All: true}, Program: "1.0.0", Gradnja: "1.0.0+abc1234",
 		Znanje: syncnet.Znanje{
 			Mogucnosti:      []string{syncnet.OznakaGranicaOdbijenih, syncnet.OznakaRazmjena, syncnet.OznakaRupe},
 			Vrste:           map[string]int{"biljeske": 1},
 			CekaNadogradnju: 2,
 		},
-	})
+	}
+	v.Granica = redakPoruke(t, ja, kindFrontier, poruka)
+	poruka.Sat = satIz(od)
+	v.GranicaSaSatom = redakPoruke(t, ja, kindFrontier, poruka)
+	poruka.Sat = najveciSat + 1
+	v.GranicaNemoguciSat = redakPoruke(t, ja, kindFrontier, poruka)
 	v.GranicaStarog = redakPoruke(t, ja, kindFrontier, frontierMsg{Frontier: granica, Wants: &Wants{All: true}})
 	v.GranicaSKartom, v.GranicaBezKarte, v.ZnanjeSKartom = vektoriGraniceSKartom(t, ja, granica)
 	v.GranicaOdbijenih = redakPoruke(t, ja, kindGranicaOdbijenih, odbijeneMsg{

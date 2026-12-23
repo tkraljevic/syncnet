@@ -424,6 +424,8 @@ pisi(
 frontier = json.loads(razgovor["frontier"])["payload"]
 pisi("oznake", "frontier", b"\x01\x00" + b(json.dumps(frontier)))
 pisi("oznake", "frontier-bez-znanja", b"\x01\x00" + b(json.dumps(json.loads(razgovor["frontierBezZnanja"])["payload"])))
+pisi("oznake", "frontier-sa-satom", b"\x01\x00" + b(json.dumps(json.loads(razgovor["frontierSaSatom"])["payload"])))
+pisi("oznake", "frontier-nemoguci-sat", b"\x01\x00" + b(json.dumps(json.loads(razgovor["frontierNemoguciSat"])["payload"])))
 pisi("oznake", "vektori", b"\x02" + b(njihove))
 
 # primanje: 0 = zahtjev, 1 = potvrda, 2 = zahtjev koji cilj zapečati, 3 = kod.

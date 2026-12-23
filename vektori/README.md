@@ -130,6 +130,10 @@ Od 26. 11. 2026. tu su i:
   i potvrda primatelja. Ključ dokaza je scrypt (N = 2^16, r = 8, p = 1) nad
   kodom bez crtice i soli, s oznakom `gocop-primanje/1|`.
 
+Od 23. 12. 2026. tu su i `frontierSaSatom` i `frontierNemoguciSat`: ista
+poruka kao `frontier`, uz sat pošiljatelja u polju `sat`. U drugoj je sat
+izvan mogućih godina, pa se čita isto kao `frontier`.
+
 ## vektori-knjige.json
 
 Što knjiga verzija odgovori na zadane retke. Ove je vektore izradio Go

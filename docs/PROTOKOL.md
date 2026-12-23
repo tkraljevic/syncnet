@@ -943,6 +943,7 @@ samo verzije koje čekaju, a sljedeća kreće iza njih (odjeljak 14.1).
 | `wants` | `{all, rules}` | što pošiljatelj želi; bez polja znači sve |
 | `program` | tekst | izdanje aplikacije |
 | `gradnja` | tekst | puna oznaka gradnje |
+| `sat` | cijeli broj | sat pošiljatelja u trenutku slanja, u Unix milisekundama; samo za prikaz |
 | `mogucnosti` | popis teksta | oznake `ime/N` (odjeljak 12) |
 | `vrste` | mapa tekst → cijeli broj | vrsta zapisa → najviša shema koju pošiljatelj razumije |
 | `cekaNadogradnju` | cijeli broj | koliko zapisa kod pošiljatelja čeka noviju aplikaciju |
@@ -952,6 +953,11 @@ samo verzije koje čekaju, a sljedeća kreće iza njih (odjeljak 14.1).
 Sva polja osim `frontier` izostaju kad su prazna. Tipovi polja
 `mogucnosti`, `vrste` i `cekaNadogradnju` ne smiju se nikad promijeniti:
 drugi tip srušio bi čitanje cijele poruke kod starijeg izdanja.
+
+`sat` služi samo tome da oba računala mogu upozoriti na razliku satova.
+Vrijednost je od 1 do 253402300799999 (kraj godine 9999). Svaka druga,
+i ona drugog tipa, vrijedi kao da polja nema i ne prekida razgovor. O tom
+polju ne smije ovisiti što se prima, šalje ili odbija ni kojim redom.
 
 ### `granica-odbijenih`
 

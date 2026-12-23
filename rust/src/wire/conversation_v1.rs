@@ -82,6 +82,10 @@ fn is_none_or_zero(v: &Option<u64>) -> bool {
     v.is_none_or(|n| n == 0)
 }
 
+fn is_zero_i64(v: &i64) -> bool {
+    *v == 0
+}
+
 fn is_none_or_zero_i64(v: &Option<i64>) -> bool {
     v.is_none_or(|n| n == 0)
 }
@@ -251,6 +255,20 @@ fn go_map_report(text: &str) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+/// The last millisecond of the year 9999, the latest clock [`FrontierPayload::sat`] holds.
+pub const LATEST_CLOCK_MS: i64 = 253_402_300_799_999;
+
+/// Reads [`FrontierPayload::sat`]: whatever is not a possible time is 0.
+fn sender_clock<'de, D: Deserializer<'de>>(de: D) -> Result<i64, D::Error> {
+    let raw = Box::<RawValue>::deserialize(de)?;
+    Ok(raw
+        .get()
+        .parse()
+        .ok()
+        .filter(|ms| (1..=LATEST_CLOCK_MS).contains(ms))
+        .unwrap_or(0))
+}
+
 /// Numbers are Go's `int`: any 64-bit integer, negative too.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(remote = "Self")]
@@ -263,6 +281,15 @@ pub struct FrontierPayload {
     pub program: Option<String>,
     #[serde(default, skip_serializing_if = "is_none_or_empty")]
     pub gradnja: Option<String>,
+    /// The sender's clock when it sent the message, in Unix milliseconds; 0 when it was
+    /// not told. For display only: nothing about what is received, sent or ordered may
+    /// depend on it. A value that is no possible time reads as 0, never as an error.
+    #[serde(
+        default,
+        deserialize_with = "sender_clock",
+        skip_serializing_if = "is_zero_i64"
+    )]
+    pub sat: i64,
     #[serde(
         default,
         deserialize_with = "go_object::vec",
@@ -295,6 +322,7 @@ const FRONTIER_SCHEMA: Schema = Schema {
         Field::new("wants", Kind::Struct),
         Field::value("program"),
         Field::value("gradnja"),
+        Field::new("sat", Kind::Raw),
         Field::new("mogucnosti", Kind::Slice),
         Field::new("vrste", Kind::Map),
         Field::int("cekaNadogradnju"),
@@ -654,8 +682,18 @@ mod tests {
             serde_json::from_str(include_str!("../../../vektori/vektori-zice.json"))
                 .expect("vektori-zice.json");
 
-        // frontier & frontierBezZnanja
-        for key in ["frontier", "frontierBezZnanja"] {
+        // An impossible clock is as if it was not told: the rest reads as `frontier`.
+        let read = |key: &str| -> FrontierPayload {
+            let env: EnvelopeV1 =
+                serde_json::from_str(v[key].as_str().unwrap().trim_end()).unwrap();
+            env.parse_payload().unwrap()
+        };
+        assert_eq!(read("frontierNemoguciSat"), read("frontier"));
+        assert_eq!(read("frontier").sat, 0);
+        assert_eq!(read("frontierSaSatom").sat, 1_760_000_000_000);
+
+        // frontier, frontierBezZnanja & frontierSaSatom
+        for key in ["frontier", "frontierBezZnanja", "frontierSaSatom"] {
             let line = v[key].as_str().unwrap();
             let env: EnvelopeV1 = serde_json::from_str(line.trim_end()).unwrap();
             assert_eq!(env.kind, KIND_V1_FRONTIER);
@@ -1443,6 +1481,7 @@ mod tests {
                 )
                 .os("program", &f.program)
                 .os("gradnja", &f.gradnja)
+                .i("sat", f.sat)
                 .put("mogucnosti", list(&f.mogucnosti, |v| h(v)))
                 .put("vrste", map(&f.vrste, |v| v.to_string()))
                 .i("cekaNadogradnju", f.ceka_nadogradnju.unwrap_or(0))
@@ -1615,6 +1654,21 @@ mod tests {
         (1, "fr", br#"{"karta":5}"#, "GRESKA"),
         (1, "fr", br#"{"karta":{"slozena":1}}"#, "GRESKA"),
         (1, "fr", br#"{"tailscale":5,"otisak":5}"#, "OK {}"),
+        (1, "fr", br#"{"sat":1760000000000,"program":"a"}"#, "OK {program=h:61 sat=1760000000000}"),
+        (1, "fr", br#"{"sat":253402300799999}"#, "OK {sat=253402300799999}"),
+        (1, "fr", br#"{"sat":253402300800000}"#, "OK {}"),
+        (1, "fr", br#"{"sat":99999999999999999999,"program":"a"}"#, "OK {program=h:61}"),
+        (1, "fr", br#"{"sat":-1}"#, "OK {}"),
+        (1, "fr", br#"{"sat":-0}"#, "OK {}"),
+        (1, "fr", br#"{"sat":1.5}"#, "OK {}"),
+        (1, "fr", br#"{"sat":1e12}"#, "OK {}"),
+        (1, "fr", br#"{"sat":"1760000000000"}"#, "OK {}"),
+        (1, "fr", br#"{"sat":"\ud800"}"#, "OK {}"),
+        (1, "fr", br#"{"sat":{"a":[1]},"program":"a"}"#, "OK {program=h:61}"),
+        (1, "fr", br#"{"SAT":7}"#, "OK {sat=7}"),
+        (1, "fr", br#"{"sat":7,"sat":8}"#, "OK {sat=8}"),
+        (1, "fr", br#"{"sat":7,"Sat":null}"#, "OK {}"),
+        (1, "fr", br#"{"sat":7,"sat":"x"}"#, "OK {}"),
         (1, "fr", br#"{"program":"a","PROGRAM":null}"#, "OK {program=h:61}"),
         (1, "fr", br#"null"#, "OK {}"),
         (1, "fr", br#"{}"#, "OK {}"),
