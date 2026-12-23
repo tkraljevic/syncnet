@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -322,4 +323,28 @@ func TestCitanjeRetkaNemogucegVremena(t *testing.T) {
 			t.Errorf("%+v, %v", v, err)
 		}
 	})
+}
+
+// Popis zapisa koje sažimanje ne dira smije biti dulji od broja parametara
+// koje baza prima u jednom upitu
+func TestSazimanjeOsimMnogoZapisa(t *testing.T) {
+	ctx := context.Background()
+	db := openTestDB(t)
+	rec := New(db, "laptop-a")
+	for _, id := range []string{"z-cuva", "z-sazme", "z-cuva", "z-sazme"} {
+		if _, err := rec.Record(ctx, db, "zapisi", id, map[string]string{"id": id}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cuvaj := make([]string, 33000)
+	for i := range cuvaj {
+		cuvaj[i] = "x-" + strconv.Itoa(i)
+	}
+	cuvaj[len(cuvaj)-1] = "z-cuva"
+	if n, err := rec.CompactOsim(ctx, time.Now().Add(time.Hour), cuvaj); err != nil || n != 1 {
+		t.Fatalf("obrisano %d (%v), očekivana jedna", n, err)
+	}
+	if v, err := rec.History(ctx, "zapisi", "z-cuva"); err != nil || len(v) != 2 {
+		t.Errorf("povijest zapisa s popisa: %d (%v)", len(v), err)
+	}
 }
