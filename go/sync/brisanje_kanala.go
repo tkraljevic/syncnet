@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 
 	"github.com/tkraljevic/syncnet/go/ledger"
 )
@@ -218,21 +219,36 @@ func (s *Service) obnoviVlastite(ctx context.Context, zapisi []zapisKnjige) erro
 	if len(zapisi) == 0 || s.onApplied == nil {
 		return nil
 	}
-	verzije := make([]ledger.Version, 0, len(zapisi))
-	for _, z := range zapisi {
-		v, err := s.rec.Latest(ctx, z.entitet, z.id)
-		if errors.Is(err, ledger.ErrNoVersion) {
-			continue
-		}
-		if err != nil {
-			return fmt.Errorf(porukaObnove, err)
-		}
-		verzije = append(verzije, *v)
+	verzije, err := s.zadnjeVerzije(ctx, zapisi)
+	if err != nil {
+		return fmt.Errorf(porukaObnove, err)
 	}
 	if err := s.onApplied(ctx, verzije); err != nil {
 		return fmt.Errorf(porukaObnove, err)
 	}
 	return nil
+}
+
+// zadnjeVerzije su zadnje verzije zapisa u knjizi. Zapise bez verzije koja se
+// da pročitati preskoči, a u dnevnik upiše koliko ih je po vrsti.
+func (s *Service) zadnjeVerzije(ctx context.Context, zapisi []zapisKnjige) ([]ledger.Version, error) {
+	verzije := make([]ledger.Version, 0, len(zapisi))
+	preskoceno := map[string]int{}
+	for _, z := range zapisi {
+		v, err := s.rec.Latest(ctx, z.entitet, z.id)
+		switch {
+		case errors.Is(err, ledger.ErrNoVersion):
+			preskoceno[z.entitet]++
+		case err != nil:
+			return nil, err
+		default:
+			verzije = append(verzije, *v)
+		}
+	}
+	if len(preskoceno) > 0 {
+		log.Printf("brisanje kanala: zapisi bez ijedne ispravne verzije u knjizi nisu vraćeni na stanje napisano ovdje, po vrsti: %v", preskoceno)
+	}
+	return verzije, nil
 }
 
 // porukaObnove: tuđi zapisi su obrisani, a površina se nije dala obnoviti
