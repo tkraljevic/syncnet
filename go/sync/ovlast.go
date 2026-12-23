@@ -47,6 +47,8 @@ const (
 // ErrOpozvano: potvrda je opozvana
 var ErrOpozvano = errors.New("potvrda je opozvana")
 
+var errNemaMreze = errors.New("ovaj čvor nije ni u jednoj mreži")
+
 // vjerodajniceCvora su ono što čvor pokazuje u certifikatu razmjene
 type vjerodajniceCvora struct {
 	Clanstvo *syncnet.Membership `json:"clanstvo,omitempty"`
@@ -315,7 +317,7 @@ func (s *Service) izdajClanstvo(ctx context.Context, id string, kljuc ed25519.Pu
 	network := s.network
 	s.mu.Unlock()
 	if network == nil {
-		return syncnet.Membership{}, fmt.Errorf("ovaj čvor nije ni u jednoj mreži")
+		return syncnet.Membership{}, errNemaMreze
 	}
 	sada := time.Now()
 	od, err := s.nakonOpoziva(ctx, OpozivClanstva, syncnet.PublicKeyString(kljuc), sada, network.Public, s.node.key.Public().(ed25519.PublicKey))
@@ -345,18 +347,27 @@ func (s *Service) izdajKaoPrimatelj(ctx context.Context, mreza ed25519.PublicKey
 
 // smijePrimati javlja može li ovaj čvor sad primiti novog člana: drži ključ
 // mreže, ili ima ovlast i vlastito članstvo izvan pričuve
-func (s *Service) smijePrimati(ctx context.Context) bool {
+func (s *Service) smijePrimati(ctx context.Context) bool { return s.smijePrimiti(ctx, true) == nil }
+
+// smijePrimiti je greška kad uz potvrdu čovjeka novi član ne smije biti
+// primljen: ne smije ga primiti ovaj čvor (smijePrimati), ili ne smije
+// čovjek (osoba)
+func (s *Service) smijePrimiti(ctx context.Context, osoba bool) error {
 	s.mu.Lock()
 	network := s.network
 	s.mu.Unlock()
 	if network == nil {
-		return false
+		return errNemaMreze
 	}
-	if network.CanSign() {
-		return true
+	if !network.CanSign() {
+		if _, err := s.ovlastZaPrijem(ctx, time.Now()); err != nil {
+			return err
+		}
 	}
-	_, err := s.ovlastZaPrijem(ctx, time.Now())
-	return err == nil
+	if !osoba {
+		return errors.New("ovo računalo smije primati članove, ali ne uz potvrdu ove osobe; neka uparivanje ponovi osoba koja smije primati u mrežu")
+	}
+	return nil
 }
 
 // ovlastZaPrijem je vlastita ovlast s kojom ovaj čvor smije primati
@@ -381,7 +392,7 @@ func (s *Service) IzdajOvlast(ctx context.Context, nodeID string) (syncnet.Ovlas
 	network := s.network
 	s.mu.Unlock()
 	if network == nil {
-		return syncnet.Ovlast{}, fmt.Errorf("ovaj čvor nije ni u jednoj mreži")
+		return syncnet.Ovlast{}, errNemaMreze
 	}
 	if nodeID == s.node.ID {
 		return syncnet.Ovlast{}, fmt.Errorf("ovaj čvor drži ključ mreže; ovlast mu ne treba")
@@ -448,7 +459,7 @@ func (s *Service) vazeceOvlasti(ctx context.Context, koje func(syncnet.Ovlast) b
 	network := s.network
 	s.mu.Unlock()
 	if network == nil {
-		return nil, fmt.Errorf("ovaj čvor nije ni u jednoj mreži")
+		return nil, errNemaMreze
 	}
 	sve, err := sadrzajiVerzija[syncnet.Ovlast](ctx, s.db, `SELECT payload FROM record_versions WHERE entity = ? ORDER BY version_id`, EntityOvlasti)
 	if err != nil {

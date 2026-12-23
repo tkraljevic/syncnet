@@ -91,6 +91,13 @@ func (r *PairResult) CekaDrugu(prima bool) bool {
 	return prima && r.pozvao == r.najavljeno
 }
 
+// Pozvao javlja je li uparivanje pokrenula ova strana
+func (r *PairResult) Pozvao() bool { return r.pozvao }
+
+// ErrNeCeka vraća FinishNakonDruge na strani koja drugu ne smije čekati
+// (CekaDrugu): u tom uparivanju članstvo smije izdati samo druga strana
+var ErrNeCeka = errors.New("in this pairing only the other side may admit members")
+
 // PeerHost is the other machine's address without a port, or "" when it
 // cannot be told.
 //
@@ -395,6 +402,9 @@ func (s sasRazgovor) kaoSlusalica(moj []byte) ([]byte, error) {
 // or a vanished peer, fails the pairing — and nothing was stored yet, which
 // is what makes failing free. The peer's payload is returned only when the
 // pairing succeeded.
+//
+// A new membership must not go out this way: it would leave before the other
+// side has confirmed. Use FinishNakonDruge for that.
 func (r *PairResult) Finish(approved bool, payload any) (bool, json.RawMessage, error) {
 	defer r.conn.Close()
 	_ = r.conn.SetDeadline(time.Now().Add(rokPotvrde))
@@ -424,10 +434,15 @@ const rokPotvrde = 120 * time.Second
 //
 // Greška nakon slozi znači da se ne zna je li paket stigao; što je slozi
 // zapisao, ostaje. Obje strane ne smiju čekati jedna drugu: kad bi obje
-// zvale ovu funkciju, stale bi do isteka roka. Tko čeka, kaže CekaDrugu.
+// zvale ovu funkciju, stale bi do isteka roka. Tko čeka, kaže CekaDrugu; strani
+// koja ne čeka funkcija vrati ErrNeCeka, a uparivanje je odbijeno.
 func (r *PairResult) FinishNakonDruge(slozi func(theirs json.RawMessage) (any, error)) (bool, json.RawMessage, error) {
 	defer r.conn.Close()
 	_ = r.conn.SetDeadline(time.Now().Add(rokPotvrde))
+	if !r.CekaDrugu(true) {
+		_ = r.posaljiPotvrdu(false, nil)
+		return false, nil, ErrNeCeka
+	}
 	theirs, err := r.procitajPotvrdu()
 	if err != nil {
 		return false, nil, err

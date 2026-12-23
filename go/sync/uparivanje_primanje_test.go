@@ -5,9 +5,11 @@ package sync
 
 import (
 	"encoding/json"
+	"fmt"
 	"net"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tkraljevic/syncnet/go"
 	"github.com/tkraljevic/syncnet/go/ledger"
@@ -17,13 +19,13 @@ import (
 // odluku; vraća i ishode rukovanja za test koji jednu stranu vodi sam.
 func dogovoreno(t *testing.T, a, b *Service) (naA, naB *syncnet.PairResult) {
 	t.Helper()
-	naA, naB, _ = dogovorenoUzVezu(t, a, b)
+	naA, naB, _ = dogovorenoUzVezu(t, a, b, b.identityPozivatelja(ctxRub))
 	return naA, naB
 }
 
 // dogovorenoUzVezu je dogovoreno koje vrati i vezu na strani a, za test
-// koji je prekine
-func dogovorenoUzVezu(t *testing.T, a, b *Service) (naA, naB *syncnet.PairResult, naStraniA net.Conn) {
+// koji je prekine; najava je ono što b pošalje o sebi
+func dogovorenoUzVezu(t *testing.T, a, b *Service, najava syncnet.Identity) (naA, naB *syncnet.PairResult, naStraniA net.Conn) {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -42,7 +44,11 @@ func dogovorenoUzVezu(t *testing.T, a, b *Service) (naA, naB *syncnet.PairResult
 			primljeno <- res
 		}
 	}()
-	naB, err = b.nazoviUparivanje(ctxRub, ln.Addr().String())
+	v, err := net.Dial("tcp", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	naB, err = syncnet.DialOn(v, b.node.key, najava)
 	naA = <-primljeno
 	if err != nil || naA == nil || naA.SAS != naB.SAS {
 		t.Fatalf("rukovanje: %v", err)
@@ -180,7 +186,8 @@ func TestPonovnoUparivanjePredajeIstoClanstvo(t *testing.T) {
 }
 
 // Kad se računalo ili članstvo ne da zapisati, ili je ime u međuvremenu
-// zauzeto, druga strana dobije odbijanje bez paketa.
+// zauzeto, druga strana dobije odbijanje bez paketa, a ovdje ne ostane ni
+// računalo ni članstvo.
 func TestPrimanjeKojeSeNeDaZapisati(t *testing.T) {
 	for _, c := range []struct {
 		ime    string
@@ -204,9 +211,7 @@ func TestPrimanjeKojeSeNeDaZapisati(t *testing.T) {
 			if i.err != nil || i.out.Paired || i.out.Primljen || i.out.Ishod != IshodGreska || i.out.Greska == nil || !strings.Contains(i.out.Greska.Error(), c.greska) {
 				t.Errorf("ishod: %+v", i)
 			}
-			if n := zapisaClanstva(t, a, "laptop-b"); n != 0 {
-				t.Errorf("zapisa članstva: %d", n)
-			}
+			bezTraga(t, a, "laptop-b")
 		})
 	}
 	a, b := rubnaMreza(t, "ured-a"), rubniCvor(t, "laptop-b")
@@ -219,7 +224,7 @@ func TestPrimanjeKojeSeNeDaZapisati(t *testing.T) {
 	if err := a.saveMembership(ctxRub, tudje); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.primiNakonPotvrde(ctxRub, naA, nil); err == nil || !strings.Contains(err.Error(), "već ima drugo računalo") {
+	if _, _, err := a.primiNakonPotvrde(ctxRub, naA, nil, nil); err == nil || !strings.Contains(err.Error(), "već ima drugo računalo") {
 		t.Errorf("ime zauzeto dok se čekalo: %v", err)
 	}
 	if n := zapisaClanstva(t, a, "laptop-b"); n != 1 {
@@ -330,7 +335,7 @@ func TestPotvrdaBezPravaPrimanja(t *testing.T) {
 // da se ne zna je li članstvo stiglo i što napraviti.
 func TestPrekidNakonZapisaClanstva(t *testing.T) {
 	a, b := rubnaMreza(t, "ured-a"), rubniCvor(t, "laptop-b")
-	naA, naB, veza := dogovorenoUzVezu(t, a, b)
+	naA, naB, veza := dogovorenoUzVezu(t, a, b, b.identityPozivatelja(ctxRub))
 	// veza pukne dok se članstvo zapisuje, prije slanja
 	a.rec.PostaviPotpisnika(func(v ledger.Version) (string, string, error) {
 		if v.Entity == EntityMemberships {
@@ -343,7 +348,8 @@ func TestPrekidNakonZapisaClanstva(t *testing.T) {
 		t.Errorf("druga strana: %v %v", ok, err)
 	}
 	i := ishodOd(t, ishod)
-	if i.err != nil || i.out.Paired || i.out.Ishod != IshodGreska || i.out.Greska == nil || !strings.Contains(i.out.Greska.Error(), "upari ga ponovno ili mu opozovi članstvo") {
+	if i.err != nil || i.out.Paired || !i.out.Primljen || !i.out.Member || i.out.Ishod != IshodPrimljenPrekid ||
+		i.out.Racunalo != "laptop-b" || i.out.Mreza != "Probna mreža" || i.out.Greska == nil || !strings.Contains(i.out.Greska.Error(), "upari ga ponovno, ili mu opozovi članstvo") {
 		t.Errorf("ishod: %+v", i)
 	}
 	if p, err := a.GetPeer(ctxRub, "laptop-b"); err != nil || p == nil || zapisaClanstva(t, a, "laptop-b") != 1 {
@@ -351,5 +357,285 @@ func TestPrekidNakonZapisaClanstva(t *testing.T) {
 	}
 	if _, err := a.RevokeMembership(ctxRub, "laptop-b"); err != nil {
 		t.Errorf("opoziv: %v", err)
+	}
+}
+
+// uloge su računala s kojima se uparuje, svako u svojoj probi
+var uloge = map[string]func(t *testing.T, osnivac *Service, id string) *Service{
+	"prima": func(t *testing.T, osnivac *Service, id string) *Service {
+		s := rubniCvor(t, id)
+		primiIzravno(t, osnivac, s)
+		dajOvlast(t, osnivac, s)
+		return s
+	},
+	"član": func(t *testing.T, osnivac *Service, id string) *Service {
+		s := rubniCvor(t, id)
+		primiIzravno(t, osnivac, s)
+		return s
+	},
+	"novo":        func(t *testing.T, _ *Service, id string) *Service { return rubniCvor(t, id) },
+	"druga mreža": func(t *testing.T, _ *Service, id string) *Service { return rubnaMreza(t, id) },
+}
+
+// dajOvlast daje članu s ovlast za primanje, kao da je stigla razmjenom
+func dajOvlast(t *testing.T, osnivac, s *Service) {
+	t.Helper()
+	o, err := osnivac.IzdajOvlast(ctxRub, s.node.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.saveOvlast(ctxRub, o); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// potvrdiStaro potvrdi uparivanje kao program prije najave (MetaPrima):
+// uvijek šalje prvi, a kad smije primati, članstvo šalje odmah
+func potvrdiStaro(s *Service, res *syncnet.PairResult) <-chan ishodPotvrde {
+	gotovo := make(chan ishodPotvrde, 1)
+	go func() {
+		paket := s.paketMreze(ctxRub)
+		if s.smijePrimati(ctxRub) {
+			if m, err := s.izdajClanstvo(ctxRub, res.Peer.DeviceID, res.PeerKey); err == nil {
+				paket.ForYou = &m
+			}
+		}
+		ok, stigao, err := res.Finish(true, paket)
+		if err != nil || !ok {
+			gotovo <- ishodPotvrde{PairOutcome{Ishod: IshodOdbijeno}, err}
+			return
+		}
+		gotovo <- ishodPotvrde{s.primiDobrodoslicu(ctxRub, res, stigao, paket), nil}
+	}()
+	return gotovo
+}
+
+// Svaki par uloga, u oba smjera poziva, i kad jedna strana ima program
+// prije najave: nitko ne čeka drugoga, a članstvo dobije točno ono računalo
+// koje ga nema, od onoga koje smije primati.
+func TestUparivanjeSvihUloga(t *testing.T) {
+	ocekivano := func(ja, drugi string) IshodUparivanja {
+		prima := func(u string) bool { return u == "prima" || u == "druga mreža" }
+		switch {
+		case ja == "novo" && prima(drugi):
+			return IshodUsaoUMrezu
+		case ja == "novo":
+			return IshodGreska // nitko ga ne može primiti
+		case drugi == "novo" && prima(ja):
+			return IshodPrimio
+		case drugi == "novo":
+			return IshodNijeClan
+		case (ja == "druga mreža") || (drugi == "druga mreža"):
+			return IshodGreska
+		}
+		return IshodVecClan
+	}
+	for pozvaniUloga, pozvani := range uloge {
+		for pozivateljUloga, pozivatelj := range uloge {
+			for _, staro := range []string{"", "pozvani", "pozivatelj"} {
+				t.Run("zove "+pozivateljUloga+", čeka "+pozvaniUloga+", staro "+staro, func(t *testing.T) {
+					osnivac := rubnaMreza(t, "osnivac-mreze")
+					a, b := pozvani(t, osnivac, "ured-a"), pozivatelj(t, osnivac, "ured-b")
+					najava := b.identityPozivatelja(ctxRub)
+					if staro == "pozivatelj" {
+						najava = b.identity()
+					}
+					naA, naB, _ := dogovorenoUzVezu(t, a, b, najava)
+					potvrdaOd := func(s *Service, res *syncnet.PairResult, jeStaro bool) <-chan ishodPotvrde {
+						if jeStaro {
+							return potvrdiStaro(s, res)
+						}
+						return potvrdi(s, res.SAS, true, true)
+					}
+					chA, chB := potvrdaOd(a, naA, staro == "pozvani"), potvrdaOd(b, naB, staro == "pozivatelj")
+					rok := time.After(10 * time.Second)
+					for _, k := range []struct {
+						ch           <-chan ishodPotvrde
+						s            *Service
+						ja, drugi    string
+						drugiCvor    *Service
+						stariProgram bool
+					}{
+						{chA, a, pozvaniUloga, pozivateljUloga, b, staro == "pozvani"},
+						{chB, b, pozivateljUloga, pozvaniUloga, a, staro == "pozivatelj"},
+					} {
+						select {
+						case i := <-k.ch:
+							if want := ocekivano(k.ja, k.drugi); i.err != nil || i.out.Ishod != want {
+								t.Errorf("%s: ishod %d, očekivan %d: %+v", k.s.node.ID, want, i.out.Ishod, i)
+							}
+							if i.out.Ishod == IshodNijeClan && !k.stariProgram && i.out.Greska == nil {
+								t.Errorf("%s ne kaže zašto drugo nije primljeno", k.s.node.ID)
+							}
+						case <-rok:
+							t.Fatalf("%s još čeka drugu stranu", k.s.node.ID)
+						}
+						if k.stariProgram {
+							continue
+						}
+						clan, err := k.s.izabranoClanstvo(ctxRub, k.drugiCvor.node.ID)
+						if primio := k.drugi == "novo" && (k.ja == "prima" || k.ja == "druga mreža"); primio != (k.drugi == "novo" && err == nil) {
+							t.Errorf("%s ima članstvo drugoga: %+v, %v", k.s.node.ID, clan, err)
+						}
+						if (k.ja == "druga mreža") != (k.drugi == "druga mreža") && k.ja != "novo" && k.drugi != "novo" && zapisaClanstva(t, k.s, k.drugiCvor.node.ID) != 0 {
+							t.Errorf("%s je zapisao članstvo računala druge mreže", k.s.node.ID)
+						}
+					}
+				})
+			}
+		}
+	}
+}
+
+// Tko prima, odredi se pri pozivu. Kad ovo računalo drugo ne primi, ishod
+// kaže zašto i što dalje, a članstvo se ne izda.
+func TestRazlogZastoRacunaloNijePrimljeno(t *testing.T) {
+	osnivac := rubnaMreza(t, "osnivac-mreze")
+	for _, k := range []struct {
+		ime              string
+		pozvani, zove    string
+		prije, nakonKoda func(t *testing.T, pozvani, pozivatelj *Service)
+		osobaPozivatelja bool
+		gledaPozivatelja bool
+		razlog           string
+	}{
+		{"osoba ne smije primati", "novo", "prima", nil, nil, false, true, "neka uparivanje ponovi osoba koja smije primati"},
+		{"ovlast nestala nakon poziva", "novo", "prima", nil, func(t *testing.T, _, b *Service) {
+			for _, q := range []string{`DELETE FROM ovlasti`, `DELETE FROM record_versions WHERE entity = 'ovlasti'`} {
+				if _, err := b.db.Exec(q); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}, true, true, "nema ključ mreže ni ovlast za primanje"},
+		{"ovlast stigla nakon poziva", "novo", "član", nil, func(t *testing.T, _, b *Service) { dajOvlast(t, osnivac, b) }, true, true, "tek nakon početka uparivanja"},
+		{"opozvano računalo", "novo", "prima", func(t *testing.T, a, b *Service) {
+			primiIzravno(t, b, a)
+			if _, err := b.RevokeMembership(ctxRub, a.node.ID); err != nil {
+				t.Fatal(err)
+			}
+			for _, q := range []string{`DELETE FROM memberships`, `DELETE FROM network`} {
+				if _, err := a.db.Exec(q); err != nil {
+					t.Fatal(err)
+				}
+			}
+			a.network = nil
+		}, nil, true, true, "je opozvano; ponovno ga može primiti samo računalo s ključem mreže"},
+		{"pozivatelju je članstvo isteklo", "prima", "prima", func(t *testing.T, _, b *Service) {
+			b.network = osnivac.network // drži ključ mreže, a članstva nema
+			for _, q := range []string{`DELETE FROM memberships`, `DELETE FROM record_versions WHERE entity = 'memberships'`} {
+				if _, err := b.db.Exec(q); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}, nil, true, false, "pokreni uparivanje s ovog računala, ili ondje obnovi članstvo"},
+	} {
+		t.Run(k.ime, func(t *testing.T) {
+			ured := strings.ReplaceAll(k.ime, " ", "-")
+			a, b := uloge[k.pozvani](t, osnivac, "pozvani-"+ured), uloge[k.zove](t, osnivac, "zove-"+ured)
+			if k.prije != nil {
+				k.prije(t, a, b)
+			}
+			naA, naB := dogovoreno(t, a, b)
+			if k.nakonKoda != nil {
+				k.nakonKoda(t, a, b)
+			}
+			prijeA, prijeB := zapisaClanstva(t, a, b.node.ID), zapisaClanstva(t, b, a.node.ID)
+			chA, chB := potvrdi(a, naA.SAS, true, true), potvrdi(b, naB.SAS, true, k.osobaPozivatelja)
+			iA, iB := ishodOd(t, chA), ishodOd(t, chB)
+			i := iA
+			if k.gledaPozivatelja {
+				i = iB
+			}
+			if i.err != nil || i.out.Primljen || i.out.Ishod != IshodNijeClan || i.out.Greska == nil || !strings.Contains(i.out.Greska.Error(), k.razlog) {
+				t.Errorf("ishod: %+v", i)
+			}
+			if x, y := zapisaClanstva(t, a, b.node.ID), zapisaClanstva(t, b, a.node.ID); k.gledaPozivatelja && y != prijeB || !k.gledaPozivatelja && x != prijeA {
+				t.Errorf("zapisano članstvo: %d i %d, prije %d i %d", x, y, prijeA, prijeB)
+			}
+		})
+	}
+}
+
+// Opozvano računalo koje ključ mreže ponovno primi dobije novo članstvo.
+// Opoziv koji stigne dok se čeka potvrda zaustavi prijem.
+func TestUparivanjeOpozvanog(t *testing.T) {
+	a, b := rubnaMreza(t, "ured-a"), rubniCvor(t, "laptop-b")
+	staro := primiIzravno(t, a, rubniCvor(t, "tablet-c"))
+	prvo, err := a.izdajClanstvo(ctxRub, "laptop-b", b.javni())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.saveMembership(ctxRub, prvo); err != nil {
+		t.Fatal(err)
+	}
+	naA, naB := dogovoreno(t, a, b)
+	prije, err := a.opoziviPrijema(ctxRub, b.javni())
+	if err != nil || len(prije) != 0 {
+		t.Fatalf("opozivi: %v, %v", prije, err)
+	}
+	if _, err := a.RevokeMembership(ctxRub, "laptop-b"); err != nil {
+		t.Fatal(err)
+	}
+	zapisa := zapisaClanstva(t, a, "laptop-b")
+	if _, _, err := a.primiNakonPotvrde(ctxRub, naA, nil, prije); err == nil || !strings.Contains(err.Error(), "opozvano je dok se čekala potvrda") {
+		t.Errorf("opoziv dok se čekalo: %v", err)
+	}
+	if n := zapisaClanstva(t, a, "laptop-b"); n != zapisa {
+		t.Errorf("zapisa članstva %d, prije %d", n, zapisa)
+	}
+	chA, chB := potvrdi(a, naA.SAS, true, true), potvrdi(b, naB.SAS, true, true)
+	if i := ishodOd(t, chA); i.err != nil || i.out.Ishod != IshodPrimio {
+		t.Errorf("ponovni prijem opozvanog: %+v", i)
+	}
+	if i := ishodOd(t, chB); i.err != nil || i.out.Ishod != IshodUsaoUMrezu {
+		t.Errorf("opozvano računalo: %+v", i)
+	}
+	if m := b.myMembership(ctxRub); m == nil || m.Signature == prvo.Signature || a.provjeriClanstvo(ctxRub, a.network.Public, *m, b.javni()) != nil {
+		t.Errorf("članstvo nakon ponovnog prijema: %+v", m)
+	}
+	// članstvo vrijedi samo za svoje ime, i uz isti ključ
+	c, err := syncnet.ParsePublicKey(staro.DeviceKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if paket := (welcomePack{Mine: &staro}); !a.pokazaoClanstvo(ctxRub, paket, "tablet-c", c) || a.pokazaoClanstvo(ctxRub, paket, "tablet-d", c) {
+		t.Error("članstvo pod drugim imenom")
+	}
+}
+
+// Da smije primati, računalo kaže samo onome koga samo nazove. Onaj tko
+// nazove njega, i tko ga traži u lokalnoj mreži, to ne sazna.
+func TestCekanjeNeJavljaTkoPrima(t *testing.T) {
+	a, b := rubnaMreza(t, "ured-a"), rubniCvor(t, "laptop-b")
+	zadajPortUparivanja(a, slobodanPort(t))
+	if err := a.StartListening(); err != nil {
+		t.Fatal(err)
+	}
+	if m := a.beacon(); m.PairPort == 0 || len(m.Meta) != 0 {
+		t.Errorf("odgovor na traženje u mreži: %+v", m)
+	}
+	adresa := fmt.Sprintf("127.0.0.1:%d", a.ports.Pair)
+	var res *syncnet.PairResult
+	cekajDa(t, "poziv na uparivanje", func() bool {
+		r, err := syncnet.Dial(ctxRub, b.node.key, b.identity(), adresa)
+		res = r
+		return err == nil
+	})
+	if v, ima := res.Peer.Meta[syncnet.MetaPrima]; ima {
+		t.Errorf("pozvano računalo javlja da prima: %q", v)
+	}
+	if v := a.identityPozivatelja(ctxRub).Meta[syncnet.MetaPrima]; v != "1" {
+		t.Errorf("pozivatelj ne javlja da prima: %q", v)
+	}
+
+	// obje strane odbiju, da nijedna ne čeka istek roka
+	cekajDa(t, "poziv čeka odluku", func() bool { return a.PairStatus().Pending })
+	odbio := make(chan error, 1)
+	go func() { _, err := a.ConfirmPair(ctxRub, "", false, false); odbio <- err }()
+	if ok, _, err := res.Finish(false, nil); ok || err != nil {
+		t.Errorf("odbijanje: %v, %v", ok, err)
+	}
+	if err := <-odbio; err != nil {
+		t.Error(err)
 	}
 }

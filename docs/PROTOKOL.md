@@ -177,19 +177,23 @@ jedan za drugim.
    dok obje strane ne potvrde.
 
    Strana koja drugu prima u mrežu svoj `Confirm` šalje tek kad stigne
-   `Confirm` druge strane s `approved` true. Tek tada izda članstvo, zapiše
-   ga i pošalje. Ako je druga strana već članica ili je u drugoj mreži,
-   članstvo se ne izdaje. Kad druga strana odbije, ili zapis ne uspije,
-   odgovor je `approved` false. Zapisano članstvo ostaje i kad se veza nakon
-   toga prekine, a ponovno uparivanje preda isto dok mu rok nije blizu.
+   `Confirm` druge strane s `approved` true. Tek tada izda članstvo,
+   zapiše ga i pošalje. Ako je druga strana već članica ili je u drugoj
+   mreži, članstvo se ne izdaje. Računalo koje je pravo primanja u
+   međuvremenu izgubilo potvrdi bez `for_you`. Kad druga strana odbije,
+   ili zapis ne uspije, odgovor je `approved` false. Zapisano članstvo
+   ostaje i kad se veza nakon toga prekine, a ponovno uparivanje preda
+   isto dok mu rok nije blizu.
 
    Da obje strane ne bi čekale jedna drugu, pozivatelj koji smije primati
-   članove to najavi u svom `Hello`: `meta` ima ključ `prima` s vrijednošću
-   `1`. Pozivatelj čeka samo ako je to najavio. Pozvana strana čeka samo ako
-   pozivatelj to nije najavio. Tko ne čeka, šalje `Confirm` čim njegov čovjek
-   odluči, i bez `for_you`. Pozvana strana ne najavljuje ništa, jer njezin
-   `Hello` dobije svatko tko se spoji. Najava je tvrdnja i ne daje nikakvo
-   pravo. Program koji je ne zna uvijek šalje prvi.
+   članove to najavi u svom `Hello`: `meta` ima ključ `prima` s
+   vrijednošću `1`. To ime u `meta` pripada protokolu, pa ga aplikacija ne
+   smije koristiti za svoje podatke. Pozivatelj čeka samo ako je to
+   najavio. Pozvana strana čeka samo ako pozivatelj to nije najavio. Tko
+   ne čeka, šalje `Confirm` čim njegov čovjek odluči, i bez `for_you`.
+   Pozvana strana ne najavljuje ništa, jer njezin `Hello` dobije svatko
+   tko se spoji. Najava je tvrdnja i ne daje nikakvo pravo. Program koji
+   je ne zna uvijek šalje prvi.
 
 `payload` u `Confirm` nosi ono što uparivanje predaje. To je JSON objekt,
 a prazna polja izostaju:

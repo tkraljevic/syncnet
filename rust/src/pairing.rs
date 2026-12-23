@@ -236,6 +236,10 @@ pub enum PairingError {
     /// `PairingSessionSlot::take_pending`: the code the person saw is not the code of the
     /// pairing that waits. That pairing keeps waiting.
     OtherCode,
+    /// `finish_after_peer` on a side that must not wait (`waits_for_peer`): in this pairing
+    /// only the other side may admit members. The other side was told that the pairing is
+    /// refused.
+    MustNotWait,
     /// `finish_after_peer`: the application could not put its payload together. The other
     /// side was told that the pairing is refused.
     Application(String),
@@ -263,6 +267,9 @@ impl fmt::Display for PairingError {
             Self::Superseded => write!(f, "pairing was interrupted in the meantime"),
             Self::NoPendingPairing => write!(f, "no pairing waits for a decision"),
             Self::OtherCode => write!(f, "the code is not the code of the waiting pairing"),
+            Self::MustNotWait => {
+                write!(f, "in this pairing only the other side may admit members")
+            }
             Self::Application(m) => write!(f, "pairing was not completed: {m}"),
         }
     }
@@ -551,9 +558,11 @@ impl<S> PendingPairing<S>
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
-    /// Sends this side's decision, then reads the other's. A side that admits the other into
-    /// the network uses [`Self::finish_after_peer`] instead, so that a membership is issued
-    /// only once the other side has confirmed.
+    /// Sends this side's decision, then reads the other's.
+    ///
+    /// Do not send a new membership this way: it would leave before the other side has
+    /// confirmed. A side that admits the other into the network uses
+    /// [`Self::finish_after_peer`].
     pub async fn finish<T: Serialize>(
         mut self,
         approved: bool,
@@ -597,6 +606,9 @@ where
     /// `compose` fails, the other side is told that the pairing is refused and the error
     /// comes back as [`PairingError::Application`]. An error after `compose` means that it
     /// is not known whether the payload arrived; what was recorded stays.
+    ///
+    /// On a side that must not wait ([`Self::waits_for_peer`]) the pairing is refused and
+    /// the error is [`PairingError::MustNotWait`]: otherwise both sides could wait.
     pub async fn finish_after_peer<T, F, Fut>(
         mut self,
         compose: F,
@@ -618,6 +630,10 @@ where
         Fut: Future<Output = Result<Option<T>, String>>,
     {
         let refusal = confirm_bytes::<()>(false, None)?;
+        if !self.waits_for_peer(true) {
+            let _ = within_confirm_timeout(self.send_confirm(&refusal)).await;
+            return Err(PairingError::MustNotWait);
+        }
         let theirs = within_confirm_timeout(self.read_confirm()).await?;
         if !theirs.approved {
             // the other side waits for an answer; the outcome is a refusal either way
@@ -1458,6 +1474,25 @@ mod tests {
             a.await.unwrap(),
             Err(PairingError::Application("the ledger is full".to_owned()))
         );
+    }
+
+    #[tokio::test]
+    async fn a_side_that_must_not_wait_refuses_instead() {
+        let announces = BTreeMap::from([(META_ADMITS.to_owned(), "1".to_owned())]);
+        for (caller_meta, listener_waits) in [(announces, true), (BTreeMap::new(), false)] {
+            let [caller, listener] = agreed([caller_meta, BTreeMap::new()]).await;
+            let (wrong, other) = if listener_waits {
+                (listener, caller)
+            } else {
+                (caller, listener)
+            };
+            let other = tokio::spawn(other.finish(true, None::<&u8>));
+            let outcome = wrong
+                .finish_after_peer(|_| async { panic!("composed") as Result<Option<u8>, String> })
+                .await;
+            assert_eq!(outcome, Err(PairingError::MustNotWait));
+            assert!(!other.await.unwrap().unwrap().approved);
+        }
     }
 
     #[tokio::test]

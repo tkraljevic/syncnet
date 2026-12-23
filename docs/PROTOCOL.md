@@ -200,19 +200,21 @@ JSON objects, one after another.
    only after the other side's `Confirm` with `approved` true has arrived.
    Only then does it issue the membership, record it and send it. If the
    other side is already a member or is in another network, no membership
-   is issued. When the other side refuses, or recording fails, the answer
-   is `approved` false. A recorded membership stays even if the connection
-   breaks after that, and pairing again hands over the same one as long as
-   its expiry is not near.
+   is issued. If the computer has lost the right to admit in the meantime,
+   it confirms without `for_you`. When the other side refuses, or
+   recording fails, the answer is `approved` false. A recorded membership
+   stays even if the connection breaks after that, and pairing again hands
+   over the same one as long as its expiry is not near.
 
    So that the two sides do not wait for each other, a caller that may
    admit members announces this in its `Hello`: `meta` has the key `prima`
-   with the value `1`. The caller waits only if it announced this. The
-   callee waits only if the caller did not announce it. The side that does
-   not wait sends `Confirm` as soon as its person decides, and without
-   `for_you`. The callee announces nothing, because anyone who connects
-   gets its `Hello`. The announcement is a claim and grants no right. A
-   program that does not know it always sends first.
+   with the value `1`. That name in `meta` belongs to the protocol, so the
+   application must not use it for its own data. The caller waits only if
+   it announced this. The callee waits only if the caller did not announce
+   it. The side that does not wait sends `Confirm` as soon as its person
+   decides, and without `for_you`. The callee announces nothing, because
+   anyone who connects gets its `Hello`. The announcement is a claim and
+   grants no right. A program that does not know it always sends first.
 
 `payload` in `Confirm` carries what pairing hands over. It is a JSON
 object, and empty fields are omitted:

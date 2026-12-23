@@ -282,7 +282,7 @@ func (s *Service) PrimiZahtjev(ctx context.Context, raw []byte, kod string, sOvl
 	network := s.network
 	s.mu.Unlock()
 	if network == nil {
-		return nil, errors.New("ovaj čvor nije ni u jednoj mreži")
+		return nil, errNemaMreze
 	}
 	pub, _ := syncnet.ParsePublicKey(z.Kljuc) // ProcitajZahtjev ga je provjerio
 	ovlast, cvorovi, err := s.prijeUpisaPrimljenog(ctx, *network, z.Cvor, pub, sOvlascu)

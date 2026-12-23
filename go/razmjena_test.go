@@ -188,6 +188,51 @@ func TestARefusalHandsOverNothing(t *testing.T) {
 	}
 }
 
+// Only one side may wait for the other: the caller when it announced that it
+// admits members, the listener when the caller did not. The other side is
+// refused at once instead of leaving both to wait.
+func TestOnlyOneSideWaitsForTheOther(t *testing.T) {
+	for _, announced := range []bool{true, false} {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		caller := Identity{Protocol: "testproto", DeviceID: "B"}
+		if announced {
+			caller.Meta = map[string]string{MetaPrima: "1"}
+		}
+		// what the listener says about itself does not count
+		listened, addr := cekajUparivanje(t, ctx, newKey(t), Identity{Protocol: "testproto", DeviceID: "A", Meta: map[string]string{MetaPrima: "1"}})
+		dialled, err := Dial(ctx, newKey(t), caller, addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := <-listened
+		if got.err != nil {
+			t.Fatal(got.err)
+		}
+		if !dialled.Pozvao() || got.res.Pozvao() {
+			t.Error("each side must know who called")
+		}
+		waits, other := got.res, dialled
+		if announced {
+			waits, other = dialled, got.res
+		}
+		if !waits.CekaDrugu(true) || waits.CekaDrugu(false) || other.CekaDrugu(true) {
+			t.Errorf("announced %v: the wrong side waits", announced)
+		}
+		refused := make(chan bool, 1)
+		go func() {
+			ok, _, err := waits.Finish(true, nil)
+			refused <- !ok && err == nil
+		}()
+		if _, _, err := other.FinishNakonDruge(func(json.RawMessage) (any, error) {
+			t.Error("composed on the side that must not wait")
+			return nil, nil
+		}); !errors.Is(err, ErrNeCeka) || !<-refused {
+			t.Errorf("announced %v: want ErrNeCeka and a refusal, got %v", announced, err)
+		}
+	}
+}
+
 // Devices of different applications never pair, and would not even show
 // matching codes if they did.
 func TestDevicesOfAnotherProtocolAreRefused(t *testing.T) {

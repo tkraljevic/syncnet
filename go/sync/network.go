@@ -377,7 +377,7 @@ func trenuciOpozivaClanstva(sada time.Time, kljucevi []string, clanstva []syncne
 func (s *Service) zaOpozivClana(ctx context.Context, nodeID string) (opozivClana, error) {
 	p, err := s.ucitajClanstva(ctx)
 	if errors.Is(err, errNijeClan) {
-		return opozivClana{}, fmt.Errorf("ovaj čvor nije ni u jednoj mreži")
+		return opozivClana{}, errNemaMreze
 	}
 	if err != nil {
 		return opozivClana{}, err
@@ -673,13 +673,13 @@ func procitajDobrodoslicu(raw json.RawMessage) (p welcomePack, err error) {
 	return p, nil
 }
 
-// pokazaoClanstvo javlja nosi li paket druge strane s ključem kljuc njezino
-// valjano članstvo ove mreže
-func (s *Service) pokazaoClanstvo(ctx context.Context, p welcomePack, kljuc ed25519.PublicKey) bool {
+// pokazaoClanstvo javlja nosi li paket druge strane, računala id s ključem
+// kljuc, njezino valjano članstvo ove mreže pod tim imenom
+func (s *Service) pokazaoClanstvo(ctx context.Context, p welcomePack, id string, kljuc ed25519.PublicKey) bool {
 	s.mu.Lock()
 	network := s.network
 	s.mu.Unlock()
-	return network != nil && p.Mine != nil && s.provjeriClanstvo(ctx, network.Public, *p.Mine, kljuc) == nil
+	return network != nil && p.Mine != nil && p.Mine.DeviceID == id && s.provjeriClanstvo(ctx, network.Public, *p.Mine, kljuc) == nil
 }
 
 // acceptWelcome obrađuje paket druge strane nakon uspješnog uparivanja.
@@ -714,7 +714,7 @@ func (s *Service) acceptWelcome(ctx context.Context, raw json.RawMessage, peerID
 	if theirs.NetworkKey != "" && theirs.NetworkKey != ourKey {
 		return PairOutcome{}, fmt.Errorf("čvor %s pripada drugoj mreži (%q) — ne može biti član naše", peerID, theirs.NetworkName)
 	}
-	if s.pokazaoClanstvo(ctx, theirs, peerKey) {
+	if s.pokazaoClanstvo(ctx, theirs, peerID, peerKey) {
 		_ = s.saveMembership(ctx, *theirs.Mine) // već je član; potvrda stiže i razmjenom
 		return PairOutcome{Member: true, Ishod: IshodVecClan}, nil
 	}
