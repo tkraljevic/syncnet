@@ -178,6 +178,9 @@ func (s *Service) ImportFile(ctx context.Context, path string) (ImportReport, er
 	if err := s.upisiPotvrdeIzPoruke(ctx, stiglo, versions, s.uzmiBravu); err != nil {
 		return rep, err
 	}
+	if krive, err = s.kojihNema(ctx, krive); err != nil {
+		return rep, err
+	}
 	odluke := odlukeUvoza{ograda: s.ogradaSada(), cekaju: cekaju}.uzKrive(krive, nil)
 	rep.Applied, err = s.uveziSRupama(ctx, versions, s.promjenaUvoza(ctx, versions, odluke, rupeIzArhive(ctx, in, versions)))
 	return rep, err

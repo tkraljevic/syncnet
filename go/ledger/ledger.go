@@ -308,6 +308,9 @@ func (r *Recorder) write(ctx context.Context, tx Execer, channel, entity, entity
 // Potpisuje se točno ono što ide u knjigu, i vrijeme koje se upisuje;
 // vlastita verzija je primljena kad je nastala.
 func (r *Recorder) upisiVlastitu(ctx context.Context, tx Execer, v Version) error {
+	if !IspravnoVrijeme(v.CreatedAt) {
+		return fmt.Errorf("verzija %s/%s: %w", v.Entity, v.EntityID, ErrVrijemeIzvan)
+	}
 	potpis, kljuc, err := r.potpisi(v)
 	if err != nil {
 		return err
@@ -556,18 +559,19 @@ func (r *Recorder) Count(ctx context.Context) (map[string]int, error) {
 
 const columns = `version_id, entity, entity_id, node_id, supersedes, archived, payload, created_at, schema_version, channel, potpis, kljuc_autora`
 
-// izvanGodina je uvjet za retke čije je vrijeme nastanka izvan godina koje
-// baza zna pročitati, isto što i jeIzvanGodina
-const izvanGodina = `(created_at GLOB '-[0-9]*' OR created_at GLOB '[0-9][0-9][0-9][0-9][0-9]*')`
+// izvanGodina je uvjet za retke čije je vrijeme nastanka izvan godina od 1.
+// do 9999. (IspravnoVrijeme), isto što i jeIzvanGodina
+const izvanGodina = `(created_at GLOB '-[0-9]*' OR created_at GLOB '0000-*' OR created_at GLOB '[0-9][0-9][0-9][0-9][0-9]*')`
 
 // UvjetVremena je uvjet za retke knjige čije se vrijeme nastanka
-// (stupac created_at, po potrebi s nadimkom tablice) da pročitati. Redak
-// koji ga ne ispunjava mogao je ući prije nego što je knjiga vrijeme
-// provjeravala. Ostaje u knjizi kakav jest, a svuda se ponaša kao verzija
-// koju razmjena odbije: ne šalje se, ne pomiče granicu i ne odlučuje koja
-// je verzija zapisa zadnja. Upit koji sam traži zadnju verziju mora ga
-// imati. Ne treba ga upit koji čita sadržaj potpisan sam za sebe (članstvo,
-// ovlast, opoziv): on vrijedi i iz verzije koja ne ulazi u knjigu.
+// (stupac created_at, po potrebi s nadimkom tablice) da pročitati i u
+// godinama je od 1. do 9999. (IspravnoVrijeme). Redak koji ga ne ispunjava
+// mogao je ući prije nego što je knjiga vrijeme provjeravala. Ostaje u
+// knjizi kakav jest, a svuda se ponaša kao verzija koju razmjena odbije: ne
+// šalje se, ne pomiče granicu i ne odlučuje koja je verzija zapisa zadnja.
+// Upit koji sam traži zadnju verziju mora ga imati. Ne treba ga upit koji
+// čita sadržaj potpisan sam za sebe (članstvo, ovlast, opoziv): on vrijedi i
+// iz verzije koja ne ulazi u knjigu.
 func UvjetVremena(stupac string) string {
 	return `NOT ` + strings.ReplaceAll(izvanGodina, "created_at", stupac)
 }
@@ -580,15 +584,15 @@ func zadnjaZapisa(t string) string {
 }
 
 // jeIzvanGodina: tekst je vrijeme koje je upisao program, ali godine prije
-// 0. ili nakon 9999.
+// 1. ili nakon 9999.
 func jeIzvanGodina(tekst string) bool {
 	godina := strings.TrimPrefix(tekst, "-")
 	znamenaka := len(godina) - len(strings.TrimLeft(godina, "0123456789"))
-	return znamenaka > 4 || znamenaka > 0 && godina != tekst
+	return znamenaka > 4 || znamenaka > 0 && godina != tekst || strings.HasPrefix(tekst, "0000-")
 }
 
-// errNecitljivoVrijeme: redak knjige ima vrijeme nastanka izvan godina koje
-// baza zna pročitati. Takav je mogao ući prije nego što je knjiga vrijeme
+// errNecitljivoVrijeme: redak knjige ima vrijeme nastanka izvan godina od 1.
+// do 9999. Takav je mogao ući prije nego što je knjiga vrijeme
 // provjeravala (IspravnoVrijeme).
 var errNecitljivoVrijeme = errors.New("vrijeme nastanka verzije ne da se pročitati")
 
@@ -643,7 +647,7 @@ func procitajVerziju(rows *sql.Rows, dodatni ...any) (Version, error) {
 }
 
 // VrijemeIzBaze čita stupac vremena u T. Kad u stupcu stoji tekst koji
-// nije čitljivo vrijeme (npr. godina izvan IspravnoVrijeme), Scan ne vrati
+// nije vrijeme, ili vrijeme izvan godina IspravnoVrijeme, Scan ne vrati
 // grešku, nego taj tekst stavi u Necitljivo, a T ne dira: pozivatelj tada
 // odluči o tom jednom retku. NULL i druge vrste su i dalje greška.
 type VrijemeIzBaze struct {
@@ -651,7 +655,7 @@ type VrijemeIzBaze struct {
 	Necitljivo string
 }
 
-// IzvanGodina: vrijeme je nečitljivo zato što mu je godina prije 0. ili
+// IzvanGodina: vrijeme je nečitljivo zato što mu je godina prije 1. ili
 // nakon 9999., a ne zato što u stupcu stoji nešto drugo
 func (v VrijemeIzBaze) IzvanGodina() bool { return jeIzvanGodina(v.Necitljivo) }
 
@@ -659,6 +663,10 @@ func (v VrijemeIzBaze) IzvanGodina() bool { return jeIzvanGodina(v.Necitljivo) }
 func (v *VrijemeIzBaze) Scan(vrijednost any) error {
 	switch x := vrijednost.(type) {
 	case time.Time:
+		if !IspravnoVrijeme(x) { // godinu 0 baza zna pročitati
+			v.Necitljivo = x.UTC().String()
+			return nil
+		}
 		*v.T, v.Necitljivo = x, ""
 	case string:
 		v.Necitljivo = cmp.Or(x, "prazno")

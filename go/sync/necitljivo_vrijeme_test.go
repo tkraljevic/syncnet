@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tkraljevic/syncnet/go"
 	"github.com/tkraljevic/syncnet/go/ledger"
 )
 
@@ -22,7 +23,13 @@ var nakraj = time.Date(9999, 12, 31, 23, 30, 0, 0, time.FixedZone("", -5*3600))
 // je upisao program koji ga nije provjeravao
 func necitljivoU(t *testing.T, s *Service, id string) {
 	t.Helper()
-	res, err := s.db.Exec(`UPDATE record_versions SET created_at = ? WHERE version_id = ?`, nakraj.UTC(), id)
+	nastalaU(t, s, id, nakraj)
+}
+
+// nastalaU upiše verziji u knjizi čvora vrijeme nastanka kad
+func nastalaU(t *testing.T, s *Service, id string, kad time.Time) {
+	t.Helper()
+	res, err := s.db.Exec(`UPDATE record_versions SET created_at = ? WHERE version_id = ?`, kad.UTC(), id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -277,34 +284,36 @@ func TestUzKriveSamoPraceniKanali(t *testing.T) {
 // Opoziv i članstvo koji su u knjizi samo u verziji s nečitljivim vremenom
 // vrijede, ali drugima ne idu, pa ih računalo upiše kao svoju verziju
 func TestPotvrdaSamoUNecitljivojVerziji(t *testing.T) {
-	osn, cl := mrezaPotvrda(t, "laptop-b", "laptop-d")
-	b, d := cl[0], cl[1]
-	x := rubniCvor(t, "laptop-x")
-	m, err := osn.network.Admit("laptop-x", x.javni(), "ured-a", MembershipValidity)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, k := range []struct {
-		entitet string
-		v       ledger.Version
-	}{
-		{EntityMemberships, clanstvoUVerziji(t, m)},
-		{EntityOpozivi, opozivUVerziji(t, OpozivClanstva, d, osn, true)},
-	} {
-		upisiStalno(t, b, k.v)
-		necitljivoU(t, b, k.v.VersionID)
-		prije := len(verzijeEntiteta(t, b, k.entitet))
-		for range 2 {
-			if err := b.potvrdeZaTest(k.v); err != nil {
-				t.Fatal(err)
+	for _, kad := range []time.Time{nakraj, time.Date(0, 6, 1, 0, 0, 0, 0, time.UTC)} {
+		osn, cl := mrezaPotvrda(t, "laptop-b", "laptop-d")
+		b, d := cl[0], cl[1]
+		x := rubniCvor(t, "laptop-x")
+		m, err := osn.network.Admit("laptop-x", x.javni(), "ured-a", MembershipValidity)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, k := range []struct {
+			entitet string
+			v       ledger.Version
+		}{
+			{EntityMemberships, clanstvoUVerziji(t, m)},
+			{EntityOpozivi, opozivUVerziji(t, OpozivClanstva, d, osn, true)},
+		} {
+			upisiStalno(t, b, k.v)
+			nastalaU(t, b, k.v.VersionID, kad)
+			prije := len(verzijeEntiteta(t, b, k.entitet))
+			for range 2 {
+				if err := b.potvrdeZaTest(k.v); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if n := len(verzijeEntiteta(t, b, k.entitet)) - prije; n != 1 {
+				t.Errorf("%s: upisano %d", k.entitet, n)
 			}
 		}
-		if n := len(verzijeEntiteta(t, b, k.entitet)) - prije; n != 1 {
-			t.Errorf("%s: upisano %d", k.entitet, n)
+		if pusta(t, b, d) || !pusta(t, b, x) {
+			t.Error("opozvano računalo je član, ili primljeno nije")
 		}
-	}
-	if pusta(t, b, d) || !pusta(t, b, x) {
-		t.Error("opozvano računalo je član, ili primljeno nije")
 	}
 }
 
@@ -435,5 +444,89 @@ func TestBrisanjeIRupeUzNecitljivu(t *testing.T) {
 	}
 	if m := c.ispodUKnjizi(ctxRub, map[string]baceno{kljucDrugog: {najmanja: izmedju.VersionID, najveca: izmedju.VersionID}}); m[kljucDrugog] != tijekD1 {
 		t.Errorf("ispod u knjizi: %v", m)
+	}
+}
+
+// Isti zapis s nemogućim vremenom u knjizi dvaju računala, kao zadnja
+// verzija: sva pokazuju istu, zadnju ispravnu, i ona ostaje i nakon
+// sažimanja, pa je dobije i računalo koje dođe poslije.
+func TestIstaZadnjaUzNemoguceVrijeme(t *testing.T) {
+	for ime, kad := range map[string]time.Time{"godina 10000": nakraj, "godina 0": time.Date(0, 6, 1, 0, 0, 0, 0, time.UTC)} {
+		t.Run(ime, func(t *testing.T) {
+			_, cl := mrezaPotvrda(t, "laptop-a", "laptop-b", "laptop-c", "laptop-d")
+			a, b, c, d := cl[0], cl[1], cl[2], cl[3]
+			prije := time.Now().Add(-60 * 24 * time.Hour)
+			dobra := potpisanaProbe(t, a.node.key, "laptop-a", entitetProbe, "z-1", `{"a":"dobra"}`)
+			dobra.CreatedAt = prije.UTC()
+			var err error
+			if dobra.Potpis, dobra.KljucAutora, err = syncnet.PotpisiVerziju(a.node.key, Protocol, PodaciVerzije(dobra)); err != nil {
+				t.Fatal(err)
+			}
+			losa := potpisanaProbe(t, a.node.key, "laptop-a", entitetProbe, "z-1", `{"a":"losa"}`)
+			iza := potpisanaProbe(t, a.node.key, "laptop-a", entitetProbe, "z-2", `{"a":"iza"}`)
+			for _, s := range []*Service{a, b} {
+				if n, err := s.rec.Apply(ctxRub, []ledger.Version{dobra, losa, iza}); n != 3 || err != nil {
+					t.Fatal(n, err)
+				}
+				nastalaU(t, s, losa.VersionID, kad)
+			}
+			razgovaraj(t, c, a)
+			for _, s := range []*Service{a, b} {
+				if _, err := s.rec.Compact(ctxRub, time.Now().Add(-24*time.Hour)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			razgovaraj(t, b, a)
+			razgovaraj(t, d, a)
+			for _, s := range []*Service{a, b, c, d} {
+				if v, err := s.rec.Latest(ctxRub, entitetProbe, "z-1"); err != nil || v == nil || v.VersionID != dobra.VersionID {
+					t.Errorf("%s: zadnja %+v, %v", s.node.ID, v, err)
+				}
+			}
+		})
+	}
+}
+
+// Uvoz pokvarene kopije verzije koju računalo već ima ispravnu ne upiše joj
+// da je odbijena: za nju i dalje jamči drugima.
+func TestUvozPokvareneKopijeKojuIma(t *testing.T) {
+	osn, cl := mrezaPotvrda(t, "laptop-b")
+	b := cl[0]
+	var sve []ledger.Version
+	for _, z := range []string{"prva", "losa", "treca"} {
+		sve = append(sve, potpisanaProbe(t, osn.node.key, "ured-a", entitetProbe, z, `{"a":1}`))
+	}
+	for _, s := range []*Service{osn, b} {
+		if n, err := s.rec.Apply(ctxRub, sve); n != 3 || err != nil {
+			t.Fatal(n, err)
+		}
+	}
+	if _, err := osn.db.Exec(`UPDATE record_versions SET payload = '{"a":2}' WHERE entity_id = 'losa'`); err != nil {
+		t.Fatal(err)
+	}
+	put := filepath.Join(t.TempDir(), "arhiva.db")
+	if _, err := osn.ExportFile(ctxRub, put, []string{""}); err != nil {
+		t.Fatal(err)
+	}
+	_, paket := izvezi(t, osn, CopObuhvat{}, []string{""}, false)
+	for ime, uvezi := range map[string]func() error{
+		"arhiva": func() error { _, err := b.ImportFile(ctxRub, put); return err },
+		"paket":  func() error { _, err := b.UveziCop(ctxRub, paket); return err },
+	} {
+		if err := uvezi(); err != nil {
+			t.Fatal(ime, err)
+		}
+		if k := rupeCvora(t, b)["ured-a"]; k.odbijeno != (raspon{}) {
+			t.Errorf("%s: %v", ime, k)
+		}
+	}
+	if v, err := b.rec.Latest(ctxRub, entitetProbe, "losa"); err != nil || string(v.Payload) != `{"a":1}` {
+		t.Errorf("ispravna verzija: %+v, %v", v, err)
+	}
+	if _, err := b.db.Exec(`DROP TABLE record_versions`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.kojihNema(ctxRub, sve); err == nil {
+		t.Error("greška čitanja knjige nije javljena")
 	}
 }

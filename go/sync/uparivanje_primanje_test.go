@@ -5,6 +5,7 @@ package sync
 
 import (
 	"crypto/ed25519"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -603,6 +604,35 @@ func TestPorukaONovomOpozivu(t *testing.T) {
 	}
 }
 
+// Novi opoziv prepoznaje se po oznaci izračunatoj iz sadržaja, a ne po
+// upisanoj
+func TestNoviOpozivPoIzracunatojOznaci(t *testing.T) {
+	a, laptop := rubnaMreza(t, "ured-a"), rubniCvor(t, "laptop-c")
+	primiIzravno(t, a, laptop)
+	if _, err := a.RevokeMembership(ctxRub, "laptop-c"); err != nil {
+		t.Fatal(err)
+	}
+	prije, err := a.opoziviPrijema(ctxRub, laptop.javni())
+	if err != nil || len(prije) == 0 {
+		t.Fatal(prije, err)
+	}
+	kad := time.Now().UTC().Truncate(time.Second).Add(time.Second)
+	novi := Opoziv{Vrsta: OpozivClanstva, NodeID: "laptop-c", PublicKey: laptop.node.PublicKey(), IssuedAt: kad, OpozvanoAt: kad, Opozvao: "ured-a"}.Potpisi(a.network.Private())
+	if novi.ID == prije[0] {
+		t.Fatal("ista oznaka")
+	}
+	if _, err := a.db.Exec(`DELETE FROM opozivi`); err != nil {
+		t.Fatal(err)
+	}
+	novi.ID = prije[0]
+	if err := a.uTransakciji(ctxRub, func(tx *sql.Tx) error { return a.upisiOpoziv(ctxRub, tx, novi) }); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.provjeriNoviOpoziv(ctxRub, "laptop-c", laptop.javni(), prije); err == nil {
+		t.Error("novi opoziv nije javljen")
+	}
+}
+
 // Računalo koje je u mreži, a nema valjano članstvo, dobije ga ponovnim
 // uparivanjem i zapiše ga. Tuđe, starije i neispravno članstvo ne zapiše.
 func TestNovoClanstvoUPoznatojMrezi(t *testing.T) {
@@ -636,6 +666,17 @@ func TestNovoClanstvoUPoznatojMrezi(t *testing.T) {
 		if _, err := d.db.Exec(q); err != nil {
 			t.Fatal(err)
 		}
+	}
+	// kasnije izdano članstvo istog imena, ali drugog ključa, ne sprječava upis
+	zadnje := izdaj("laptop-d", d.javni())
+	if tudjiKljuc, err := a.network.AdmitOd("laptop-d", b.javni(), "ured-a", time.Now().Add(time.Minute), MembershipValidity); err != nil {
+		t.Fatal(err)
+	} else if err := d.saveMembership(ctxRub, tudjiKljuc); err != nil {
+		t.Fatal(err)
+	}
+	d.spremiNovijeVlastito(ctxRub, a.network.Public, zadnje)
+	if n := zapisaClanstva(t, d, "laptop-d"); n != 2 {
+		t.Errorf("zapisa vlastitog članstva uz tuđi ključ: %d", n)
 	}
 	if d.spremiNovijeVlastito(ctxRub, a.network.Public, izdaj("tablet-c", d.javni())); zapisaClanstva(t, d, "tablet-c") != 0 {
 		t.Error("zapisano je članstvo pod tuđim imenom")

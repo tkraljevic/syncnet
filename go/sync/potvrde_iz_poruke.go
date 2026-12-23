@@ -226,7 +226,7 @@ func (s *Service) primateljiZaOpoziv(ctx context.Context, poznata *poznataClanst
 // (clanstvaKojaIdu) ni upis (dolaze) nemaju ni njega, ni isto tako ili kasnije izdano istog
 // računala i ključa koje još vrijedi. Od više takvih u poruci uzima se
 // zadnje izdano. Prijepisi istog članstva gledaju se jednom, i u poruci i u
-// knjizi: poslati ih može bilo koji član, koliko hoće.
+// knjizi.
 func (s *Service) clanstvaKojihNema(ctx context.Context, mreza ed25519.PublicKey, izPoruke, dolaze []syncnet.Membership) ([]syncnet.Membership, error) {
 	uKnjizi, err := s.clanstvaKojaIdu(ctx)
 	if err != nil {
@@ -295,16 +295,14 @@ func uUTC(m syncnet.Membership) syncnet.Membership {
 }
 
 // uIzdanomObliku je članstvo onako kako ga piše onaj tko ga izdaje: vremena
-// u UTC-u i na sekundu, a potpisi u uobičajenom base64. Potpis ne pokriva
-// ni zonu, ni dijelove sekunde, ni vlastiti zapis, pa bi inače isto
-// članstvo moglo stići u bezbroj oblika, i svaki bi ušao u knjigu.
+// u UTC-u i na sekundu, a vlastiti potpis u uobičajenom base64. Zapis
+// potpisa ovlasti ostaje kakav jest, jer ga potpis članstva pokriva.
 func uIzdanomObliku(m syncnet.Membership) syncnet.Membership {
 	m = uUTC(m)
 	m.IssuedAt, m.ExpiresAt = m.IssuedAt.Truncate(time.Second), m.ExpiresAt.Truncate(time.Second)
 	m.Signature = potpisUBase64(m.Signature)
 	if o := m.Primatelj; o != nil {
 		o.IssuedAt, o.ExpiresAt = o.IssuedAt.Truncate(time.Second), o.ExpiresAt.Truncate(time.Second)
-		o.Signature = potpisUBase64(o.Signature)
 	}
 	return m
 }
@@ -372,7 +370,7 @@ func (s *Service) upisiPrimljenoClanstvo(ctx context.Context, tx *sql.Tx, m sync
 }
 
 // redakJeNoviji: redak tablice je članstvo valjanog potpisa koje nije
-// izdano prije m. Redak piše svaki član, pa se bez potpisa ne gleda.
+// izdano prije m. Redak bez valjanog potpisa ne gleda se.
 func (s *Service) redakJeNoviji(redak, m syncnet.Membership) bool {
 	s.mu.Lock()
 	network := s.network

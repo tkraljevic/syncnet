@@ -1,10 +1,9 @@
 package sync
 
-// Vremena u potvrdama (članstvo, ovlast, opoziv). Tablice potvrda piše
-// svaka primljena verzija, a potpis se pri tom upisu ne provjerava, pa u
-// njima može stajati i vrijeme koje se iz baze više ne da pročitati. Ovo
-// računalo takva vremena ne upisuje, a jedan takav redak ne smije
-// zaustaviti čitanje ostalih.
+// Vremena u potvrdama (članstvo, ovlast, opoziv). Redak tablice s
+// vremenom koje se ne da pročitati preskoči se i jednom zapiše u dnevnik, a
+// ostali se čitaju; opoziv samo kad ga ispravnog ima knjiga. Ovo računalo
+// takva vremena ne upisuje.
 
 import (
 	"errors"

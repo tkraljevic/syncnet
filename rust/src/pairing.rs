@@ -1556,7 +1556,10 @@ mod tests {
                 .finish_after_peer(|_| async { panic!("composed") as Result<Option<u8>, String> })
                 .await;
             assert_eq!(outcome, Err(PairingError::MustNotWait));
-            assert!(!other.await.unwrap().unwrap().approved);
+            // the refusal goes out at once, so the connection may already be closed
+            // when the other side confirms: a refusal or an error, never approved
+            let other = other.await.unwrap();
+            assert!(!other.as_ref().is_ok_and(|r| r.approved), "{other:?}");
         }
     }
 
@@ -1611,6 +1614,53 @@ mod tests {
             matches!(outcome, Err(PairingError::AnswerNotAcknowledged(_))),
             "{outcome:?}"
         );
+    }
+
+    /// The caller confirms, sends `extra`, reads the answer and then leaves through `leave`.
+    async fn outcome_when_caller<F>(
+        extra: &'static [u8],
+        leave: impl FnOnce(ClientTlsStream<TcpStream>) -> F + Send + 'static,
+    ) -> Result<PairFinishResult, PairingError>
+    where
+        F: Future<Output = ()> + Send,
+    {
+        let [caller, listener] = agreed(Default::default()).await;
+        let mut stream = confirm_only(caller).await;
+        stream.write_all(extra).await.unwrap();
+        stream.flush().await.unwrap();
+        let caller = tokio::spawn(async move {
+            let mut answer = [0u8; 1];
+            stream.read_exact(&mut answer).await.unwrap();
+            leave(stream).await;
+        });
+        let outcome = listener
+            .finish_after_peer(|_| async { Ok(Some(1u8)) })
+            .await;
+        caller.await.unwrap();
+        outcome
+    }
+
+    async fn close(mut stream: ClientTlsStream<TcpStream>) {
+        stream.shutdown().await.unwrap();
+        let _ = stream.read_to_end(&mut Vec::new()).await;
+    }
+
+    #[tokio::test]
+    async fn a_connection_that_breaks_after_the_answer_is_not_an_acknowledgement() {
+        // dropped without the closing message of TLS
+        let outcome = outcome_when_caller(b"", |stream| async { drop(stream) }).await;
+        assert!(
+            matches!(outcome, Err(PairingError::AnswerNotAcknowledged(_))),
+            "{outcome:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn whitespace_after_the_confirmation_is_skipped() {
+        for extra in [&b""[..], b" \r\n"] {
+            let outcome = outcome_when_caller(extra, close).await;
+            assert!(outcome.as_ref().is_ok_and(|r| r.approved), "{outcome:?}");
+        }
     }
 
     #[tokio::test]

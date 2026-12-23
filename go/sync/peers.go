@@ -574,9 +574,8 @@ func scanPeer(scanner interface{ Scan(...any) error }) (Peer, error) {
 	return p, nil
 }
 
-// vrijemeCvora je neobavezno vrijeme iz zapisa čvora. Zapis piše svaki
-// član, a vremena su samo za prikaz, pa se vrijeme koje se ne da pročitati
-// uzima kao da ga nema: zbog njega ne smije nestati cijeli popis čvorova.
+// vrijemeCvora je neobavezno vrijeme iz zapisa čvora. Služi samo za prikaz,
+// pa se vrijeme koje se ne da pročitati uzima kao da ga nema.
 type vrijemeCvora struct{ kad *time.Time }
 
 // Scan je sql.Scanner
@@ -1245,8 +1244,8 @@ func (s *Service) primiUparenog(ctx context.Context, res *syncnet.PairResult, op
 	return &m, nil, nil
 }
 
-// opoziviPrijema su potpisi opoziva članstva ključa kljuc koji vrijede za
-// ovaj čvor: potpisao ih je ključ mreže ili ovaj čvor
+// opoziviPrijema su oznake (Opoziv.Oznaka) opoziva članstva ključa kljuc koji
+// vrijede za ovaj čvor: potpisao ih je ključ mreže ili ovaj čvor
 func (s *Service) opoziviPrijema(ctx context.Context, kljuc ed25519.PublicKey) ([]string, error) {
 	s.mu.Lock()
 	network := s.network
@@ -1258,7 +1257,7 @@ func (s *Service) opoziviPrijema(ctx context.Context, kljuc ed25519.PublicKey) (
 	var out []string
 	for _, op := range opozivi {
 		if op.Potpisao(network.Public, s.node.key.Public().(ed25519.PublicKey)) {
-			out = append(out, op.ID)
+			out = append(out, op.Oznaka())
 		}
 	}
 	return out, nil

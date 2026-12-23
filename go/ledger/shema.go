@@ -23,6 +23,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"reflect"
 	"sort"
 	"strings"
@@ -168,9 +169,10 @@ func spojiNepoznata(entity string, prethodna, tijelo []byte, payload any) []byte
 	if json.Unmarshal(prethodna, &stara) != nil || json.Unmarshal(tijelo, &nova) != nil || nova == nil {
 		return tijelo
 	}
+	nase := maps.Clone(nova) // bez prenesenih: dva prenesena smiju se razlikovati samo veličinom slova
 	dopunjeno := false
 	for k, v := range stara {
-		if imaIme(nova, k) || imaIme(poznata, k) || imaIme(ukinuta, k) {
+		if imaIme(nase, k) || imaIme(poznata, k) || imaIme(ukinuta, k) {
 			continue
 		}
 		nova[k] = v

@@ -442,6 +442,9 @@ func (s *Service) UveziCop(ctx context.Context, put string) (CopIzvjestaj, error
 	ispravne, krive, cekaju := s.preskociNeispravne(ctx, prijem{put: "uvoz"}, versions)
 	wanted, odluke := s.zaUvoz(ispravne, filter)
 	odluke.cekaju = cekaju
+	if krive, err = s.kojihNema(ctx, krive); err != nil {
+		return rep, err
+	}
 	odluke = odluke.uzKrive(krive, filter)
 	if err := s.upisiPotvrdeIzPoruke(ctx, versions, wanted, s.uzmiBravu); err != nil {
 		return rep, err

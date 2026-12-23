@@ -495,3 +495,59 @@ func TestVerzijaIzvanGodinaNeZaustaviRazmjenu(t *testing.T) {
 		t.Error("pokvarena arhiva uvezena je bez greške")
 	}
 }
+
+// Članstvo izdano uz ovlast čiji je potpis drukčije zapisan (prelomljen u dva
+// retka) vrijedi i upiše se jednom, s istim zapisom: potpis članstva ga pokriva.
+func TestClanstvoUzDrukcijeZapisanPotpisOvlasti(t *testing.T) {
+	osn, cl := mrezaPotvrda(t, "laptop-b", "primatelj-c")
+	b, c, x := cl[0], cl[1], rubniCvor(t, "laptop-x")
+	ovlast, err := osn.IzdajOvlast(ctxRub, "primatelj-c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ovlast.Signature = ovlast.Signature[:10] + "\n" + ovlast.Signature[10:]
+	m, err := syncnet.AdmitAs(c.node.key, ovlast, "laptop-x", x.javni(), MembershipValidity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := b.potvrdeZaTest(clanstvoUVerziji(t, m)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := zapisaClanstva(t, b, "laptop-x"); n != 1 || !pusta(t, b, x) {
+		t.Errorf("zapisa članstva %d", n)
+	}
+}
+
+// Pokvaren opoziv ispred ispravnog s istom oznakom, u istoj poruci, ne
+// zakloni ispravan
+func TestPokvarenOpozivIspredIspravnog(t *testing.T) {
+	osn, cl := mrezaPotvrda(t, "laptop-b", "laptop-x")
+	b, x := cl[0], cl[1]
+	v := opozivUVerziji(t, OpozivClanstva, x, osn, true)
+	op := opozivIz(t, v)
+	op.NodeID = "laptop-y"
+	prva := sOpozivom(t, potpisanaProbe(t, rubniCvor(t, "nepoznat").node.key, "nepoznat", EntityOpozivi, op.ID, "{}"), op)
+	if err := b.potvrdeZaTest(prva, v); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(verzijeEntiteta(t, b, EntityOpozivi)); n != 1 || pusta(t, b, x) {
+		t.Errorf("upisano opoziva %d, opozvano računalo je član: %v", n, pusta(t, b, x))
+	}
+}
+
+// Redak tablice s vremenom u godini 0 preskoči se kao i onaj nakon 9999., a
+// članstvo vrijedi iz knjige
+func TestRedakUGodiniNula(t *testing.T) {
+	osn, _ := mrezaPotvrda(t, "laptop-b", "laptop-x")
+	if _, err := osn.db.Exec(`UPDATE memberships SET issued_at = ? WHERE node_id = 'laptop-x'`, time.Date(0, 6, 1, 0, 0, 0, 0, time.UTC)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := osn.getMembership(ctxRub, "laptop-x"); !errors.As(err, new(*necitljivoVrijeme)) {
+		t.Errorf("redak: %v", err)
+	}
+	if m, err := osn.izabranoClanstvo(ctxRub, "laptop-x"); err != nil || m.IssuedAt.Year() < 2000 {
+		t.Errorf("članstvo: %+v, %v", m, err)
+	}
+}

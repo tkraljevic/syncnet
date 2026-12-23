@@ -3,9 +3,42 @@ package syncnet
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 )
+
+// Iza potvrde smiju stići samo razmaci: uz njih je uparivanje završeno, a uz
+// svaki drugi sadržaj nije
+func TestSadrzajIzaPotvrde(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	for visak, zelim := range map[string]bool{" \r\n": true, "x": false} {
+		ceka, adresa := cekajUparivanje(t, ctx, newKey(t), Identity{Protocol: "proba", DeviceID: "A"})
+		druga, err := Dial(ctx, newKey(t), Identity{Protocol: "proba", DeviceID: "B"}, adresa)
+		if err != nil {
+			t.Fatal(err)
+		}
+		prva := <-ceka
+		if prva.err != nil {
+			t.Fatal(prva.err)
+		}
+		if err := druga.posaljiPotvrdu(true, nil); err != nil {
+			t.Fatal(err)
+		}
+		ok, _, err := prva.res.FinishNakonDruge(func(json.RawMessage) (any, error) {
+			_, err := druga.conn.Write([]byte(visak))
+			go func() { // pročita odgovor pa zatvori vezu
+				_, _ = druga.conn.Read(make([]byte, 1024))
+				_ = druga.conn.Close()
+			}()
+			return "paket", err
+		})
+		if ok != zelim || !zelim && (err == nil || !strings.Contains(err.Error(), "unexpected data")) {
+			t.Errorf("iza potvrde %q: %v, %v", visak, ok, err)
+		}
+	}
+}
 
 // Druga strana potvrdi pa zatvori vezu: prije slaganja se tada ništa ne
 // složi, a nakon njega uparivanje nije završeno. Isto vrijedi kad vezu

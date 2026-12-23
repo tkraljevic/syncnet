@@ -608,8 +608,7 @@ func (s *Service) clanoviSamoSOvlascu(clanstva []syncnet.Membership, ovlasti []P
 
 // svaClanstva su sva poznata članstva, najstarija prva; čitaju se do kraja
 // prije ocjene, jer ocjena čita opozive iz iste baze. Redak s vremenom koje
-// se ne da pročitati preskoči (javiNecitljiv): piše ga svaki član, a bez
-// njega se ne bi dalo pročitati nijedno članstvo.
+// se ne da pročitati preskoči i jednom zapiše u dnevnik (javiNecitljiv).
 func (s *Service) svaClanstva(ctx context.Context) ([]syncnet.Membership, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+stupciClanstva+` FROM memberships ORDER BY issued_at`)
 	if err != nil {

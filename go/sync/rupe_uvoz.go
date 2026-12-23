@@ -48,7 +48,8 @@ func (s *Service) zaUvoz(versions []ledger.Version, filter func(string) bool) ([
 }
 
 // uzKrive doda odlukama verzije paketa koje ne ulaze nikad
-// (preskociNeispravne), u kanalima koje ovaj čvor uzima, kao u razgovoru
+// (preskociNeispravne), a knjiga ih nema (kojihNema), u kanalima koje ovaj
+// čvor uzima, kao u razgovoru
 func (o odlukeUvoza) uzKrive(krive []ledger.Version, filter func(string) bool) odlukeUvoza {
 	for _, v := range krive {
 		if filter == nil || filter(v.Channel) {
