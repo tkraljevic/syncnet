@@ -1269,11 +1269,28 @@ poretku. Starija verzija koja stigne poslije ne vraća zapis unatrag.
 Brisanje je verzija kao i svaka druga: kad je zadnje, zapisa nema, a
 novija živa verzija ga vraća.
 
+Autor novoj verziji daje oznaku po svom satu. Ako ta oznaka nije veća od
+sljedećih dviju, uzima oznaku iza veće od njih:
+
+- najveće među verzijama istog zapisa kojima je vrijeme najviše 24 sata
+  ispred autorova sata;
+- najveće među svojim verzijama u istom kanalu kojima je vrijeme najviše
+  10 minuta ispred autorova sata.
+
+Tako izmjena ili brisanje vrijedi i kad je prethodnu verziju napisalo
+računalo kojem sat žuri, a idući zapis istog autora ne ostane ispod granice
+koju druga strana već ima. Prva iza svoje oznake ima isto vrijeme i za jedan
+veći broj u 12 bita iza inačice. Kad je taj broj najveći, vrijeme je
+milisekundu veće, a broj je nula. Oznaka iza verzije istog zapisa ima
+vrijeme dvije milisekunde veće: tako stoji i iza brisanja koje drugo
+računalo ponovi milisekundu iza izvornog. Ostatak oznake je slučajan.
+Pomaknuta oznaka ne pomiče sat po kojem autor provjerava primljene verzije.
+
 Pobjeđuje, dakle, izmjena čiji sat kaže da je kasnija, a ne ona koja je
 stvarno nastala kasnije:
 
 - Sat koji žuri do 5 minuta pobjeđuje izmjene koje su u tom razmaku
-  stvarno nastale poslije.
+  stvarno nastale poslije, ako njihov autor tu verziju još nije imao.
 - Verziju s vremenom više od 5 minuta ispred svog sata primatelj ne
   upisuje i ne pamti kao odbijenu. Granica mu se ne pomakne. Pošiljatelj
   takvu verziju po svom satu ne šalje i za nju ne jamči dok joj vrijeme

@@ -271,37 +271,43 @@ func (r *Recorder) write(ctx context.Context, tx Execer, channel, entity, entity
 		return "", fmt.Errorf("sadržaj verzije se ne može zapisati: %w", err)
 	}
 
-	id, err := oznakaVerzije(nakon)
+	supersedes, prethodna, err := r.prethodnica(ctx, tx, entity, entityID)
+	if err != nil {
+		return "", err
+	}
+	body = spojiNepoznata(entity, prethodna, body, payload)
+
+	id, err := r.novaOznaka(ctx, tx, channel, entity, entityID, nakon)
 	if err != nil {
 		return "", err
 	}
 
-	// Verzija koja je bila na površini — bilo čijeg čvora — postaje
-	// prethodnica. Iz nje se prepisuju polja koja ovaj program ne poznaje, a
-	// zapis koji je zadnji izmijenio noviji program ovaj ne smije prepisati.
-	// Verzija čije se vrijeme nastanka ne da pročitati ne broji se (UvjetVremena).
-	var supersedes, prethodna string
-	var prethodnaShema int
-	err = tx.QueryRowContext(ctx, `
-		SELECT version_id, payload, schema_version FROM record_versions
-		WHERE entity = ? AND entity_id = ? AND NOT `+izvanGodina+`
-		ORDER BY version_id DESC LIMIT 1
-	`, entity, entityID).Scan(&supersedes, &prethodna, &prethodnaShema)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return "", fmt.Errorf("greška pri traženju prethodne verzije: %w", err)
-	}
-	shema := ShemaEntiteta(entity)
-	if prethodnaShema > shema {
-		return "", &NovijaShemaError{Entity: entity, EntityID: entityID, Shema: prethodnaShema, Lokalna: shema, Program: r.ImeAplikacije()}
-	}
-	body = spojiNepoznata(entity, []byte(prethodna), body, payload)
-
 	v := Version{VersionID: id, Entity: entity, EntityID: entityID, NodeID: r.nodeID, Supersedes: supersedes,
-		Archived: archived, Payload: body, CreatedAt: time.Now().UTC(), SchemaVersion: shema, Channel: channel}
+		Archived: archived, Payload: body, CreatedAt: time.Now().UTC(), SchemaVersion: ShemaEntiteta(entity), Channel: channel}
 	if err := r.upisiVlastitu(ctx, tx, v); err != nil {
 		return "", err
 	}
 	return id, nil
+}
+
+// prethodnica je zadnja verzija zapisa u knjizi, bilo čijeg čvora: nova je
+// zamjenjuje i iz nje prepisuje polja koja ovaj program ne poznaje. Zapis
+// koji je zadnji izmijenio noviji program ovaj ne smije prepisati. Verzija
+// čije se vrijeme nastanka ne da pročitati ne broji se (UvjetVremena).
+func (r *Recorder) prethodnica(ctx context.Context, tx Execer, entity, entityID string) (oznaka string, sadrzaj []byte, err error) {
+	var shema int
+	err = tx.QueryRowContext(ctx, `
+		SELECT version_id, payload, schema_version FROM record_versions
+		WHERE entity = ? AND entity_id = ? AND NOT `+izvanGodina+`
+		ORDER BY version_id DESC LIMIT 1
+	`, entity, entityID).Scan(&oznaka, &sadrzaj, &shema)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", nil, fmt.Errorf("greška pri traženju prethodne verzije: %w", err)
+	}
+	if lokalna := ShemaEntiteta(entity); shema > lokalna {
+		return "", nil, &NovijaShemaError{Entity: entity, EntityID: entityID, Shema: shema, Lokalna: lokalna, Program: r.ImeAplikacije()}
+	}
+	return oznaka, sadrzaj, nil
 }
 
 // upisiVlastitu potpiše verziju ovog računala i upiše je u knjigu.

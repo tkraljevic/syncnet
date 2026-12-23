@@ -33,16 +33,18 @@ func kasni(zasto error) bool {
 }
 
 // kasneVerzije su, po autoru, verzije iz jedne poruke preskočene zbog
-// vremena: prva od njih, razlog i koliko ih je
+// vremena: prva od njih, razlog, koliko ih je i ide li autoru sat naprijed
 type kasneVerzije map[string]kasnaVerzija
 
 type kasnaVerzija struct {
 	prva  ledger.Version
 	zasto error
 	broj  int
+	sat   bool
 }
 
-// dodaj broji verziju njezinu autoru
+// dodaj broji verziju njezinu autoru i pamti ide li mu sat naprijed
+// (satIdeNaprijed)
 func (k *kasneVerzije) dodaj(v ledger.Version, zasto error) {
 	if *k == nil {
 		*k = kasneVerzije{}
@@ -52,17 +54,37 @@ func (k *kasneVerzije) dodaj(v ledger.Version, zasto error) {
 		z.prva, z.zasto = v, zasto
 	}
 	z.broj++
+	z.sat = z.sat || errors.Is(zasto, ledger.ErrIzBuducnosti) && satIdeNaprijed(v, ledger.Sada())
 	(*k)[v.NodeID] = z
 }
 
+// tikIzaPrethodne je koliko oznaka smije biti iza prethodne verzije zapisa,
+// a da je očito od nje dobila vrijeme
+const tikIzaPrethodne = 5 * time.Millisecond
+
+// satIdeNaprijed javlja da autoru verzije iz budućnosti sat odstupa: vrijeme
+// nastanka mu je ispred ovog sata, ili je oznaka dalje od dva
+// NajviseUnaprijed. Ovo drugo znači da mu je sat bio naprijed, a program
+// nakon ispravka nije ponovno pokrenut. Autoru je sat ipak točan kad je
+// verzija ispred samo zato što stoji iza prethodne verzije istog zapisa.
+func satIdeNaprijed(v ledger.Version, sada time.Time) bool {
+	if v.CreatedAt.After(sada.Add(ledger.NajviseUnaprijed)) {
+		return true
+	}
+	oznaka, _ := ledger.VrijemeOznake(v.VersionID)
+	prethodna, ima := ledger.VrijemeOznake(v.Supersedes)
+	izaPrethodne := ima && oznaka.Sub(prethodna) <= tikIzaPrethodne
+	return oznaka.After(sada.Add(2*ledger.NajviseUnaprijed)) && !izaPrethodne
+}
+
 // zabiljeziKasne zapiše u dnevnik jedan redak po autoru i zapamti autora
-// čije su verzije stigle iz budućnosti
+// kojem sat ide naprijed
 func (s *Service) zabiljeziKasne(put string, kasne kasneVerzije) {
 	sada := time.Now()
 	for autor, z := range kasne {
 		log.Printf("%s: primljena verzija %.80q autora %.80q %v i ne upisuje se; takvih u poruci %d, a upisat će se kad im vrijeme dođe",
 			put, z.prva.VersionID, autor, z.zasto, z.broj)
-		if errors.Is(z.zasto, ledger.ErrIzBuducnosti) {
+		if z.sat {
 			s.satiDrugih.zapamti(autor, sada)
 		}
 	}

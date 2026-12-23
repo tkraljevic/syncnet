@@ -68,3 +68,22 @@ func TestObrisiNeispravneKadBrisanjeNeProde(t *testing.T) {
 		t.Errorf("u knjizi %d verzija, očekivano 1", n)
 	}
 }
+
+// Čišćenje neispravnih briše verzije iz krive godine, a ne one koje samo
+// čekaju svoje vrijeme: ispravak napisan iza takve ostaje i vrijedi.
+func TestCiscenjeNeDiraIspravakIspredSata(t *testing.T) {
+	ctx := context.Background()
+	r := New(openTestDB(t), "laptop-a")
+	uSat(t, r.db, "laptop-a", kanalSata, "z", time.Now().Add(2*time.Hour))
+	uSat(t, r.db, "laptop-a", kanalSata, "drugi", time.Now().Add(25*time.Hour))
+	ispravak := pisiSat(t, r, kanalSata, "z", "ispravak")
+	if n, _, err := r.NeispravneUKnjizi(ctx, time.Now(), 0); n != 1 || err != nil {
+		t.Errorf("neispravnih %d, %v", n, err)
+	}
+	if n, err := r.ObrisiNeispravne(ctx, time.Now()); n != 1 || err != nil {
+		t.Errorf("obrisano %d, %v", n, err)
+	}
+	if z := zadnjaSat(t, r, "z"); z != ispravak {
+		t.Errorf("zadnja je %s, a ne ispravak %s", z, ispravak)
+	}
+}

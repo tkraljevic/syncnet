@@ -1380,11 +1380,33 @@ this order is shown. An older version that arrives later does not move
 the record back. A deletion is a version like any other: when it is the
 last one, the record is gone, and a newer live version brings it back.
 
+The author gives a new version an identifier by its own clock. If that
+identifier is not greater than the following two, the author takes one
+after the greater of them:
+
+- the greatest among the versions of the same record whose time is at most
+  24 hours ahead of the author's clock;
+- the greatest among the author's own versions in the same channel whose
+  time is at most 10 minutes ahead of the author's clock.
+
+This way an edit or a deletion holds even when the previous version was
+written by a computer whose clock is fast, and the author's next record
+does not end up below the frontier that the other side already has. The
+first identifier after the author's own one has the same time and a number
+greater by one in the 12 bits after the version. When that number is at its
+maximum, the time is one millisecond greater and the number is zero. An
+identifier after a version of the same record has a time two milliseconds
+greater: this way it also comes after a deletion that another computer
+repeats one millisecond after the original one. The rest of the identifier
+is random. A moved identifier does not move the clock by which the author
+checks received versions.
+
 So the edit whose clock says it is later wins, not the edit that was
 actually made later:
 
 - A clock that runs up to 5 minutes fast beats edits that were actually
-  made later within that interval.
+  made later within that interval, if their author did not have that
+  version yet.
 - The receiver does not apply a version whose time is more than 5
   minutes ahead of its own clock, and does not remember it as rejected.
   Its frontier does not move. Going by its own clock, the sender does not

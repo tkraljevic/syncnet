@@ -151,12 +151,14 @@ var globOznake = func() string {
 		"-[89ab]" + strings.Repeat(h, 3) + "-" + strings.Repeat(h, 12)
 }()
 
-// NeispravneUKnjizi su verzije u knjizi ovog računala koje razmjena danas
-// ne bi primila: oznaka nije ispravnog oblika, vrijeme u njoj je više od
-// NajviseUnaprijed ispred sada, ime autora ili kanal imaju znak |, ili se
-// vrijeme nastanka ne da pročitati. Takve su mogle ući prije nego što je
-// razmjena to provjeravala. Vraća broj i
-// do najvise primjera, redom oznake. Knjigu ne mijenja.
+// NeispravneUKnjizi su verzije u knjizi ovog računala koje razmjena ne bi
+// primila: oznaka nije ispravnog oblika, vrijeme u njoj je više od
+// najviseIzaPrethodne ispred sada, ime autora ili kanal imaju znak |, ili
+// se vrijeme nastanka ne da pročitati. Takve su mogle ući prije nego što je
+// razmjena to provjeravala. Verzija ispred sata do te granice nije
+// neispravna nego čeka svoje vrijeme: može biti i ispravak zapisa napisan
+// iza takve verzije (izaZadnjih). Vraća broj i do najvise primjera, redom
+// oznake. Knjigu ne mijenja.
 func (r *Recorder) NeispravneUKnjizi(ctx context.Context, sada time.Time, najvise int) (int, []Version, error) {
 	var broj int
 	var primjeri []Version
@@ -172,7 +174,7 @@ func (r *Recorder) NeispravneUKnjizi(ctx context.Context, sada time.Time, najvis
 	return broj, primjeri, nil
 }
 
-// ObrisiNeispravne briše iz knjige verzije koje razmjena danas ne bi primila
+// ObrisiNeispravne briše iz knjige verzije koje razmjena ne bi primila
 // (NeispravneUKnjizi) i vraća koliko ih je obrisano. Uz PreseliSadrzaj to je
 // jedina radnja koja mijenja knjigu; poziva je samo globalni administrator s
 // ovog računala ili iz lokalne mreže. Površinu ne
@@ -200,9 +202,10 @@ type citac interface {
 	QueryContext(ctx context.Context, upit string, args ...any) (*sql.Rows, error)
 }
 
-// neispravneIz za svaku verziju koju razmjena danas ne bi primila zove svaka,
+// neispravneIz za svaku neispravnu verziju (NeispravneUKnjizi) zove svaka,
 // redom oznake
 func neispravneIz(ctx context.Context, db citac, sada time.Time, svaka func(Version)) error {
+	sada = sada.Add(najviseIzaPrethodne - NajviseUnaprijed) // ProvjeriPrimljenu dodaje NajviseUnaprijed
 	granica := oznakaZa(sada.Add(NajviseUnaprijed))
 	rows, err := db.QueryContext(ctx, `SELECT `+columns+` FROM record_versions
 		WHERE version_id NOT GLOB ? OR version_id > ? OR instr(node_id, '|') > 0 OR instr(channel, '|') > 0
