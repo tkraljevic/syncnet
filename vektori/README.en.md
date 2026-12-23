@@ -228,9 +228,11 @@ Compaction deletes a version whose `created_at` is strictly before
 - a version of a record whose `entity_id` is in `cuvajZapise`, whatever its
   entity;
 - the last one in a group that a rule in `zadrziPo` keeps. A group is the
-  versions of the same record of type `entity` with the same value at the
-  JSON path `put`, live and archived separately. Versions without that
-  value form one group together. A version whose payload SQLite cannot read
+  versions of the same record of type `entity` in the same channel, with the
+  same value at the JSON path `put`, live and archived separately. Versions
+  without that value form one group together. With the path `$` the payload
+  is compared as written, so an object and a string holding the same text
+  are not one group. A version whose payload SQLite cannot read
   as JSON (also one nested too deeply) is grouped only with those that have
   the same payload.
 

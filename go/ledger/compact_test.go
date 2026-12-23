@@ -278,22 +278,83 @@ func TestPotpisanZapisIzaNovijeSheme(t *testing.T) {
 	rec := New(db, "stari")
 	ctx := context.Background()
 	novijaVerzija(t, rec, "potpisani", "p-1", `{"novo":1}`, 99)
-	for ime, upisi := range map[string]func(context.Context, Execer, string, string, any) (string, error){"upis": rec.Record, "spomenik": rec.Archive} {
+	izaZadnje := func(ctx context.Context, tx Execer, entitet, zapis string, sadrzaj any) (string, error) {
+		zadnja, err := rec.Latest(ctx, entitet, zapis)
+		if err != nil {
+			return "", err
+		}
+		return rec.ArchiveNakon(ctx, tx, "", entitet, zapis, sadrzaj, zadnja.VersionID)
+	}
+	for ime, upisi := range map[string]func(context.Context, Execer, string, string, any) (string, error){
+		"upis": rec.Record, "spomenik": rec.Archive, "spomenik iza zadnje": izaZadnje,
+	} {
 		if _, err := upisi(ctx, db, "potpisani", "p-1", stariZapis{Naziv: "x"}); !errors.Is(err, ErrNovijaShema) {
 			t.Errorf("običan %s: %v", ime, err)
 		}
 	}
-	for _, x := range []struct {
+	for i, x := range []struct {
 		upisi    func(context.Context, Execer, string, string, any) (string, error)
 		arhivira bool
 	}{{rec.RecordPotpisan, false}, {rec.ArchivePotpisan, true}} {
-		id, err := x.upisi(ctx, db, "potpisani", "p-1", stariZapis{Naziv: "x"})
+		zapis := []string{"p-1", "p-2"}[i]
+		if i > 0 {
+			novijaVerzija(t, rec, "potpisani", zapis, `{"novo":1}`, 99)
+		}
+		prethodna, err := rec.Latest(ctx, "potpisani", zapis)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if v, err := rec.Latest(ctx, "potpisani", "p-1"); err != nil || v.VersionID != id || v.Archived != x.arhivira || v.SchemaVersion != 1 {
+		id, err := x.upisi(ctx, db, "potpisani", zapis, stariZapis{Naziv: "x"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v, err := rec.Latest(ctx, "potpisani", zapis); err != nil || v.VersionID != id || v.Archived != x.arhivira || v.SchemaVersion != 1 ||
+			prethodna.SchemaVersion != 99 || v.Supersedes != prethodna.VersionID {
 			t.Errorf("zadnja verzija: %+v, %v", v, err)
 		}
-		novijaVerzija(t, rec, "potpisani", "p-1", `{"novo":2}`, 99)
+	}
+}
+
+// Pravilo za cijeli sadržaj razlikuje i ono što se u JSON-u čita kao isti
+// tekst (objekt i niz znakova s istim sadržajem), a svako pravilo i kanal: od
+// više verzija ostaje po jedna svakog oblika u svakom kanalu
+func TestSazimanjeRazlikujeOblikIKanal(t *testing.T) {
+	const objekt = `{"id":"p-1","potpis":"abc"}`
+	niz, err := json.Marshal(objekt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for ime, x := range map[string]struct {
+		kljuc, sadrzaj, kanal string
+		ostaje                bool
+	}{
+		"niz znakova":           {"$", string(niz), "", true},
+		"drugi kanal":           {"$", objekt, "primjer/7/2026", true},
+		"drugi kanal, po putu":  {"$.potpis", objekt, "primjer/7/2026", true},
+		"isti sadržaj":          {"$", objekt, "", false},
+		"isti sadržaj, po putu": {"$.potpis", objekt, "", false},
+	} {
+		db := openTestDB(t)
+		rec := New(db, "a")
+		ctx := context.Background()
+		upisi := func(kanal, entitet, sadrzaj string) string {
+			t.Helper()
+			id, err := rec.RecordIn(ctx, db, kanal, entitet, "p-1", json.RawMessage(sadrzaj))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return id
+		}
+		prva := upisi("", "potvrde", objekt)
+		upisi(x.kanal, "potvrde", x.sadrzaj)
+		upisi("", "potvrde", `{"kraj":1}`)
+		upisi(x.kanal, "drugo", `{}`)
+		if _, err := rec.Compact(ctx, time.Now().Add(time.Hour), ZadrziPo{Entity: "potvrde", Kljuc: x.kljuc}); err != nil {
+			t.Fatal(err)
+		}
+		var n int
+		if err := db.QueryRow(`SELECT COUNT(*) FROM record_versions WHERE version_id = ?`, prva).Scan(&n); err != nil || (n == 1) != x.ostaje {
+			t.Errorf("%s: ostalo %d, očekivano da ostaje: %v (%v)", ime, n, x.ostaje, err)
+		}
 	}
 }

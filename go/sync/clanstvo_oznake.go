@@ -79,10 +79,10 @@ func (s *Service) clanstvaUKnjizi(ctx context.Context) ([]syncnet.Membership, er
 	return sadrzajiVerzija[syncnet.Membership](ctx, s.db, `SELECT payload FROM record_versions WHERE entity = ? ORDER BY version_id`, EntityMemberships)
 }
 
-// clanstvaKojaIdu su članstva iz verzija u knjizi koje razmjena može dati
-// dalje, dakle bez onih s nečitljivim vremenom nastanka
+// clanstvaKojaIdu su članstva iz verzija u knjizi koje razmjena daje svima,
+// dakle iz zajedničkog kanala i bez onih s nečitljivim vremenom nastanka
 func (s *Service) clanstvaKojaIdu(ctx context.Context) ([]syncnet.Membership, error) {
-	return sadrzajiVerzija[syncnet.Membership](ctx, s.db, `SELECT payload FROM record_versions WHERE entity = ? AND `+
+	return sadrzajiVerzija[syncnet.Membership](ctx, s.db, `SELECT payload FROM record_versions WHERE entity = ? AND channel = '' AND `+
 		ledger.UvjetVremena("created_at")+` ORDER BY version_id`, EntityMemberships)
 }
 

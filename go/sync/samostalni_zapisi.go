@@ -47,8 +47,8 @@ var entitetiBiblioteke = []string{EntityPeers, EntityOpozivi, EntityMemberships,
 // verziju u zajednički kanal i preda ga na površinu (OnApplied), pa vrijedi
 // odmah i ide dalje. Zove se prije Serve.
 //
-// Zapis se upiše i kad ga Accept odbija i kad se kanal verzije koja ga nosi
-// ne prati, a zajednički kanal ide svima.
+// Zapis se upiše i kad ga Accept odbija i kad je verzija koja ga nosi u
+// drugom kanalu: samo zajednički kanal ide svima.
 //
 // Nova verzija nosi današnje vrijeme. Zato ovako smije samo entitet u kojem
 // površina ne gleda koja je verzija zadnja, nego sve verzije zapisa ili sam
@@ -135,8 +135,8 @@ func (s *Service) sadrzajSamostalnog(ctx context.Context, v ledger.Version) stri
 	return string(b)
 }
 
-// poznatiSadrzaji su sadržaji zapisa iz v koji vrijede, a u knjizi su ili
-// ulaze s novima. Verziju s nečitljivim vremenom History preskoči, pa se ne
+// poznatiSadrzaji su sadržaji zapisa iz v koji vrijede, a u zajedničkom
+// kanalu knjige su ili ulaze s novima. Verziju s nečitljivim vremenom History preskoči, pa se ne
 // broji: ona ni drugima ne ide.
 func (s *Service) poznatiSadrzaji(ctx context.Context, v ledger.Version, nove []ledger.Version) (map[string]bool, error) {
 	verzije, err := s.rec.History(ctx, v.Entity, v.EntityID)
@@ -145,7 +145,7 @@ func (s *Service) poznatiSadrzaji(ctx context.Context, v ledger.Version, nove []
 	}
 	out := map[string]bool{}
 	for _, x := range slices.Concat(verzije, nove) {
-		if x.Entity != v.Entity || x.EntityID != v.EntityID {
+		if x.Entity != v.Entity || x.EntityID != v.EntityID || x.Channel != "" {
 			continue
 		}
 		if sadrzaj := s.sadrzajSamostalnog(ctx, x); sadrzaj != "" {

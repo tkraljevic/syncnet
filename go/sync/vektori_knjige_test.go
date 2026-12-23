@@ -355,6 +355,13 @@ func knjigaZaSazimanje() []redakKnjige {
 		redak(21, 24, "racunalo-d", "", "s-10", `{"n":1}`),
 		krivaOznaka,
 		redak(23, 26, "racunalo-a", "", "s-10", `{"n":3}`),
+		// isti sadržaj kao niz znakova i u drugom kanalu: tri različite skupine
+		// uz put „$”, a uz „$.kod” drugi kanal je zasebna skupina
+		redak(30, 31, "racunalo-e", "", "s-11", `{"kod":"q"}`),
+		redak(31, 32, "racunalo-e", "", "s-11", `"{\"kod\":\"q\"}"`),
+		redak(32, 33, "racunalo-e", kanal7, "s-11", `{"kod":"q"}`),
+		redak(33, 34, "racunalo-e", kanal7, "s-11", `{"kod":"q"}`),
+		redak(34, 35, "racunalo-e", "", "s-11", `{"n":1}`),
 	}
 }
 
@@ -914,6 +921,8 @@ func sazimanjeVektora(t *testing.T, k *vektoriKnjige) {
 		{Opis: "zapis koji se čuva cijeli", Rok: rok(3600), Cuvaj: []string{"s-1"}},
 		{Opis: "zadnja živa i zadnja arhivirana verzija svake vrijednosti polja kod", Rok: rok(3600),
 			Zadrzi: []vektorZadrzi{{"stavke", "$.kod"}}},
+		{Opis: "zadnja živa i zadnja arhivirana verzija svakog zapisanog sadržaja, u svakom kanalu", Rok: rok(3600),
+			Zadrzi: []vektorZadrzi{{"stavke", "$"}}},
 		{Opis: "pravilo za drugu vrstu zapisa ne čuva ništa", Rok: rok(3600),
 			Zadrzi: []vektorZadrzi{{"drugo", "$.kod"}}},
 	}

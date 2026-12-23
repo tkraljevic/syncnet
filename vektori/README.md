@@ -204,10 +204,12 @@ osim ako je:
   granicu;
 - verzija zapisa čiji je `entity_id` u `cuvajZapise`, bez obzira na vrstu;
 - zadnja u skupini koju čuva pravilo iz `zadrziPo`. Skupinu čine verzije
-  istog zapisa vrste `entity` s istom vrijednošću na JSON putu `put`,
-  odvojeno žive i arhivirane. Verzije bez te vrijednosti zajedno su
-  jedna skupina. Verzija kojoj SQLite sadržaj ne čita kao JSON (i preduboko
-  ugniježđen) u skupini je samo s onima istog sadržaja.
+  istog zapisa vrste `entity` u istom kanalu, s istom vrijednošću na JSON
+  putu `put`, odvojeno žive i arhivirane. Verzije bez te vrijednosti zajedno
+  su jedna skupina. Uz put `$` uspoređuje se zapisani tekst sadržaja, pa
+  objekt i niz znakova s istim tekstom nisu ista skupina. Verzija kojoj
+  SQLite sadržaj ne čita kao JSON (i preduboko ugniježđen) u skupini je
+  samo s onima istog sadržaja.
 
 Još četiri stvari na koje treba paziti:
 

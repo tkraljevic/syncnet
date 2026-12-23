@@ -962,9 +962,11 @@ func (r *Recorder) Compactable(ctx context.Context, olderThan time.Time, zadrzi 
 // ZadrziPo je pravilo sažimanja za entitet kojem površina ne ovisi samo o
 // zadnjoj verziji: osim zadnje verzije zapisa ostaje i zadnja živa i zadnja
 // arhivirana verzija svake vrijednosti JSON puta Kljuc u sadržaju (npr.
-// svake ovjere akta, "$.ovjera_kod"). Sadržaj koji SQLite ne može pročitati
-// kao JSON (npr. dublji od njegove granice) uspoređuje se cijeli: ostaje po
-// jedna verzija svakoga različitog, da takva verzija ne zamijeni drugu.
+// svake ovjere akta, "$.ovjera_kod"), i to u svakom kanalu: verzija u kanalu
+// koji ne prate svi ne zamjenjuje onu koja ide svima. Uz put "$", i kad
+// SQLite sadržaj ne može pročitati kao JSON (npr. dublji je od njegove
+// granice), uspoređuje se zapisani tekst sadržaja: ostaje po jedna verzija
+// svakoga različitog, da takva verzija ne zamijeni drugu.
 type ZadrziPo struct {
 	Entity string
 	Kljuc  string
@@ -992,8 +994,9 @@ func sazimljive(olderThan time.Time, cuvaj []string, zadrzi []ZadrziPo) (string,
 	for _, z := range zadrzi {
 		uvjet += `
 		  AND version_id NOT IN (SELECT MAX(version_id) FROM record_versions WHERE entity = ? AND NOT ` + izvanGodina + `
-		                         GROUP BY entity_id, archived, json_valid(payload), CASE WHEN json_valid(payload) THEN json_extract(payload, ?) ELSE payload END)`
-		args = append(args, z.Entity, z.Kljuc)
+		                         GROUP BY entity_id, archived, channel, json_valid(payload),
+		                                  CASE WHEN json_valid(payload) AND ? <> '$' THEN json_extract(payload, ?) ELSE payload END)`
+		args = append(args, z.Entity, z.Kljuc, z.Kljuc)
 	}
 	return uvjet, args
 }

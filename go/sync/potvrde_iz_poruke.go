@@ -61,7 +61,8 @@ func procitajPotvrde(verzije []ledger.Version) (p potvrdePoruke) {
 
 // upisiPotvrdeIzPoruke upiše valjane opozive, članstva i samostalne zapise
 // aplikacije iz stiglo kojih nema u knjizi, a neće ih donijeti ni upis
-// verzija koje slijede (upis).
+// verzija koje slijede (upis). Gleda se samo zajednički kanal: iz drugoga
+// potvrda ne ide računalu koje ga ne prati.
 // Zove se prije tog upisa, s onim što je stiglo i prije ijedne provjere
 // verzija: kad ne uspije, granica knjige još nije prešla preko njih, pa će
 // stići opet. Bravu uzima (uzmi) samo kad ima što upisati.
@@ -130,15 +131,16 @@ func (s *Service) potvrdeKojihNema(ctx context.Context, p potvrdePoruke, upis []
 	return fali, err
 }
 
-// nezauzete su verzije čija je oznaka u knjizi slobodna, svaka oznaka
-// jednom: samo njih upis stvarno zapiše. Gleda samo verzije s potvrdama.
+// nezauzete su verzije iz zajedničkog kanala čija je oznaka u knjizi
+// slobodna, svaka oznaka jednom: samo njih upis stvarno zapiše. Gleda samo
+// verzije s potvrdama.
 func (s *Service) nezauzete(ctx context.Context, verzije []ledger.Version) ([]ledger.Version, error) {
 	var out []ledger.Version
 	vidjeno := map[string]bool{}
 	for _, v := range verzije {
 		bilo := vidjeno[v.VersionID]
 		vidjeno[v.VersionID] = true
-		if bilo || v.Entity != EntityOpozivi && v.Entity != EntityMemberships && s.samostalni[v.Entity] == nil {
+		if bilo || v.Channel != "" || !s.nosiPotvrdu(v) {
 			continue
 		}
 		var n int
@@ -152,9 +154,14 @@ func (s *Service) nezauzete(ctx context.Context, verzije []ledger.Version) ([]le
 	return out, nil
 }
 
+// nosiPotvrdu: verzija je opoziv, članstvo ili samostalan zapis aplikacije
+func (s *Service) nosiPotvrdu(v ledger.Version) bool {
+	return v.Entity == EntityOpozivi || v.Entity == EntityMemberships || s.samostalni[v.Entity] != nil
+}
+
 // opoziviKojihNema su opozivi iz p koji vrijede (opozivVrijedi), a nisu ni
-// među onima koji dolaze upisom ni u knjizi, u verziji koja ide drugima
-// (ledger.UvjetVremena). Isti opoziv je onaj s istom oznakom (sadrži sažetak
+// među onima koji dolaze upisom ni u knjizi, u verziji koja ide svima
+// (zajednički kanal i ledger.UvjetVremena). Isti opoziv je onaj s istom oznakom (sadrži sažetak
 // potpisa), pa svaki ide najviše jednom.
 func (s *Service) opoziviKojihNema(ctx context.Context, poznata *poznataClanstva, p potvrdePoruke, dolaze []Opoziv) ([]Opoziv, error) {
 	var out []Opoziv
@@ -175,7 +182,7 @@ func (s *Service) opoziviKojihNema(ctx context.Context, poznata *poznataClanstva
 		if slices.ContainsFunc(dolazi[op.ID], Opoziv.Ispravan) {
 			continue
 		}
-		uKnjizi, err := s.opozivUKnjizi(ctx, op.ID, ledger.UvjetVremena("created_at"))
+		uKnjizi, err := s.opozivUKnjizi(ctx, op.ID, "channel = '' AND "+ledger.UvjetVremena("created_at"))
 		if err != nil {
 			return nil, err
 		}
