@@ -22,6 +22,7 @@ import (
 	"net/http"
 	"net/netip"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -132,8 +133,8 @@ type Service struct {
 	// prije (primanje u mrežu, osnivanje sa zatečenim ključem);
 	// pri_primanju.go
 	priPrimanju atomic.Pointer[PriPrimanjuUMrezu]
-	// praviloImena je pravilo za ime računala u zahtjevu za primanje na
-	// daljinu (PostaviPraviloImena, daljina.go); nil bez pravila
+	// praviloImena je pravilo za ime računala koje se prima u mrežu
+	// (PostaviPraviloImena, daljina.go); nil bez pravila
 	praviloImena atomic.Pointer[func(ime string) error]
 	// skracene: razgovori u kojima je delta skraćena zbog veličine, pa
 	// ima još; razmjena tada nastavlja odmah (syncPeers), ne za pet minuta
@@ -1122,6 +1123,9 @@ func (s *Service) primiNakonPotvrde(ctx context.Context, res *syncnet.PairResult
 	if njezin.NetworkKey != "" && njezin.NetworkKey != paket.NetworkKey || s.pokazaoClanstvo(ctx, njezin, kljuc) {
 		return paket, nil
 	}
+	if err := s.provjeriImeNovog(ctx, id, kljuc); err != nil {
+		return nil, err
+	}
 	// dok se čekala potvrda, ime je moglo dobiti drugo računalo
 	if err := s.provjeriImeDrugog(ctx, id, kljuc); err != nil {
 		return nil, err
@@ -1140,6 +1144,27 @@ func (s *Service) primiNakonPotvrde(ctx context.Context, res *syncnet.PairResult
 	}
 	paket.ForYou = &m
 	return paket, nil
+}
+
+// provjeriImeNovog zove pravilo za ime (PostaviPraviloImena) kad se
+// računalo tek prima. Računalo kojem je pod tim imenom i ključem članstvo
+// već izdano, i kad je isteklo, zadržava ime i kad ono ne prolazi pravilo;
+// nakon opoziva prima se kao novo.
+func (s *Service) provjeriImeNovog(ctx context.Context, id string, kljuc ed25519.PublicKey) error {
+	greska := s.praviloZaIme(id)
+	if greska == nil {
+		return nil
+	}
+	p, err := s.ucitajClanstva(ctx)
+	if err != nil {
+		return err
+	}
+	k := syncnet.PublicKeyString(kljuc)
+	izdana := slices.DeleteFunc(p.potpisanaImena(id), func(m syncnet.Membership) bool { return m.DeviceKey != k })
+	if p.neopozvana(ctx, izdana) > 0 {
+		return nil
+	}
+	return fmt.Errorf("ime drugog računala: %w", greska)
 }
 
 // clanstvoZaPrijem je članstvo koje se predaje čvoru koji ga nije pokazao:
