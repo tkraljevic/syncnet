@@ -1,6 +1,7 @@
 package sync
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -73,14 +74,22 @@ type PrijavaBrisanja struct {
 //
 // Ovo računalo spomenik potpisuje, pa sadržaj smije nastati samo iz nasa.
 // Iz tudje se smije odlučiti hoće li ga biti i što se iz nasa izostavlja.
-type SpomenikZapisa func(tudje, nasa ledger.Version) (json.RawMessage, error)
+//
+// Kroz tx funkcija smije čitati knjigu, ali ne i pisati. Tuđe verzije kanala
+// još su u knjizi. Pri brisanju u njoj već mogu stajati vlastiti spomenici
+// drugih zapisa istog kanala, a pri pregledu ih nema i redoslijed zapisa
+// nije zadan. Odgovor zato ne smije ovisiti o njima: pregled i brisanje
+// moraju dati isto.
+type SpomenikZapisa func(ctx context.Context, tx *sql.Tx, tudje, nasa ledger.Version) (json.RawMessage, error)
 
 // NasSadrzaj je SpomenikZapisa za entitet kod kojeg brisanje vrijedi uvijek:
 // spomenik nosi cijeli sadržaj napisan ovdje
-func NasSadrzaj(_, nasa ledger.Version) (json.RawMessage, error) { return nasa.Payload, nil }
+func NasSadrzaj(_ context.Context, _ *sql.Tx, _, nasa ledger.Version) (json.RawMessage, error) {
+	return nasa.Payload, nil
+}
 
 // akoJeIsti je SpomenikZapisa za entitet koji aplikacija nije prijavila
-func akoJeIsti(tudje, nasa ledger.Version) (json.RawMessage, error) {
+func akoJeIsti(_ context.Context, _ *sql.Tx, tudje, nasa ledger.Version) (json.RawMessage, error) {
 	if !istiSadrzaj(tudje.Payload, nasa.Payload) {
 		return nil, nil
 	}

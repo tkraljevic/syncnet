@@ -7,6 +7,7 @@ package sync
 import (
 	"context"
 	"crypto/ed25519"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -54,7 +55,7 @@ type probniList struct {
 
 // spomenikLista: brisanje starije od lista za list ne zna, a bilješke koje
 // brisanje nije vidjelo ne ulaze u spomenik
-func spomenikLista(tudje, nasa ledger.Version) (json.RawMessage, error) {
+func spomenikLista(_ context.Context, _ *sql.Tx, tudje, nasa ledger.Version) (json.RawMessage, error) {
 	var t, n probniList
 	if err := errors.Join(json.Unmarshal(tudje.Payload, &t), json.Unmarshal(nasa.Payload, &n)); err != nil {
 		return nil, err
@@ -256,8 +257,8 @@ func TestBrisanjeKanalaBezCitljivihVlastitih(t *testing.T) {
 	if b, err := s.PurgeChannel(ctxRub, kanalSpomenika); err == nil || b != (Brisanje{Kanal: kanalSpomenika}) {
 		t.Errorf("nečitljiva vlastita verzija: %+v, %v", b, err)
 	}
-	if c, _ := s.rec.CountByChannel(ctxRub); c[kanalSpomenika] != 2 {
-		t.Errorf("knjiga kanala: %v", c)
+	if c, err := s.rec.CountByChannel(ctxRub); err != nil || c[kanalSpomenika] != 2 {
+		t.Errorf("knjiga kanala: %v, %v", c, err)
 	}
 
 	tx, err := s.db.BeginTx(ctxRub, nil)
@@ -278,6 +279,93 @@ func TestBrisanjeKanalaBezCitljivihVlastitih(t *testing.T) {
 	pokvariTablicu(t, drugi, "memberships")
 	if b, err := drugi.PurgeChannel(ctxRub, kanalSpomenika); err == nil || b != (Brisanje{Kanal: kanalSpomenika}) {
 		t.Errorf("nečitljiva članstva: %+v, %v", b, err)
+	}
+}
+
+// Nečitljiv redak knjige zaustavi brisanje: ne briše se ništa, ni kad se ne
+// da pročitati tuđe brisanje ni kad se ne da pročitati verzija koja ostaje
+func TestBrisanjeKanalaNecitljivaKnjiga(t *testing.T) {
+	for _, c := range []struct{ opis, kvar string }{
+		{"tuđe brisanje", `UPDATE record_versions SET created_at = 'nije vrijeme' WHERE node_id = 'cvor-ured'`},
+		{"verzija koja ostaje", `UPDATE record_versions SET archived = 'nije broj' WHERE node_id = 'laptop-a'`},
+	} {
+		s := cvorSaSpomenicima(t)
+		upisiOvdje(t, s, "prijave", "z1", `{}`)
+		stiglaVerzija(t, s, "cvor-ured", nil, "prijave", "z1", `{}`, true)
+		if _, err := s.db.Exec(c.kvar); err != nil {
+			t.Fatal(err)
+		}
+		if b, err := s.PurgeChannel(ctxRub, kanalSpomenika); err == nil || b != (Brisanje{Kanal: kanalSpomenika}) {
+			t.Errorf("%s: %+v, %v", c.opis, b, err)
+		}
+		var ostalo int
+		if err := s.db.QueryRow(`SELECT count(*) FROM record_versions WHERE channel = ?`, kanalSpomenika).Scan(&ostalo); err != nil || ostalo != 2 {
+			t.Errorf("%s: u knjizi kanala %d verzija, %v", c.opis, ostalo, err)
+		}
+	}
+
+	s := cvorSaSpomenicima(t)
+	tx, err := s.db.BeginTx(ctxRub, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	prekinut, prekini := context.WithCancel(ctxRub)
+	prekini()
+	if v, err := s.vlastitoUKnjizi(prekinut, tx, kanalSpomenika, false, true); err == nil {
+		t.Errorf("prekinuto čitanje knjige: %+v", v)
+	}
+}
+
+// Pravilo aplikacije čita knjigu u istoj transakciji. Tuđe verzije kanala
+// tada su još u knjizi, a pri brisanju u njoj već stoje vlastiti spomenici
+// zapisa obrađenih prije. Pregled i brisanje pravilo zovu jednako.
+func TestPraviloSpomenikaCitaKnjigu(t *testing.T) {
+	s := rubniCvor(t, "laptop-a")
+	s.rec.PostaviPotpisnika(s.node.PotpisnikVerzija(Protocol))
+	var tudjih, spomenika []int
+	pravilo := func(ctx context.Context, tx *sql.Tx, _, nasa ledger.Version) (json.RawMessage, error) {
+		var t, v int
+		err := tx.QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE node_id <> ?1), count(*) FILTER (WHERE node_id = ?1 AND archived = 1)
+			FROM record_versions WHERE channel = ?2`, nasa.NodeID, kanalSpomenika).Scan(&t, &v)
+		tudjih, spomenika = append(tudjih, t), append(spomenika, v)
+		return nasa.Payload, err
+	}
+	if err := s.PrijaviBrisanje(PrijavaBrisanja{
+		Za:        func(string) (KoraciKanala, bool) { return KoraciKanala{}, true },
+		Spomenici: map[string]SpomenikZapisa{"prijave": pravilo},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"z1", "z2"} {
+		upisiOvdje(t, s, "prijave", id, `{}`)
+		stiglaVerzija(t, s, "cvor-ured", nil, "prijave", id, `{}`, true)
+	}
+	obrisiKanal(t, s, kanalSpomenika) // pregled, pa brisanje
+	if !slices.Equal(tudjih, []int{2, 2, 2, 2}) || !slices.Equal(spomenika, []int{0, 0, 0, 1}) {
+		t.Errorf("pravilo je vidjelo tuđih verzija %v, a vlastitih spomenika %v", tudjih, spomenika)
+	}
+}
+
+// Greška pravila zaustavi i pregled i brisanje
+func TestPraviloSpomenikaGreska(t *testing.T) {
+	s := rubniCvor(t, "laptop-a")
+	kvar := errors.New("kvar pravila")
+	if err := s.PrijaviBrisanje(PrijavaBrisanja{
+		Za: func(string) (KoraciKanala, bool) { return KoraciKanala{}, true },
+		Spomenici: map[string]SpomenikZapisa{"prijave": func(context.Context, *sql.Tx, ledger.Version, ledger.Version) (json.RawMessage, error) {
+			return nil, kvar
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	upisiOvdje(t, s, "prijave", "z1", `{}`)
+	stiglaVerzija(t, s, "cvor-ured", nil, "prijave", "z1", `{}`, true)
+	if _, err := s.PregledBrisanja(ctxRub, kanalSpomenika); !errors.Is(err, kvar) {
+		t.Errorf("pregled: %v", err)
+	}
+	if _, err := s.PurgeChannel(ctxRub, kanalSpomenika); !errors.Is(err, kvar) {
+		t.Errorf("brisanje: %v", err)
 	}
 }
 

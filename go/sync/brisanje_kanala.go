@@ -165,6 +165,14 @@ type vlastitoKanala struct {
 	vracaSe   int
 }
 
+// zapamtiStari zapiše za dnevnik zapis čiji spomenik ima sadržaj verzije bez
+// potpisa
+func (v *vlastitoKanala) zapamtiStari(z zapisKnjige, stara bool) {
+	if stara {
+		v.stari = append(v.stari, z)
+	}
+}
+
 // tudjiSpomeniciVlastitih su zapisi koji imaju verziju pod imenom ovog
 // računala, a zadnja im je verzija tuđi spomenik u kanalu. Je li zapis
 // nastao ovdje, odlučuje spomenikZa. Zadnja se traži samo među verzijama
@@ -252,9 +260,7 @@ func (s *Service) ostaviObrisano(ctx context.Context, tx *sql.Tx, v *vlastitoKan
 	if !obrisi {
 		return nil
 	}
-	if stara {
-		v.stari = append(v.stari, z.zapisKnjige)
-	}
+	v.zapamtiStari(z.zapisKnjige, stara)
 	_, err = s.rec.ArchiveNakon(ctx, tx, kanal, z.entitet, z.id, sadrzaj, nakon)
 	return err
 }
@@ -285,7 +291,7 @@ func (s *Service) spomenikZa(ctx context.Context, tx *sql.Tx, tudji zapisVerzija
 		return nil, false, err
 	}
 	nasa := vlastite[i].Version
-	if sadrzaj, err = s.prijavaBrisanja().spomenik(tudji.entitet)(tudje, nasa); err != nil {
+	if sadrzaj, err = s.prijavaBrisanja().spomenik(tudji.entitet)(ctx, tx, tudje, nasa); err != nil {
 		return nil, false, fmt.Errorf("spomenik zapisa %.80q/%.80q: %w", tudji.entitet, tudji.id, err)
 	}
 	return sadrzaj, syncnet.Nepotpisana(nasa.Potpis, nasa.KljucAutora), nil
