@@ -162,11 +162,12 @@ names and payloads are made up. Results refer to versions by their id
   the clock at `ulaz.sada`. The outcome is `prima` (accepted),
   `bez-oznake` (version id, entity or entity id is missing),
   `oblik-oznake` (malformed id), `oblik-autora` (the character `|` in the
-  author or the channel), `vrijeme-izvan` (created at a time outside the
-  years 1 to 9999 in UTC), `vlastita-unaprijed` (own version ahead of the
-  clock) or `iz-buducnosti` (from the future). When more than one reason
-  applies, they are checked in exactly this order. A row without
-  `created_at` has a valid time;
+  author or the channel), `vlastita-unaprijed` (own version ahead of the
+  clock), `iz-buducnosti` (from the future) or `vrijeme-izvan` (created at a
+  time outside the years 1 to 9999 in UTC). When more than one reason
+  applies, they are checked in exactly this order: only a version whose id
+  is in order may enter the rejected frontier. A row without `created_at`
+  has a valid time;
 - `knjiga`: the rows for the next three parts. The time is RFC 3339, and it
   is written to the database as described below. The payload is text. Some
   rows are invalid. A malformed id, the character `|` or an empty entity

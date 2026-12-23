@@ -156,6 +156,11 @@ func TestVremenaIzvanGodina(t *testing.T) {
 	if pusta(t, osn, x) || !pusta(t, osn, y) {
 		t.Error("opoziv iz knjige ne vrijedi samo za svoje računalo")
 	}
+	// Vrijedi i kad je u knjizi samo u verziji koja ne ide drugima.
+	necitljivoU(t, osn, verzijeEntiteta(t, osn, EntityOpozivi)[0].VersionID)
+	if _, err := osn.ListOpozivi(ctxRub); err != nil || pusta(t, osn, x) || !pusta(t, osn, y) {
+		t.Errorf("opoziv iz verzije koja ne ide drugima: %v", err)
+	}
 	oznaka := OpozivClanstva + ":" + y.node.PublicKey() + ":proba"
 	if _, err := osn.db.Exec(`INSERT INTO opozivi (id, vrsta, node_id, public_key, issued_at, opozvano_at, opozvao)
 		VALUES (?, ?, 'laptop-y', ?, ?, ?, 'x')`, oznaka, OpozivClanstva, y.node.PublicKey(), daleko, daleko); err != nil {

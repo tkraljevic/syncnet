@@ -475,7 +475,8 @@ func provjereVektora(t *testing.T, ovajCvor string, sada time.Time) []vektorProv
 	} {
 		redovi = append(redovi, vektorProvjere{Opis: r.opis, Oznaka: dobra, Entity: "stavke", EntityID: "s-1", NodeID: r.autor, Channel: kanal7, Ishod: r.ishod, Nastala: r.nastala})
 	}
-	redovi = append(redovi, vektorProvjere{"vlastita, unaprijed i nastala izvan godina", oznakaNa(sada.Add(time.Hour), 1), "stavke", "s-1", ovaj, kanal7, "vrijeme-izvan", "0000-06-01T00:00:00Z"})
+	redovi = append(redovi, vektorProvjere{"vlastita, unaprijed i nastala izvan godina", oznakaNa(sada.Add(time.Hour), 1), "stavke", "s-1", ovaj, kanal7, "vlastita-unaprijed", "0000-06-01T00:00:00Z"},
+		vektorProvjere{"iz budućnosti i nastala izvan godina", oznakaNa(sada.Add(time.Hour), 1), "stavke", "s-1", drugi, kanal7, "iz-buducnosti", "0000-06-01T00:00:00Z"})
 	for i, r := range redovi {
 		v := ledger.Version{VersionID: r.Oznaka, Entity: r.Entity, EntityID: r.EntityID, NodeID: r.NodeID, Channel: r.Channel}
 		if r.Nastala != "" {

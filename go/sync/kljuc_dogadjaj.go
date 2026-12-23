@@ -21,6 +21,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/tkraljevic/syncnet/go/ledger"
 )
 
 // EntityDogadjajiKljuca je spremljena ili učitana kopija ključa mreže; samo
@@ -83,7 +85,7 @@ func (s *Service) ObavijestiKljuca(ctx context.Context) []ObavijestRoka {
 	if s.NetworkInfo() == nil {
 		return nil
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT payload FROM record_versions WHERE entity = ? AND archived = 0 ORDER BY version_id`, EntityDogadjajiKljuca)
+	rows, err := s.db.QueryContext(ctx, `SELECT payload FROM record_versions WHERE entity = ? AND archived = 0 AND `+ledger.UvjetVremena("created_at")+` ORDER BY version_id`, EntityDogadjajiKljuca)
 	if err != nil {
 		return nil
 	}

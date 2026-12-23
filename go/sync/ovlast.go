@@ -119,7 +119,7 @@ func (s *Service) redoviOpoziva(ctx context.Context, upit string, args ...any) (
 	}
 	rows.Close()
 	for _, n := range necitljivi {
-		uKnjizi, err := s.opozivUKnjizi(ctx, n.id)
+		uKnjizi, err := s.opozivUKnjizi(ctx, n.id, "1")
 		if err != nil {
 			return nil, err
 		}
@@ -131,10 +131,11 @@ func (s *Service) redoviOpoziva(ctx context.Context, upit string, args ...any) (
 	return out, nil
 }
 
-// opozivUKnjizi: knjiga ima ispravan opoziv te oznake. Pod istom oznakom
-// zapisa može stajati i nešto drugo.
-func (s *Service) opozivUKnjizi(ctx context.Context, id string) (bool, error) {
-	verzije, err := sadrzajiVerzija[Opoziv](ctx, s.db, `SELECT payload FROM record_versions WHERE entity = ? AND entity_id = ?`, EntityOpozivi, id)
+// opozivUKnjizi: knjiga ima ispravan opoziv te oznake u verziji koja
+// zadovoljava uvjet nad retkom ("1": u bilo kojoj). Pod istom oznakom zapisa
+// može stajati i nešto drugo.
+func (s *Service) opozivUKnjizi(ctx context.Context, id, uvjet string) (bool, error) {
+	verzije, err := sadrzajiVerzija[Opoziv](ctx, s.db, `SELECT payload FROM record_versions WHERE entity = ? AND entity_id = ? AND `+uvjet, EntityOpozivi, id)
 	return slices.ContainsFunc(verzije, func(op Opoziv) bool { return op.ID == id && op.Ispravan() }), err
 }
 

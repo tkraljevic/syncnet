@@ -200,11 +200,12 @@ type prijem struct {
 // samo ispravne: zbog jedne neispravne pala bi za cijeli paket. Sadržaj ne
 // ide u dnevnik, a autor je pod navodnicima jer ga piše druga strana. To
 // nisu neispravne verzije iz vlastite knjige (zabiljeziNeispravne), pa se
-// ne broje na ploči. Vraća i verzije s krivim potpisom: one su odbijene
-// zauvijek (granica odbijenih) i broje se u zapisu odbijenog. Vraća i
-// verzije koje čekaju: novija verzija istog ključa granicu knjige prijeđe
-// preko njih, pa ih pozivatelj, kad to zaCekanje pusti, trajno upiše u
-// trazi (rupe.go), a sljedeće razmjene ih traže popunom.
+// ne broje na ploči. Vraća i verzije koje su odbijene zauvijek: s krivim
+// potpisom ili s vremenom nastanka koje se ne da upisati. One idu u granicu
+// odbijenih i u rupe, i broje se u zapisu odbijenog. Vraća i verzije koje
+// čekaju: novija verzija istog ključa granicu knjige prijeđe preko njih, pa
+// ih pozivatelj, kad to zaCekanje pusti, trajno upiše u trazi (rupe.go), a
+// sljedeće razmjene ih traže popunom.
 func (s *Service) preskociNeispravne(ctx context.Context, pr prijem, verzije []ledger.Version) (ispravne, krive, cekaju []ledger.Version) {
 	sada := ledger.Sada()
 	potpisi := s.novaProvjeraPotpisa(ctx, verzije, pr.strogo)
@@ -218,8 +219,8 @@ func (s *Service) preskociNeispravne(ctx context.Context, pr prijem, verzije []l
 	}
 	s.zabiljeziKasne(pr.put, r.kasne)
 	s.zabiljeziCekaju(pr.put, r.cekaju)
-	if len(r.krive) > 0 {
-		s.zabiljeziOdbijenoBroj(ctx, VrstaVerzija, "", RazlogKrivPotpis, s.imeKljuca(pr.od), len(r.krive))
+	for razlog, broj := range r.brojKrivih {
+		s.zabiljeziOdbijenoBroj(ctx, VrstaVerzija, "", razlog, s.imeKljuca(pr.od), broj)
 	}
 	return r.ispravne, r.krive, r.zaRupe
 }
@@ -229,6 +230,7 @@ type razvrstano struct {
 	s               *Service
 	put             string
 	ispravne, krive []ledger.Version
+	brojKrivih      map[string]int   // po razlogu u zapisu odbijenog (razlogZauvijek)
 	zaRupe          []ledger.Version // verzije koje čekaju, za zapis rupa (zaCekanje)
 	kasne, cekaju   kasneVerzije     // za dnevnik
 }
@@ -245,10 +247,26 @@ func (r *razvrstano) dodaj(v ledger.Version, zasto error) {
 		r.zaRupe = append(r.zaRupe, v)
 	default:
 		r.s.zabiljeziPreskocenu(r.put, v, zasto)
-		if errors.Is(zasto, errKrivPotpis) {
+		if razlog := razlogZauvijek(zasto); razlog != "" {
 			r.krive = append(r.krive, v)
+			if r.brojKrivih == nil {
+				r.brojKrivih = map[string]int{}
+			}
+			r.brojKrivih[razlog]++
 		}
 	}
+}
+
+// razlogZauvijek je razlog u zapisu odbijenog za verziju ispravne oznake
+// koju ovo računalo neće primiti nikad; prazno za svaki drugi
+func razlogZauvijek(zasto error) string {
+	switch {
+	case errors.Is(zasto, errKrivPotpis):
+		return RazlogKrivPotpis
+	case errors.Is(zasto, ledger.ErrVrijemeIzvan):
+		return RazlogVrijemeIzvan
+	}
+	return ""
 }
 
 // najvisePreskocenih je koliko različitih primljenih neispravnih verzija

@@ -115,6 +115,10 @@ type ImportReport struct {
 	From     string         `json:"from"`     // čvor koji je izvezao
 }
 
+// nemoguceVrijeme stoji umjesto vremena iz arhive koje se ne da pročitati
+// jer mu je godina izvan onih koje knjiga prima (ledger.IspravnoVrijeme)
+var nemoguceVrijeme = time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)
+
 // ImportFile čita arhivu i primjenjuje verzije kao da su stigle razmjenom,
 // uz rupe izvoznika (rupeIzArhive). Datoteka se otvara samo za čitanje:
 // uvoz je ne smije mijenjati, a kad je nema, ne smije je napraviti.
@@ -148,10 +152,8 @@ func (s *Service) ImportFile(ctx context.Context, path string) (ImportReport, er
 			return rep, err
 		}
 		if nastala.IzvanGodina() {
-			s.zabiljeziPreskocenu("uvoz", v, ledger.ErrVrijemeIzvan)
-			continue
-		}
-		if nastala.Necitljivo != "" {
+			v.CreatedAt = nemoguceVrijeme // odbije je provjera, kao i razmjenom
+		} else if nastala.Necitljivo != "" {
 			rows.Close()
 			return rep, fmt.Errorf("verzija %.80q ima vrijeme nastanka %.80q", v.VersionID, nastala.Necitljivo)
 		}
@@ -172,11 +174,11 @@ func (s *Service) ImportFile(ctx context.Context, path string) (ImportReport, er
 	// kanalu koji se ne prati ne traži se (trazim), ali drugima za nju čvor
 	// ne jamči.
 	stiglo := versions
-	versions, _, cekaju := s.preskociNeispravne(ctx, prijem{put: "uvoz"}, stiglo)
+	versions, krive, cekaju := s.preskociNeispravne(ctx, prijem{put: "uvoz"}, stiglo)
 	if err := s.upisiPotvrdeIzPoruke(ctx, stiglo, versions, s.uzmiBravu); err != nil {
 		return rep, err
 	}
-	odluke := odlukeUvoza{ograda: s.ogradaSada(), cekaju: cekaju}
+	odluke := odlukeUvoza{ograda: s.ogradaSada(), cekaju: cekaju}.uzKrive(krive, nil)
 	rep.Applied, err = s.uveziSRupama(ctx, versions, s.promjenaUvoza(ctx, versions, odluke, rupeIzArhive(ctx, in, versions)))
 	return rep, err
 }

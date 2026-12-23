@@ -279,11 +279,12 @@ func (r *Recorder) write(ctx context.Context, tx Execer, channel, entity, entity
 	// Verzija koja je bila na površini — bilo čijeg čvora — postaje
 	// prethodnica. Iz nje se prepisuju polja koja ovaj program ne poznaje, a
 	// zapis koji je zadnji izmijenio noviji program ovaj ne smije prepisati.
+	// Verzija čije se vrijeme nastanka ne da pročitati ne broji se (UvjetVremena).
 	var supersedes, prethodna string
 	var prethodnaShema int
 	err = tx.QueryRowContext(ctx, `
 		SELECT version_id, payload, schema_version FROM record_versions
-		WHERE entity = ? AND entity_id = ?
+		WHERE entity = ? AND entity_id = ? AND NOT `+izvanGodina+`
 		ORDER BY version_id DESC LIMIT 1
 	`, entity, entityID).Scan(&supersedes, &prethodna, &prethodnaShema)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -328,7 +329,7 @@ func (r *Recorder) upisiVlastitu(ctx context.Context, tx Execer, v Version) erro
 func (r *Recorder) Latest(ctx context.Context, entity, entityID string) (*Version, error) {
 	versions, err := r.query(ctx, `
 		SELECT `+columns+` FROM record_versions
-		WHERE entity = ? AND entity_id = ?
+		WHERE entity = ? AND entity_id = ? AND NOT `+izvanGodina+`
 		ORDER BY version_id DESC LIMIT 1
 	`, entity, entityID)
 	if err != nil {
@@ -344,7 +345,7 @@ func (r *Recorder) Latest(ctx context.Context, entity, entityID string) (*Versio
 // nastanka; s praznim popisom vraća zadnje verzije svih entiteta
 func (r *Recorder) LatestOf(ctx context.Context, entities []string) ([]Version, error) {
 	q := `SELECT ` + columns + ` FROM record_versions v
-		WHERE version_id = (SELECT MAX(version_id) FROM record_versions w WHERE w.entity = v.entity AND w.entity_id = v.entity_id)`
+		WHERE version_id = ` + zadnjaZapisa("v")
 	var args []any
 	if len(entities) > 0 {
 		q += ` AND entity IN (?` + strings.Repeat(",?", len(entities)-1) + `)`
@@ -369,7 +370,7 @@ func (r *Recorder) ZadnjeZapisa(ctx context.Context, entity string, entityIDs []
 		}
 		verzije, err := r.query(ctx, `SELECT `+columns+` FROM record_versions v
 			WHERE entity = ? AND entity_id IN (?`+strings.Repeat(",?", len(dio)-1)+`)
-			AND version_id = (SELECT MAX(version_id) FROM record_versions w WHERE w.entity = v.entity AND w.entity_id = v.entity_id)`, args...)
+			AND version_id = `+zadnjaZapisa("v"), args...)
 		if err != nil {
 			return nil, err
 		}
@@ -559,6 +560,25 @@ const columns = `version_id, entity, entity_id, node_id, supersedes, archived, p
 // baza zna pročitati, isto što i jeIzvanGodina
 const izvanGodina = `(created_at GLOB '-[0-9]*' OR created_at GLOB '[0-9][0-9][0-9][0-9][0-9]*')`
 
+// UvjetVremena je uvjet za retke knjige čije se vrijeme nastanka
+// (stupac created_at, po potrebi s nadimkom tablice) da pročitati. Redak
+// koji ga ne ispunjava mogao je ući prije nego što je knjiga vrijeme
+// provjeravala. Ostaje u knjizi kakav jest, a svuda se ponaša kao verzija
+// koju razmjena odbije: ne šalje se, ne pomiče granicu i ne odlučuje koja
+// je verzija zapisa zadnja. Upit koji sam traži zadnju verziju mora ga
+// imati. Ne treba ga upit koji čita sadržaj potpisan sam za sebe (članstvo,
+// ovlast, opoziv): on vrijedi i iz verzije koja ne ulazi u knjigu.
+func UvjetVremena(stupac string) string {
+	return `NOT ` + strings.ReplaceAll(izvanGodina, "created_at", stupac)
+}
+
+// zadnjaZapisa je podupit s oznakom zadnje verzije zapisa iz retka tablice s
+// nadimkom t (UvjetVremena)
+func zadnjaZapisa(t string) string {
+	return `(SELECT MAX(z.version_id) FROM record_versions z WHERE z.entity = ` + t + `.entity AND z.entity_id = ` + t + `.entity_id
+		AND ` + UvjetVremena("z.created_at") + `)`
+}
+
 // jeIzvanGodina: tekst je vrijeme koje je upisao program, ali godine prije
 // 0. ili nakon 9999.
 func jeIzvanGodina(tekst string) bool {
@@ -663,30 +683,19 @@ func boolInt(b bool) int {
 // prati u granici nema, pa ga ni ne dobiva, a ne ostavlja ni rupu.
 //
 // Granica se slaže samo od verzija koje bi razmjena danas primila
-// (uvjetGranice): verzija s oznakom krivog oblika, iz budućnosti ili sa
-// znakom | u imenu autora, primljena prije te provjere, ne pomiče je.
+// (uvjetGranice): verzija s oznakom krivog oblika, iz budućnosti, sa
+// znakom | u imenu autora ili s nečitljivim vremenom nastanka, primljena
+// prije te provjere, ne pomiče je.
 //
 // GROUP BY nad cijelom knjigom prolazi svaku verziju (stotine tisuća, oko
 // sekunde), a stranice i razmjena granicu traže često. Zato se autori i
 // kanali preskaču kroz indekse (rekurzivni min(x) > prethodni), a za svaki
 // par se najveća verzija čita izravno iz indeksa (node_id, channel,
-// version_id): isti uvjet, isti ishod, nekoliko milisekundi.
+// version_id), i samo se njoj čita vrijeme iz retka: isti uvjet, isti
+// ishod, nekoliko milisekundi (najviseGranice).
 func (r *Recorder) Frontier(ctx context.Context) (map[string]string, error) {
 	uvjet, args := uvjetGranice(Sada())
-	rows, err := r.db.QueryContext(ctx, `WITH RECURSIVE
-		autori(n) AS (
-			SELECT min(node_id) FROM record_versions
-			UNION ALL
-			SELECT (SELECT min(node_id) FROM record_versions WHERE node_id > autori.n) FROM autori WHERE autori.n IS NOT NULL),
-		parovi(n, c) AS (
-			SELECT n, (SELECT min(channel) FROM record_versions WHERE node_id = autori.n) FROM autori WHERE n IS NOT NULL
-			UNION ALL
-			SELECT n, (SELECT min(channel) FROM record_versions WHERE node_id = parovi.n AND channel > parovi.c) FROM parovi WHERE parovi.c IS NOT NULL)
-		SELECT n, c, najvisa FROM (
-			SELECT n, c, (SELECT MAX(version_id) FROM record_versions
-				WHERE node_id = parovi.n AND channel = parovi.c AND `+uvjet+`) AS najvisa
-			FROM parovi WHERE c IS NOT NULL)
-		WHERE najvisa IS NOT NULL`, args...)
+	rows, err := r.db.QueryContext(ctx, najviseGranice("n, c, najvisa", uvjet), args...)
 	if err != nil {
 		return nil, err
 	}
@@ -701,6 +710,25 @@ func (r *Recorder) Frontier(ctx context.Context) (map[string]string, error) {
 		out[FrontierKey(node, channel)] = max
 	}
 	return out, rows.Err()
+}
+
+// najviseGranice je upit koji za svaki par autora (n) i kanala (c) iz knjige
+// nađe najveću verziju po uvjetu (najvisa) i vrati zadane stupce
+func najviseGranice(stupci, uvjet string) string {
+	return `WITH RECURSIVE
+		autori(n) AS (
+			SELECT min(node_id) FROM record_versions
+			UNION ALL
+			SELECT (SELECT min(node_id) FROM record_versions WHERE node_id > autori.n) FROM autori WHERE autori.n IS NOT NULL),
+		parovi(n, c) AS (
+			SELECT n, (SELECT min(channel) FROM record_versions WHERE node_id = autori.n) FROM autori WHERE n IS NOT NULL
+			UNION ALL
+			SELECT n, (SELECT min(channel) FROM record_versions WHERE node_id = parovi.n AND channel > parovi.c) FROM parovi WHERE parovi.c IS NOT NULL)
+		SELECT ` + stupci + ` FROM (
+			SELECT n, c, (SELECT MAX(version_id) FROM record_versions
+				WHERE node_id = parovi.n AND channel = parovi.c AND ` + uvjet + `) AS najvisa
+			FROM parovi WHERE c IS NOT NULL)
+		WHERE najvisa IS NOT NULL`
 }
 
 // CountByChannel vraća broj verzija po kanalu — za nadzornu ploču i
@@ -775,7 +803,7 @@ func (r *Recorder) Since(ctx context.Context, afterVersionID string, limit int) 
 	}
 	return r.query(ctx, `
 		SELECT `+columns+` FROM record_versions
-		WHERE version_id > ?
+		WHERE version_id > ? AND NOT `+izvanGodina+`
 		ORDER BY version_id ASC LIMIT ?
 	`, afterVersionID, limit)
 }
@@ -869,7 +897,9 @@ func Ukrug(kljucevi []string, pocetak *string) []string {
 // verzija ostaje čak i kad je zapis poslije izmijenio netko drugi — inače
 // bi granica pala i drugi čvorovi bi je slali natrag svaku razmjenu). Čvor
 // koji je dugo šutio može staru verziju poslati natrag; ona uđe u knjigu
-// kao povijest, ne dira površinu, i nestane pri sljedećem sažimanju.
+// kao povijest, ne dira površinu, i nestane pri sljedećem sažimanju. Verziju
+// s nečitljivim vremenom nastanka (UvjetVremena) nijedno sažimanje ni
+// prorjeđivanje ne briše, a zadnjom verzijom zapisa je ne smatra.
 func (r *Recorder) Compact(ctx context.Context, olderThan time.Time, zadrzi ...ZadrziPo) (int64, error) {
 	return r.CompactOsim(ctx, olderThan, nil, zadrzi...)
 }
@@ -912,9 +942,8 @@ type ZadrziPo struct {
 // verzije zapisa koje se čuvaju cijele (cuvaj), ni zadnja verzija koju čuva
 // neko od pravila zadrzi
 func sazimljive(olderThan time.Time, cuvaj []string, zadrzi []ZadrziPo) (string, []any) {
-	uvjet := `created_at < ?
-		  AND version_id <> (SELECT MAX(v.version_id) FROM record_versions v
-		                     WHERE v.entity = record_versions.entity AND v.entity_id = record_versions.entity_id)
+	uvjet := `created_at < ? AND NOT ` + izvanGodina + `
+		  AND version_id <> ` + zadnjaZapisa("record_versions") + `
 		  AND version_id NOT IN (SELECT MAX(version_id) FROM record_versions GROUP BY node_id, channel)
 		  AND version_id NOT IN `
 	granica, args := najveceUGranici()
@@ -928,7 +957,7 @@ func sazimljive(olderThan time.Time, cuvaj []string, zadrzi []ZadrziPo) (string,
 	}
 	for _, z := range zadrzi {
 		uvjet += `
-		  AND version_id NOT IN (SELECT MAX(version_id) FROM record_versions WHERE entity = ?
+		  AND version_id NOT IN (SELECT MAX(version_id) FROM record_versions WHERE entity = ? AND NOT ` + izvanGodina + `
 		                         GROUP BY entity_id, archived, CASE WHEN json_valid(payload) THEN json_extract(payload, ?) END)`
 		args = append(args, z.Entity, z.Kljuc)
 	}
@@ -964,12 +993,12 @@ func (r *Recorder) Stats(ctx context.Context) (Stats, error) {
 		return st, err
 	}
 	if err := r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM record_versions a WHERE archived = 1
-		AND version_id = (SELECT MAX(version_id) FROM record_versions b WHERE b.entity = a.entity AND b.entity_id = a.entity_id)`).Scan(&st.Tombstones); err != nil {
+		AND version_id = `+zadnjaZapisa("a")).Scan(&st.Tombstones); err != nil {
 		return st, err
 	}
 	// MIN() vraća tekst, ne DATETIME, pa se datum čita kao niz i tumači
 	var oldest sql.NullString
-	if err := r.db.QueryRowContext(ctx, `SELECT MIN(created_at) FROM record_versions`).Scan(&oldest); err == nil && oldest.Valid {
+	if err := r.db.QueryRowContext(ctx, `SELECT MIN(created_at) FROM record_versions WHERE NOT `+izvanGodina).Scan(&oldest); err == nil && oldest.Valid {
 		for _, layout := range []string{time.RFC3339Nano, "2006-01-02 15:04:05.999999999 -0700 MST", "2006-01-02 15:04:05.999999999-07:00", "2006-01-02 15:04:05"} {
 			if t, err := time.Parse(layout, oldest.String); err == nil {
 				t = t.UTC()
@@ -996,7 +1025,7 @@ func (r *Recorder) Recent(ctx context.Context, entities []string, prije string, 
 		return nil, nil
 	}
 	q := `SELECT ` + columns + `
-		FROM record_versions WHERE entity IN (?` + strings.Repeat(",?", len(entities)-1) + `)`
+		FROM record_versions WHERE NOT ` + izvanGodina + ` AND entity IN (?` + strings.Repeat(",?", len(entities)-1) + `)`
 	args := make([]any, 0, len(entities)+4)
 	for _, e := range entities {
 		args = append(args, e)
@@ -1051,7 +1080,7 @@ func (r *Recorder) SpomeniciZaBrisanje(ctx context.Context) (int, error) {
 // da granica ne padne.
 func spomeniciZaBrisanje() (string, []any) {
 	granica, args := najveceUGranici()
-	return `archived = 1
+	return `archived = 1 AND NOT ` + izvanGodina + `
 		  AND NOT EXISTS (SELECT 1 FROM record_versions z WHERE z.entity = record_versions.entity
 		                  AND z.entity_id = record_versions.entity_id AND z.archived = 0)
 		  AND version_id NOT IN (SELECT MAX(version_id) FROM record_versions GROUP BY node_id, channel)
@@ -1082,10 +1111,10 @@ var ErrZadnjiZajednickiUpisCvora = errors.New("zapis nije obrisan: to je zadnje 
 
 // stanjeZaBrisanje kaže je li verzija spomenik, njezin kanal, je li zadnja
 // verzija svog zapisa i zadnja verzija svog autora u svom kanalu (granica
-// razmjene)
-const stanjeZaBrisanje = `SELECT v.archived, v.channel,
-	NOT EXISTS (SELECT 1 FROM record_versions z WHERE z.entity = v.entity AND z.entity_id = v.entity_id AND z.version_id > v.version_id),
-	NOT EXISTS (SELECT 1 FROM record_versions g WHERE g.node_id = v.node_id AND g.channel = v.channel AND g.version_id > v.version_id)
+// razmjene); novija verzija s nečitljivim vremenom ne broji se (UvjetVremena)
+var stanjeZaBrisanje = `SELECT v.archived, v.channel,
+	NOT EXISTS (SELECT 1 FROM record_versions z WHERE z.entity = v.entity AND z.entity_id = v.entity_id AND z.version_id > v.version_id AND ` + UvjetVremena("z.created_at") + `),
+	NOT EXISTS (SELECT 1 FROM record_versions g WHERE g.node_id = v.node_id AND g.channel = v.channel AND g.version_id > v.version_id AND ` + UvjetVremena("g.created_at") + `)
 	FROM record_versions v WHERE v.version_id = ?`
 
 // DeleteVersion briše jednu verziju iz knjige, npr. zapis s oglasne ploče.
@@ -1139,7 +1168,7 @@ func (r *Recorder) Prorijedi(ctx context.Context, entity string, olderThan time.
 	granica, args := najveceUGranici()
 	res, err := r.db.ExecContext(ctx, `
 		DELETE FROM record_versions
-		WHERE entity = ? AND created_at < ?
+		WHERE entity = ? AND created_at < ? AND NOT `+izvanGodina+`
 		  AND version_id NOT IN (SELECT MAX(version_id) FROM record_versions GROUP BY node_id, channel)
 		  AND version_id NOT IN `+granica, append([]any{entity, olderThan.UTC()}, args...)...)
 	if err != nil {
@@ -1157,9 +1186,8 @@ func (r *Recorder) ProrijediZamijenjene(ctx context.Context, entity string) (int
 	granica, args := najveceUGranici()
 	res, err := r.db.ExecContext(ctx, `
 		DELETE FROM record_versions
-		WHERE entity = ?
-		  AND version_id <> (SELECT MAX(v.version_id) FROM record_versions v
-		                     WHERE v.entity = record_versions.entity AND v.entity_id = record_versions.entity_id)
+		WHERE entity = ? AND NOT `+izvanGodina+`
+		  AND version_id <> `+zadnjaZapisa("record_versions")+`
 		  AND version_id NOT IN (SELECT MAX(version_id) FROM record_versions GROUP BY node_id, channel)
 		  AND version_id NOT IN `+granica, append([]any{entity}, args...)...)
 	if err != nil {

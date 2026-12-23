@@ -31,6 +31,7 @@ import (
 	"slices"
 
 	"github.com/tkraljevic/syncnet/go"
+	"github.com/tkraljevic/syncnet/go/ledger"
 )
 
 // errNijeClan: računalo nema valjano članstvo u našoj mreži (ili ovaj čvor
@@ -76,6 +77,13 @@ func (s *Service) ucitajClanstva(ctx context.Context) (*poznataClanstva, error) 
 // može bilo koji član.
 func (s *Service) clanstvaUKnjizi(ctx context.Context) ([]syncnet.Membership, error) {
 	return sadrzajiVerzija[syncnet.Membership](ctx, s.db, `SELECT payload FROM record_versions WHERE entity = ? ORDER BY version_id`, EntityMemberships)
+}
+
+// clanstvaKojaIdu su članstva iz verzija u knjizi koje razmjena može dati
+// dalje, dakle bez onih s nečitljivim vremenom nastanka
+func (s *Service) clanstvaKojaIdu(ctx context.Context) ([]syncnet.Membership, error) {
+	return sadrzajiVerzija[syncnet.Membership](ctx, s.db, `SELECT payload FROM record_versions WHERE entity = ? AND `+
+		ledger.UvjetVremena("created_at")+` ORDER BY version_id`, EntityMemberships)
 }
 
 // sadrzajiVerzija su sadržaji verzija iz upita koji vraća samo payload,

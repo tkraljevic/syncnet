@@ -1126,6 +1126,21 @@ The receiver does not accept a version:
 An invalid version is skipped, and the conversation continues. By the
 same rules, the sender does not send what the receiver would not accept.
 
+A version in which only `created_at` is wrong has an identifier that the
+receiver can rely on. So the receiver rejects it like a version with an
+invalid signature: it goes into the rejected frontier (section 14.2) and into
+what the computer rejected itself (section 14.3), also when it is in a channel
+that the computer does not follow.
+
+The ledger may hold such a version from before this check. The computer
+treats it as if it had rejected it: it does not send it, does not count it in
+the ledger frontier, does not take it as the last version of a record, and
+does not vouch for it. It does not delete the row or change its time, because
+the author's signature covers it. A revocation, a membership and an
+authorization from such a row still hold on that computer by their own
+signature. When a revocation or a membership arrives again, the computer then
+writes it as its own version (section 7), so that it travels on.
+
 A version is closed: an older release drops a field it does not know and
 forwards the version without it. New data about a record therefore goes
 into `payload`. The exception is the author signature fields, described
@@ -1498,7 +1513,8 @@ closes without a message.
 For each pair of author and channel, the frontier is the highest version
 identifier that the computer has. It includes only versions whose identifier
 is well formed and at most five minutes ahead of the clock, without the
-character `|` in the author or the channel. It does not look at the record
+character `|` in the author or the channel, and whose creation time is within
+the years 1 to 9999 (section 11). It does not look at the record
 type or the payload: a version that is not sent because of them still moves the
 frontier.
 

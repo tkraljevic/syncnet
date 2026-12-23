@@ -125,9 +125,12 @@ func Sada() time.Time {
 // (ovajCvor) ne smije biti ni malo ispred sata, jer ju je napisalo samo ovo
 // računalo, svojim satom. Starija takva verzija prolazi: tako se računalo
 // koje je izgubilo bazu vrati na svoje zapise iz mreže ili iz arhive.
+// ErrVrijemeIzvan javlja tek kad je oznaka u redu: takva verzija ne ulazi
+// nikad, pa je primatelj smije zapamtiti kao odbijenu.
 func ProvjeriPrimljenu(v Version, ovajCvor string, sada time.Time) error {
-	if err := Neispravnost(v); err != nil {
-		return err
+	zasto := Neispravnost(v)
+	if zasto != nil && !errors.Is(zasto, ErrVrijemeIzvan) {
+		return zasto
 	}
 	t, _ := VrijemeOznake(v.VersionID)
 	switch {
@@ -136,7 +139,7 @@ func ProvjeriPrimljenu(v Version, ovajCvor string, sada time.Time) error {
 	case t.After(sada.Add(NajviseUnaprijed)):
 		return ErrIzBuducnosti
 	}
-	return nil
+	return zasto
 }
 
 // globOznake je uzorak za GLOB koji propušta točno oznake u obliku
@@ -231,14 +234,15 @@ func oznakaZa(t time.Time) string {
 
 // uvjetGranice je uvjet za verzije od kojih se slaže granica (Frontier), s
 // argumentima: oznaka ispravnog oblika, vrijeme najviše NajviseUnaprijed
-// ispred sada, autor i kanal bez znaka |. To su verzije koje bi razmjena
-// danas primila (ProvjeriPrimljenu bez vlastitog imena). Verzija koja je u
-// knjigu ušla prije te provjere tako ne pomiče granicu: ostaje u knjizi
-// (knjiga se ne prepisuje), ali drugi čvorovi i dalje šalju ono što autor
-// napiše poslije nje. Svi stupci su u indeksu idx_versions_channel.
+// ispred sada, autor i kanal bez znaka |, vrijeme nastanka koje se da
+// pročitati (UvjetVremena). To su verzije koje bi razmjena danas primila
+// (ProvjeriPrimljenu bez vlastitog imena). Verzija koja je u knjigu ušla
+// prije te provjere tako ne pomiče granicu: ostaje u knjizi (knjiga se ne
+// prepisuje), ali drugi čvorovi i dalje šalju ono što autor napiše poslije
+// nje. Svi stupci osim vremena su u indeksu idx_versions_channel.
 func uvjetGranice(sada time.Time) (string, []any) {
 	oblik, najvisa := OznakeGranice(sada)
-	return `version_id GLOB ? AND version_id <= ? AND instr(node_id, '|') = 0 AND instr(channel, '|') = 0`,
+	return `version_id GLOB ? AND version_id <= ? AND instr(node_id, '|') = 0 AND instr(channel, '|') = 0 AND NOT ` + izvanGodina,
 		[]any{oblik, najvisa}
 }
 
@@ -248,7 +252,7 @@ func uvjetGranice(sada time.Time) (string, []any) {
 // pala, a druga strana bi tu verziju slala natrag svakom razmjenom.
 func najveceUGranici() (string, []any) {
 	uvjet, args := uvjetGranice(Sada())
-	return `(SELECT MAX(version_id) FROM record_versions WHERE ` + uvjet + ` GROUP BY node_id, channel)`, args
+	return `(` + najviseGranice("najvisa", uvjet) + `)`, args
 }
 
 // OznakeGranice su uzorak za GLOB i najveća oznaka za upit koji, kao

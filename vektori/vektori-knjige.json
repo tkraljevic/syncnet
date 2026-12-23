@@ -482,7 +482,17 @@
       "entity_id": "s-1",
       "node_id": "racunalo-a",
       "channel": "primjer/7/2026",
-      "ishod": "vrijeme-izvan",
+      "ishod": "vlastita-unaprijed",
+      "created_at": "0000-06-01T00:00:00Z"
+    },
+    {
+      "opis": "iz budućnosti i nastala izvan godina",
+      "version_id": "0199c863-ae80-7000-8000-000000000001",
+      "entity": "stavke",
+      "entity_id": "s-1",
+      "node_id": "racunalo-b",
+      "channel": "primjer/7/2026",
+      "ishod": "iz-buducnosti",
       "created_at": "0000-06-01T00:00:00Z"
     }
   ],

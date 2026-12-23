@@ -248,6 +248,9 @@ type Service struct {
 	// šalje (zaSlanje); broj se vidi na ploči. Primljene neispravne su u
 	// preskocene.
 	neispravne sync.Map
+	// necitljivih je koliko knjiga ima verzija s nečitljivim vremenom
+	// nastanka (pripremiNecitljive)
+	necitljivih atomic.Int64
 	// preskocene su primljene neispravne verzije (ledger.Ispravna) koje su
 	// već zapisane u dnevnik (preskociNeispravne); na ploči se ne broje.
 	// Pamti ih se najviše najvisePreskocenih (brojPreskocenih).

@@ -132,9 +132,10 @@ func (s *Service) nezauzete(ctx context.Context, verzije []ledger.Version) ([]le
 	return out, nil
 }
 
-// opoziviKojihNema su opozivi iz p koji vrijede (opozivVrijedi), a nisu ni u
-// knjizi ni među onima koji dolaze upisom. Isti opoziv je onaj s istom
-// oznakom (sadrži sažetak potpisa), pa svaki ide najviše jednom.
+// opoziviKojihNema su opozivi iz p koji vrijede (opozivVrijedi), a nisu ni
+// među onima koji dolaze upisom ni u knjizi, u verziji koja ide drugima
+// (ledger.UvjetVremena). Isti opoziv je onaj s istom oznakom (sadrži sažetak
+// potpisa), pa svaki ide najviše jednom.
 func (s *Service) opoziviKojihNema(ctx context.Context, poznata *poznataClanstva, p potvrdePoruke, dolaze []Opoziv) ([]Opoziv, error) {
 	var out []Opoziv
 	primatelji, err := s.primateljiZaOpoziv(ctx, poznata, p)
@@ -154,7 +155,7 @@ func (s *Service) opoziviKojihNema(ctx context.Context, poznata *poznataClanstva
 		if slices.ContainsFunc(dolazi[op.ID], Opoziv.Ispravan) {
 			continue
 		}
-		uKnjizi, err := s.opozivUKnjizi(ctx, op.ID)
+		uKnjizi, err := s.opozivUKnjizi(ctx, op.ID, ledger.UvjetVremena("created_at"))
 		if err != nil {
 			return nil, err
 		}
@@ -200,13 +201,13 @@ func (s *Service) primateljiZaOpoziv(ctx context.Context, poznata *poznataClanst
 	return out, nil
 }
 
-// clanstvaKojihNema su članstva iz poruke koja sada vrijede, a knjiga ni
-// upis (dolaze) nemaju ni njega, ni isto tako ili kasnije izdano istog
+// clanstvaKojihNema su članstva iz poruke koja sada vrijede, a knjiga
+// (clanstvaKojaIdu) ni upis (dolaze) nemaju ni njega, ni isto tako ili kasnije izdano istog
 // računala i ključa koje još vrijedi. Od više takvih u poruci uzima se
 // zadnje izdano. Prijepisi istog članstva gledaju se jednom, i u poruci i u
 // knjizi: poslati ih može bilo koji član, koliko hoće.
 func (s *Service) clanstvaKojihNema(ctx context.Context, mreza ed25519.PublicKey, izPoruke, dolaze []syncnet.Membership) ([]syncnet.Membership, error) {
-	uKnjizi, err := s.clanstvaUKnjizi(ctx)
+	uKnjizi, err := s.clanstvaKojaIdu(ctx)
 	if err != nil {
 		return nil, err
 	}

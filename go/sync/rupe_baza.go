@@ -302,8 +302,12 @@ func opisKanala(kanal string) string {
 // PripremiRupe zapiše pravilo čuvanja pod bravom upisa i, kad ga još nema
 // a ograda je uključena, napravi jednokratni korak (prviKorak). Zove se
 // pri pokretanju, nakon PostaviPraviloPrihvata; greška ide samo u
-// dnevnik, a razgovor i uvoz pokušaju opet.
+// dnevnik, a razgovor i uvoz pokušaju opet. Uz to zapiše i rupe za verzije
+// s nečitljivim vremenom koje su već u knjizi (pripremiNecitljive).
 func (s *Service) PripremiRupe(ctx context.Context) {
+	if err := s.pripremiNecitljive(ctx); err != nil {
+		log.Printf("razmjena: verzije s nečitljivim vremenom nastanka nisu pregledane: %v", err)
+	}
 	if err := s.rupePodBravom(ctx, promjenaRupa{pravilo: true}, promjenaKljuca.prosiri); err != nil {
 		log.Printf("razmjena: pravilo čuvanja za rupe u nizu nije zapisano: %v", err)
 	}

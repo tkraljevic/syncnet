@@ -394,7 +394,7 @@ func (r *razgovorSCvorom) zapamtiDelte(moja, stigla deltaMsg, neispravne []ledge
 func (r *razgovorSCvorom) upisiPrimljeno(ctx context.Context, stiglo []ledger.Version) error {
 	ispravne, krive, cekaju := r.s.preskociNeispravne(ctx, prijem{put: "razmjena", od: r.kljucDruge(), strogo: r.potpisDogovoren()}, stiglo)
 	for _, v := range krive {
-		r.odbaci(v) // kriv potpis ne vrijedi nikad: pošiljatelj ga ne treba slati iznova
+		r.odbaci(v) // ne ulazi nikad: pošiljatelj je ne treba slati iznova
 	}
 	wanted := r.bezPreskocenog(r.zaUpis(ctx, ispravne))
 	uzmi := func(ctx context.Context) error { return r.s.uzmiBravuUnutar(ctx, rokCekanjaUpisa) }

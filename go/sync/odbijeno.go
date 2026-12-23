@@ -52,6 +52,7 @@ const (
 	RazlogNepoznatZapis     = "nepoznat-zapis"
 	RazlogNovijaShema       = "novija-shema"
 	RazlogKrivPotpis        = "kriv-potpis"
+	RazlogVrijemeIzvan      = "vrijeme-izvan" // vrijeme nastanka se ne da upisati ni pročitati
 	RazlogPrevelikaPoruka   = "prevelika-poruka"
 	cuvajOdbijenoDana       = 30
 	kvaroviOdbijenogUnatrag = 24 * time.Hour
@@ -350,11 +351,14 @@ func (s *Service) novost(n ledger.Novost, program string) {
 }
 
 // Odbijeno je zapis zadnjih dana, od najnovijeg dana, u danu od najčešćeg.
-// Broji i veze odbijene na vratima koje još čekaju upis, a sam ne piše.
+// Broji i veze odbijene na vratima koje još čekaju upis, i verzije s
+// nečitljivim vremenom koje su u knjizi (pripremiNecitljive ih prebroji pri
+// pokretanju, a ovdje su u današnjem danu), a sam ne piše.
 func (s *Service) Odbijeno(ctx context.Context, dana int) ([]ZapisOdbijenog, error) {
 	s.vrataOdbila.upisi.Lock()
 	defer s.vrataOdbila.upisi.Unlock()
-	od := time.Now().UTC().AddDate(0, 0, 1-dana).Format(time.DateOnly)
+	sada := time.Now().UTC()
+	od := sada.AddDate(0, 0, 1-dana).Format(time.DateOnly)
 	rows, err := s.db.QueryContext(ctx, `SELECT dan, vrsta, put, razlog, racunalo, broj, zadnje
 		FROM razmjena_odbijeno WHERE dan >= ?`, od)
 	if err != nil {
@@ -372,7 +376,12 @@ func (s *Service) Odbijeno(ctx context.Context, dana int) ([]ZapisOdbijenog, err
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	out = uzCekanje(out, s.vrataOdbila.cekaju(), od)
+	for o, b := range s.vrataOdbila.cekaju() {
+		out = uzZapis(out, ZapisOdbijenog{b.zadnje.Format(time.DateOnly), VrstaVrata, o.put, o.razlog, o.racunalo, b.broj, b.zadnje}, od)
+	}
+	if n := int(s.necitljivih.Load()); n > 0 {
+		out = uzZapis(out, ZapisOdbijenog{sada.Format(time.DateOnly), VrstaVerzija, "", RazlogVrijemeIzvan, "", n, sada}, od)
+	}
 	slices.SortFunc(out, func(a, b ZapisOdbijenog) int {
 		return cmp.Or(cmp.Compare(b.Dan, a.Dan), cmp.Compare(b.Broj, a.Broj), cmp.Compare(a.Vrsta, b.Vrsta),
 			cmp.Compare(a.Razlog, b.Razlog), cmp.Compare(a.Racunalo, b.Racunalo))
@@ -380,21 +389,18 @@ func (s *Service) Odbijeno(ctx context.Context, dana int) ([]ZapisOdbijenog, err
 	return out, nil
 }
 
-// uzCekanje zapisima iz baze doda odbijene na vratima koji čekaju upis, od
-// dana od dalje
-func uzCekanje(zapisi []ZapisOdbijenog, cekaju map[odbijenoNaVratima]brojVeza, od string) []ZapisOdbijenog {
-	for o, b := range cekaju {
-		z := ZapisOdbijenog{b.zadnje.Format(time.DateOnly), VrstaVrata, o.put, o.razlog, o.racunalo, b.broj, b.zadnje}
-		i := slices.IndexFunc(zapisi, func(x ZapisOdbijenog) bool {
-			return x.Dan == z.Dan && x.Vrsta == z.Vrsta && x.Put == z.Put && x.Razlog == z.Razlog && x.Racunalo == z.Racunalo
-		})
-		switch {
-		case i >= 0:
-			zapisi[i].Broj += z.Broj
-			zapisi[i].Zadnje = z.Zadnje
-		case z.Dan >= od:
-			zapisi = append(zapisi, z)
-		}
+// uzZapis zapisima iz baze doda z, koji nije u bazi, kad je od dana od dalje:
+// u redak istog dana, vrste, puta, razloga i računala, ili kao svoj redak
+func uzZapis(zapisi []ZapisOdbijenog, z ZapisOdbijenog, od string) []ZapisOdbijenog {
+	i := slices.IndexFunc(zapisi, func(x ZapisOdbijenog) bool {
+		return x.Dan == z.Dan && x.Vrsta == z.Vrsta && x.Put == z.Put && x.Razlog == z.Razlog && x.Racunalo == z.Racunalo
+	})
+	switch {
+	case i >= 0:
+		zapisi[i].Broj += z.Broj
+		zapisi[i].Zadnje = z.Zadnje
+	case z.Dan >= od:
+		zapisi = append(zapisi, z)
 	}
 	return zapisi
 }

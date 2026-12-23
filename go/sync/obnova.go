@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/tkraljevic/syncnet/go"
+	"github.com/tkraljevic/syncnet/go/ledger"
 )
 
 const (
@@ -242,7 +243,7 @@ func (s *Service) ovlastZaObnovu(ctx context.Context, nodeID, kljuc string) *syn
 // računalu, iz knjige. Red tablice nema: zahtjev bi mogao prepisati bilo
 // koji član, a u knjizi ostaju svi.
 func (s *Service) zahtjeviObnove(ctx context.Context, mreza string) (map[string]ZahtjevObnove, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT payload FROM record_versions WHERE entity = ? AND archived = 0 ORDER BY version_id`, EntityZahtjeviObnove)
+	rows, err := s.db.QueryContext(ctx, `SELECT payload FROM record_versions WHERE entity = ? AND archived = 0 AND `+ledger.UvjetVremena("created_at")+` ORDER BY version_id`, EntityZahtjeviObnove)
 	if err != nil {
 		return nil, err
 	}
@@ -314,9 +315,10 @@ func (s *Service) nedavnoZatrazeno(ctx context.Context, n *Network) bool {
 }
 
 // zatrazenoOd: u knjizi je vlastiti zahtjev za obnovu ove mreže, potpisan
-// ključem ovog računala, s vremenom u zadnjih dan do sada (ne poslije)
+// ključem ovog računala, s vremenom u zadnjih dan do sada (ne poslije), u
+// verziji koja ide drugima (ledger.UvjetVremena)
 func (s *Service) zatrazenoOd(ctx context.Context, mreza string, sada time.Time) (bool, error) {
-	zahtjevi, err := sadrzajiVerzija[ZahtjevObnove](ctx, s.db, `SELECT payload FROM record_versions WHERE entity = ? AND entity_id = ? AND archived = 0`, EntityZahtjeviObnove, s.node.ID)
+	zahtjevi, err := sadrzajiVerzija[ZahtjevObnove](ctx, s.db, `SELECT payload FROM record_versions WHERE entity = ? AND entity_id = ? AND archived = 0 AND `+ledger.UvjetVremena("created_at"), EntityZahtjeviObnove, s.node.ID)
 	if err != nil {
 		return false, err
 	}

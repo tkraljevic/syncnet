@@ -439,9 +439,10 @@ func (s *Service) UveziCop(ctx context.Context, put string) (CopIzvjestaj, error
 		return rep, err
 	}
 	filter := s.wantsFunc(ctx, &myWants)
-	ispravne, _, cekaju := s.preskociNeispravne(ctx, prijem{put: "uvoz"}, versions)
+	ispravne, krive, cekaju := s.preskociNeispravne(ctx, prijem{put: "uvoz"}, versions)
 	wanted, odluke := s.zaUvoz(ispravne, filter)
 	odluke.cekaju = cekaju
+	odluke = odluke.uzKrive(krive, filter)
 	if err := s.upisiPotvrdeIzPoruke(ctx, versions, wanted, s.uzmiBravu); err != nil {
 		return rep, err
 	}

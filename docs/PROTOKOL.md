@@ -1029,6 +1029,19 @@ Primatelj ne prima verziju:
 Neispravna verzija se preskoči, a razgovor ide dalje. Pošiljatelj istim
 pravilima ne šalje ono što primatelj ne bi primio.
 
+Verzija kojoj ne valja samo `created_at` ima oznaku na koju se primatelj
+može osloniti. Zato je odbija kao i verziju s krivim potpisom: ide u
+granicu odbijenih (odjeljak 14.2) i u ono što je računalo samo odbilo
+(odjeljak 14.3), i kad je u kanalu koji računalo ne prati.
+
+Knjiga može imati takvu verziju od prije ove provjere. Računalo se prema
+njoj ponaša kao da ju je odbilo: ne šalje je, ne broji je u granicu knjige
+i ne uzima je kao zadnju verziju zapisa, a za nju ne jamči. Redak ne
+briše i ne mijenja mu vrijeme, jer ga potpis autora pokriva. Opoziv,
+članstvo i ovlast iz takvog retka i dalje vrijede na tom računalu po svojem
+potpisu. Opoziv ili članstvo koji stignu ponovno računalo tada upiše kao
+svoju verziju (odjeljak 7), da idu dalje.
+
 Verzija je zatvorena: polje koje starije izdanje ne poznaje ono odbaci i
 verziju dalje šalje bez njega. Novi podatak o zapisu zato ide u `payload`.
 Iznimka su polja potpisa autora, opisana niže.
@@ -1382,7 +1395,8 @@ Certifikat s drugim imenom protokola nema kod: veza se zatvara bez poruke.
 
 Granica je, za svaki par autora i kanala, najveća oznaka verzije koju
 računalo ima. U nju ulaze samo verzije s oznakom ispravnog oblika i
-vremenom najviše pet minuta ispred sata, bez znaka `|` u autoru i kanalu.
+vremenom najviše pet minuta ispred sata, bez znaka `|` u autoru i kanalu i
+s vremenom nastanka u godinama od 1. do 9999. (odjeljak 11).
 Vrsta zapisa i sadržaj se ne gledaju: i verzija koja se zbog njih ne šalje
 pomiče granicu.
 

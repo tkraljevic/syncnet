@@ -146,10 +146,11 @@ izmišljeni. Verzije se u ishodima navode oznakom (`version_id`).
 - `provjeraPrimljene`: tablica rubova provjere primljene verzije uz sat
   `ulaz.sada`. Ishod je `prima`, `bez-oznake` (nema oznake, vrste ili
   oznake zapisa), `oblik-oznake`, `oblik-autora` (znak `|` u autoru ili
-  kanalu), `vrijeme-izvan` (vrijeme nastanka izvan godina od 1. do 9999. u
-  UTC-u), `vlastita-unaprijed` ili `iz-buducnosti`. Kad vrijedi više
-  razloga, redoslijed provjere je baš ovaj. Red bez `created_at` ima
-  ispravno vrijeme nastanka;
+  kanalu), `vlastita-unaprijed`, `iz-buducnosti` ili `vrijeme-izvan`
+  (vrijeme nastanka izvan godina od 1. do 9999. u UTC-u). Kad vrijedi više
+  razloga, redoslijed provjere je baš ovaj: samo verzija kojoj je oznaka u
+  redu smije ući u granicu odbijenih. Red bez `created_at` ima ispravno
+  vrijeme nastanka;
 - `knjiga`: retci za sljedeća tri dijela. Vrijeme je RFC 3339, a u bazu se
   upisuje kako piše niže. Sadržaj (`payload`) je tekst. Neki su retci
   neispravni. Kriva oznaka, znak `|` ili prazna vrsta zapisa mogli su ući
