@@ -318,7 +318,7 @@ func knjigaVektora() []redakKnjige {
 // arhivirane verzije s poljem kod, a s-3 je obrisan. Zapis s-1 postoji i u
 // drugoj vrsti, a s-6 ima isti kod kao s-2: pravila ih ne smiju spojiti.
 // Zapisi s-11 i s-12 imaju ispravak koji je u poretku ispred verzije koju
-// zamjenjuje.
+// zamjenjuje. Zapisu s-13 zadnja je verzija iz budućnosti.
 func knjigaZaSazimanje() []redakKnjige {
 	arhiviran := func(r redakKnjige) redakKnjige { r.Archived = true; return r }
 	drugeVrste := func(r redakKnjige) redakKnjige { r.Entity = "drugo"; return r }
@@ -329,6 +329,8 @@ func knjigaZaSazimanje() []redakKnjige {
 	zamjenjuje := func(r redakKnjige, zamijenjena string) redakKnjige { r.Supersedes = zamijenjena; return r }
 	naprijed11 := redak(26, 29, "racunalo-b", "", "s-11", `{"n":1}`)
 	naprijed12 := redak(27, 30, "racunalo-b", "", "s-12", `{"n":1}`)
+	kasnije13 := redak(18, 34, "racunalo-c", "", "s-13", `{"n":3}`)
+	kasnije13.VersionID = oznakaNa(time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC), 34)
 	return []redakKnjige{
 		redak(0, 1, "racunalo-a", "", "s-1", `{"n":1}`),
 		redak(1, 2, "racunalo-b", "", "s-1", `{"n":2}`), // zadnja verzija autora u kanalu
@@ -368,6 +370,10 @@ func knjigaZaSazimanje() []redakKnjige {
 		naprijed12,
 		// s-12 je poslije ponovno upisan
 		zamjenjuje(redak(28, 31, "racunalo-a", "", "s-12", `{"n":3}`), naprijed12.VersionID),
+		// zadnja verzija zapisa je iz budućnosti, pa ostaje i zadnja ispravna
+		redak(16, 32, "racunalo-a", "", "s-13", `{"n":1}`),
+		redak(17, 33, "racunalo-a", "", "s-13", `{"n":2}`),
+		kasnije13,
 	}
 }
 

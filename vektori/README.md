@@ -203,7 +203,8 @@ izmišljeni. Verzije se u ishodima navode oznakom (`version_id`).
 Sažimanje obriše verziju kojoj je `created_at` strogo prije `starijeOd`,
 osim ako je:
 
-- zadnja verzija svog zapisa (`entity` i `entity_id`);
+- zadnja verzija svog zapisa (`entity` i `entity_id`), ili zadnja među
+  onima koje ulaze u granicu;
 - najveća verzija svog autora i kanala, ili najveća među onima koje ulaze u
   granicu;
 - verzija zapisa čiji je `entity_id` u `cuvajZapise`, bez obzira na vrstu;
@@ -215,7 +216,13 @@ osim ako je:
 - zadnja u skupini koju čuva pravilo iz `zadrziPo`. Skupinu čine verzije
   istog zapisa vrste `entity` s istom vrijednošću na JSON putu `put`,
   odvojeno žive i arhivirane. Verzije bez te vrijednosti i one kojima
-  sadržaj nije JSON zajedno su jedna skupina.
+  sadržaj nije JSON zajedno su jedna skupina. I u skupini uz zadnju ostaje
+  zadnja među onima koje ulaze u granicu.
+
+Kad je zadnja verzija iz budućnosti, druga računala je danas ne bi primila.
+Zato uz nju ostaje i zadnja koju primaju, pa računalo koje tek dolazi dobije
+zapis odmah, a brisanje neispravnih verzija ima na što vratiti zapis. Kad
+zadnja dođe na red, sljedeće sažimanje ostavi samo nju.
 
 Još četiri stvari na koje treba paziti:
 

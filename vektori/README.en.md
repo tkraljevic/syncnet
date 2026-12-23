@@ -227,7 +227,8 @@ names and payloads are made up. Results refer to versions by their id
 Compaction deletes a version whose `created_at` is strictly before
 `starijeOd`, unless it is:
 
-- the last version of its record (`entity` and `entity_id`);
+- the last version of its record (`entity` and `entity_id`), or the last
+  among those that count for the frontier;
 - the highest version of its author and channel, or the highest among those
   that count for the frontier;
 - a version of a record whose `entity_id` is in `cuvajZapise`, whatever its
@@ -240,7 +241,15 @@ Compaction deletes a version whose `created_at` is strictly before
 - the last one in a group that a rule in `zadrziPo` keeps. A group is the
   versions of the same record of type `entity` with the same value at the
   JSON path `put`, live and archived separately. Versions without that
-  value and those whose payload is not JSON form one group together.
+  value and those whose payload is not JSON form one group together. In a
+  group too, the last among those that count for the frontier is kept
+  besides the last one.
+
+When the last version is from the future, other computers would not accept it
+today. The last one they do accept is therefore kept besides it, so a
+computer that has just joined gets the record at once, and deleting invalid
+versions leaves something to restore the record from. Once the time of the
+last version comes, the next compaction keeps only that one.
 
 Four more things to watch:
 
