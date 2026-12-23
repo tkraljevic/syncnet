@@ -194,7 +194,7 @@ func (r *Recorder) ObrisiNeispravne(ctx context.Context, sada time.Time, satJeTo
 	}
 	defer tx.Rollback()
 	if !satJeTocan {
-		if err := satMozdaKasni(ctx, tx, sada); err != nil {
+		if err := r.satMozdaKasni(ctx, tx, sada); err != nil {
 			return 0, err
 		}
 	}
@@ -211,19 +211,23 @@ func (r *Recorder) ObrisiNeispravne(ctx context.Context, sada time.Time, satJeTo
 }
 
 // satMozdaKasni vraća ErrSatKasni kad verzije iz budućnosti ne govore jesu li
-// krive one ili sat ovog računala: ovo ih je računalo upisalo u vrijeme koje
-// po satu još nije došlo, ili se za više autora ne zna kad ih je upisalo
-// (verzije otprije stupca primljeno). Sat je tada unatrag prema času upisa,
-// a ne vidi se je li prije žurio ili sada kasni.
-func satMozdaKasni(ctx context.Context, db Execer, sada time.Time) error {
-	var poslije, autora int
-	err := db.QueryRowContext(ctx, `SELECT COUNT(CASE WHEN primljeno > ? THEN 1 END), COUNT(DISTINCT CASE WHEN primljeno IS NULL THEN node_id END)
-		FROM record_versions WHERE version_id GLOB ? AND version_id > ?`,
-		sada.UTC(), globOznake, oznakaZa(sada.Add(najviseIzaPrethodne))).Scan(&poslije, &autora)
+// krive one ili sat ovog računala. Tako je kad je među njima bar jedna:
+//   - koju je ovo računalo upisalo u vrijeme koje po satu još nije došlo;
+//   - za koju se ne zna kad je upisana (otprije stupca primljeno);
+//   - koju je napisalo ovo računalo. Nakon ispravka sata program do ponovnog
+//     pokretanja daje oznake iz budućnosti (Sada), iako je primljeno točno,
+//     pa je takva i uredna verzija upisana upravo sada.
+//
+// Bez potvrde se tako brišu samo tuđe, primljene uz sat koji ne ide unatrag.
+func (r *Recorder) satMozdaKasni(ctx context.Context, db Execer, sada time.Time) error {
+	var sumnjivih int
+	err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM record_versions
+		WHERE version_id GLOB ? AND version_id > ? AND (primljeno > ? OR primljeno IS NULL OR node_id = ?)`,
+		globOznake, oznakaZa(sada.Add(najviseIzaPrethodne)), sada.UTC(), r.nodeID).Scan(&sumnjivih)
 	if err != nil {
 		return fmt.Errorf("provjera sata: %w", err)
 	}
-	if poslije > 0 || autora > 1 {
+	if sumnjivih > 0 {
 		return ErrSatKasni
 	}
 	return nil

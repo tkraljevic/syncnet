@@ -18,8 +18,8 @@ func TestObrisiNeispravne(t *testing.T) {
 	sada := time.Now()
 	ubaci := func(id, autor string) {
 		t.Helper()
-		if _, err := db.Exec(`INSERT INTO record_versions (version_id, entity, entity_id, node_id, supersedes, archived, payload, created_at, schema_version, channel)
-			VALUES (?, 'stations', ?, ?, '', 0, '{}', ?, 1, '')`, id, id, autor, sada.UTC()); err != nil {
+		if _, err := db.Exec(`INSERT INTO record_versions (version_id, entity, entity_id, node_id, supersedes, archived, payload, created_at, schema_version, channel, primljeno)
+			VALUES (?, 'stations', ?, ?, '', 0, '{}', ?, 1, '', ?)`, id, id, autor, sada.UTC(), sada.UTC()); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -83,7 +83,7 @@ func TestCiscenjeNeDiraIspravakIspredSata(t *testing.T) {
 	if n, _, err := r.NeispravneUKnjizi(ctx, time.Now(), 0); n != 1 || err != nil {
 		t.Errorf("neispravnih %d, %v", n, err)
 	}
-	if n, err := r.ObrisiNeispravne(ctx, time.Now(), false); n != 1 || err != nil {
+	if n, err := r.ObrisiNeispravne(ctx, time.Now(), true); n != 1 || err != nil {
 		t.Errorf("obrisano %d, %v", n, err)
 	}
 	if z := zadnjaSat(t, r, "z"); z != ispravak {
@@ -99,7 +99,7 @@ func TestCiscenjeUzSatKojiKasni(t *testing.T) {
 	r := New(openTestDB(t), "laptop-a")
 	uSat(t, r.db, "laptop-a", kanalSata, "z1", time.Now().Add(-2*time.Hour))
 	uSat(t, r.db, "laptop-b", kanalSata, "z2", time.Now().Add(-time.Hour))
-	uSat(t, r.db, "laptop-b", kanalSata, "z3", time.Now().AddDate(1, 0, 0))
+	uSatPrimljeno(t, r, "laptop-b", "z3", time.Now().AddDate(1, 0, 0), time.Now())
 	if n, err := r.ObrisiNeispravne(ctx, time.Now().AddDate(0, -3, 0), false); n != 0 || !errors.Is(err, ErrSatKasni) {
 		t.Errorf("uz sat koji kasni obrisano %d, %v", n, err)
 	}
@@ -170,6 +170,32 @@ func TestCiscenjeKriveGodine(t *testing.T) {
 	}
 	if n := brojVerzija(t, r.db); n != 1 {
 		t.Errorf("u knjizi %d verzija, očekivano 1", n)
+	}
+}
+
+// Nakon ispravka sata program do ponovnog pokretanja daje oznake iz
+// budućnosti, iako je primljeno točno: vlastita se verzija i tada briše tek
+// uz potvrdu. Isto vrijedi za svaku verziju za koju se ne zna kad je
+// upisana, i kad je autor samo jedan.
+func TestCiscenjeVlastitihIBezVremenaPrimanja(t *testing.T) {
+	ctx := context.Background()
+	sada := time.Now()
+	for ime, upisi := range map[string]func(*Recorder){
+		"vlastita, primljeno točno": func(r *Recorder) { uSatPrimljeno(t, r, "laptop-a", "z", sada.Add(72*time.Hour), sada) },
+		"tuđa bez primljeno":        func(r *Recorder) { uSat(t, r.db, "laptop-b", kanalSata, "z", sada.Add(72*time.Hour)) },
+	} {
+		r := New(openTestDB(t), "laptop-a")
+		uSatPrimljeno(t, r, "laptop-c", "z1", sada.Add(72*time.Hour+time.Minute), sada) // sama bi se obrisala i bez potvrde
+		upisi(r)
+		if n, err := r.ObrisiNeispravne(ctx, sada, false); n != 0 || !errors.Is(err, ErrSatKasni) {
+			t.Errorf("%s: bez potvrde obrisano %d, %v", ime, n, err)
+		}
+		if n := brojVerzija(t, r.db); n != 2 {
+			t.Errorf("%s: u knjizi %d verzija, očekivano 2", ime, n)
+		}
+		if n, err := r.ObrisiNeispravne(ctx, sada, true); n != 2 || err != nil {
+			t.Errorf("%s: uz potvrdu obrisano %d, %v", ime, n, err)
+		}
 	}
 }
 
