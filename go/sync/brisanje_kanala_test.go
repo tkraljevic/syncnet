@@ -164,8 +164,8 @@ func TestBrisanjeNezeljenihKanala(t *testing.T) {
 }
 
 // Dokument treba zapisu koji ostaje kad ga spominje vlastita verzija, a
-// zapis nakon brisanja ostaje: zadnja vlastita verzija je živa, a zadnja
-// verzija nije tuđe brisanje.
+// zapis nakon brisanja ostaje: zadnja vlastita verzija je živa, a zapis ne
+// dobiva vlastiti spomenik.
 func TestDokumentTrebaZapisuKojiOstaje(t *testing.T) {
 	s := rubniCvor(t, "laptop-a")
 	kanal := "prijave/16/2026"
@@ -191,6 +191,8 @@ func TestDokumentTrebaZapisuKojiOstaje(t *testing.T) {
 	upis(ured, "p-ureda", false, "fotografija-1")
 	upis(s.rec, "p-ured-ispravio", false, "fotografija-1")
 	upis(ured, "p-ured-ispravio", false, "fotografija-2")
+	// uredovo brisanje brisanje kanala ponovi vlastitim spomenikom
+	treba := s.trebaZapisuKojiOstaje(kanal, map[zapisKnjige]bool{{"prijave", "p-ured-obrisao"}: true})
 	for _, c := range []struct {
 		id, otisak string
 		treba      bool
@@ -204,12 +206,12 @@ func TestDokumentTrebaZapisuKojiOstaje(t *testing.T) {
 		{"p-ured-ispravio", "fotografija-2", false},
 		{"p-nema", "fotografija-1", false},
 	} {
-		if treba, err := s.trebaZapisuKojiOstaje(ctxRub, c.otisak, "prijave", c.id); err != nil || treba != c.treba {
+		if treba, err := treba(ctxRub, c.otisak, "prijave", c.id); err != nil || treba != c.treba {
 			t.Errorf("%s, %s: treba %v, %v", c.id, c.otisak, treba, err)
 		}
 	}
 	pokvariTablicu(t, s, "record_versions")
-	if _, err := s.trebaZapisuKojiOstaje(ctxRub, "fotografija-1", "prijave", "p-ziva"); err == nil {
+	if _, err := treba(ctxRub, "fotografija-1", "prijave", "p-ziva"); err == nil {
 		t.Error("provjera bez čitljive knjige")
 	}
 }

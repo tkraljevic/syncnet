@@ -42,7 +42,7 @@ func tudjiSpomenik(t *testing.T, s *Service, kanal, entitet, id string) {
 // Prijavu p-nasa napisao je laptop, a ured ju je obrisao; prijavu
 // p-ispravljena laptop je napisao, a ured ispravio; p-ured je samo s
 // ureda. Brisanje kanala obrisanu prijavu ostavi obrisanom vlastitim
-// spomenikom, a obje prijave nastale ovdje preda primjeni sa zadnjom
+// spomenikom sa sadržajem napisanim ovdje, a obje prijave nastale ovdje preda primjeni sa zadnjom
 // vlastitom verzijom. Drugo brisanje nema više ništa za obnoviti.
 func TestBrisanjeKanalaObnavljaVlastitoIzKnjige(t *testing.T) {
 	s := rubniCvor(t, "laptop-a")
@@ -68,7 +68,7 @@ func TestBrisanjeKanalaObnavljaVlastitoIzKnjige(t *testing.T) {
 		t.Errorf("brisanje: %+v", b)
 	}
 	zadnja, err := s.rec.Latest(ctxRub, "prijave", "p-nasa")
-	if err != nil || !zadnja.Archived || zadnja.NodeID != "laptop-a" || zadnja.Channel != kanal || !strings.Contains(string(zadnja.Payload), `"obrisao":"ured"`) {
+	if err != nil || !zadnja.Archived || zadnja.NodeID != "laptop-a" || zadnja.Channel != kanal || string(zadnja.Payload) != `{"id":"p-nasa"}` {
 		t.Fatalf("zadnja verzija obrisane prijave: %+v %v", zadnja, err)
 	}
 	// vlastiti spomenik stoji odmah iza uredova, ne s vremenom brisanja

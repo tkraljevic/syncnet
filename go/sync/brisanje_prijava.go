@@ -3,6 +3,7 @@ package sync
 import (
 	"database/sql"
 	"errors"
+	"slices"
 	"strings"
 )
 
@@ -51,10 +52,19 @@ type KoraciKanala struct {
 // korake kanala, a false za kanal koji se s računala ne briše (npr. vrsta
 // koju aplikacija ne zna). UvijekObnovi su entiteti čiji se vlastiti zapisi
 // u kanalu nakon brisanja uvijek vrate iz knjige, jer se na površini slažu
-// iz cijele povijesti zapisa.
+// iz cijele povijesti zapisa. SadrzajBrisanja su ostali entiteti kod kojih
+// aplikacija čita i sadržaj brisanja (npr. razlog). Za entitete iz oba
+// popisa vlastiti spomenik nastane samo kad je sadržaj tuđeg brisanja isti
+// kao u verziji napisanoj ovdje (spomenikZa).
 type PrijavaBrisanja struct {
-	Za           func(kanal string) (KoraciKanala, bool)
-	UvijekObnovi []string
+	Za              func(kanal string) (KoraciKanala, bool)
+	UvijekObnovi    []string
+	SadrzajBrisanja []string
+}
+
+// citaBrisanje: aplikacija čita sadržaj brisanja zapisa ovog entiteta
+func (p *PrijavaBrisanja) citaBrisanje(entitet string) bool {
+	return slices.Contains(p.UvijekObnovi, entitet) || slices.Contains(p.SadrzajBrisanja, entitet)
 }
 
 // ErrBrisanjePrijavljeno: brisanje kanala na ovom čvoru je već prijavljeno

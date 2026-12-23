@@ -572,13 +572,45 @@ func (r *Recorder) query(ctx context.Context, query string, args ...any) ([]Vers
 	return out, rows.Err()
 }
 
-// procitajVerziju čita jedan redak upita sa stupcima columns
-func procitajVerziju(rows *sql.Rows) (Version, error) {
+// Vlastita je verzija pod imenom ovog računala. BezPrimanja kaže da nema
+// vremena primanja: upisana je ovdje bez potpisa ili je iz izdanja prije
+// 0.0.70, pa se ne vidi tko ju je napisao.
+type Vlastita struct {
+	Version
+	BezPrimanja bool
+}
+
+// VlastiteZapisa vraća verzije zapisa pod imenom ovog računala, od
+// najnovije, unutar transakcije pozivatelja. Ime samo ne znači da su
+// napisane ovdje; to provjerava pozivatelj.
+func (r *Recorder) VlastiteZapisa(ctx context.Context, tx *sql.Tx, entity, entityID string) ([]Vlastita, error) {
+	// plus ispred node_id drži upit na indeksu po zapisu
+	rows, err := tx.QueryContext(ctx, `SELECT `+columns+`, primljeno IS NULL FROM record_versions
+		WHERE entity = ? AND entity_id = ? AND +node_id = ? ORDER BY version_id DESC`, entity, entityID, r.nodeID)
+	if err != nil {
+		return nil, fmt.Errorf("greška pri čitanju vlastitih verzija: %w", err)
+	}
+	defer rows.Close()
+	var out []Vlastita
+	for rows.Next() {
+		var bezPrimanja bool
+		v, err := procitajVerziju(rows, &bezPrimanja)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, Vlastita{Version: v, BezPrimanja: bezPrimanja})
+	}
+	return out, rows.Err()
+}
+
+// procitajVerziju čita jedan redak upita sa stupcima columns; dodatni su
+// odredišta stupaca koje upit ima iza njih
+func procitajVerziju(rows *sql.Rows, dodatni ...any) (Version, error) {
 	var v Version
 	var archived int
 	var payload string
-	if err := rows.Scan(&v.VersionID, &v.Entity, &v.EntityID, &v.NodeID, &v.Supersedes,
-		&archived, &payload, &v.CreatedAt, &v.SchemaVersion, &v.Channel, &v.Potpis, &v.KljucAutora); err != nil {
+	if err := rows.Scan(append([]any{&v.VersionID, &v.Entity, &v.EntityID, &v.NodeID, &v.Supersedes,
+		&archived, &payload, &v.CreatedAt, &v.SchemaVersion, &v.Channel, &v.Potpis, &v.KljucAutora}, dodatni...)...); err != nil {
 		return Version{}, err
 	}
 	v.Archived = archived != 0
