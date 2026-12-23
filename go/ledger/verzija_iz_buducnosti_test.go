@@ -147,3 +147,27 @@ func TestBrisanjeNeDiraVerzijuNaGranici(t *testing.T) {
 		t.Errorf("granica je pala: %v, %v", poslije, err)
 	}
 }
+
+// Zadnja verzija zapisa koju razmjena danas prima ne briše se ni kad iza nje
+// stoji ona iz budućnosti, jer se zapis poslije ima vratiti na nju. Kad je
+// brisanje, razlog je drugi.
+func TestBrisanjeNeDiraZadnjuIspravnuIspodBuduce(t *testing.T) {
+	for _, brisanje := range []bool{false, true} {
+		r := New(openTestDB(t), "laptop-a")
+		sada := time.Now()
+		starija := uVremenu(t, r, "laptop-b", "z", `{"a":1}`, false, sada.Add(-4*time.Hour))
+		ispravna := uVremenu(t, r, "laptop-b", "z", `{"a":2}`, brisanje, sada.Add(-3*time.Hour))
+		uVremenu(t, r, "laptop-b", "drugi", `{}`, false, sada.Add(-2*time.Hour))
+		uVremenu(t, r, "laptop-b", "z", `{"a":3}`, false, sada.Add(48*time.Hour))
+		zeli := ErrVazecaVerzija
+		if brisanje {
+			zeli = ErrZapisOBrisanju
+		}
+		if err := r.DeleteVersion(t.Context(), ispravna); !errors.Is(err, zeli) {
+			t.Errorf("brisanje zadnje ispravne (spomenik %v): %v", brisanje, err)
+		}
+		if err := r.DeleteVersion(t.Context(), starija); err != nil {
+			t.Errorf("starija verzija se briše: %v", err)
+		}
+	}
+}

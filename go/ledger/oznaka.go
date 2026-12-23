@@ -327,15 +327,15 @@ func najveceUGranici() (string, []any) {
 }
 
 // zadnjaPrimljiva je podupit s oznakom zadnje verzije zapisa iz retka tablice
-// record_versions među verzijama koje bi razmjena danas primila
+// record_versions (redak je njezino ime u upitu) među verzijama koje bi razmjena danas primila
 // (uvjetGranice), s argumentima; NULL kad takve nema. Sažimanje je čuva uz
 // zadnju: kad je zadnja iz budućnosti, brisanje neispravnih je obriše, pa bez
 // ove zapisa u knjizi više ne bi bilo. Vrijeme je po satu računala, a ne po
 // Sada, jer po njemu mjeri i ObrisiNeispravne, a Sada može biti ispred.
-func zadnjaPrimljiva() (string, []any) {
+func zadnjaPrimljiva(redak string) (string, []any) {
 	uvjet, args := uvjetGranice(time.Now())
 	return `(SELECT MAX(z.version_id) FROM record_versions z
-		WHERE z.entity = record_versions.entity AND z.entity_id = record_versions.entity_id AND ` + uvjet + `)`, args
+		WHERE z.entity = ` + redak + `.entity AND z.entity_id = ` + redak + `.entity_id AND ` + uvjet + `)`, args
 }
 
 // OznakeGranice su uzorak za GLOB i najveća oznaka za upit koji, kao
