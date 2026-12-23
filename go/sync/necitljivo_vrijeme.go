@@ -22,9 +22,20 @@ var necitljiveSQL = `SELECT v.version_id, v.entity, v.node_id, v.channel,
 	v.version_id GLOB ? AND v.version_id <= ? AND instr(v.node_id, '|') = 0 AND instr(v.channel, '|') = 0
 	FROM record_versions v WHERE NOT (` + ledger.UvjetVremena("v.created_at") + `) ORDER BY v.version_id`
 
+// PrebrojiNeispravne iznova prebroji verzije iz knjige koje se ne šalju
+// drugima. Aplikacija je zove nakon ledger.ObrisiNeispravne: ploča i popis
+// odbijenog inače bi ih pokazivali do ponovnog pokretanja. One koje su
+// ostale, a ne smeta im vrijeme, ponovno zabilježi prva razmjena koja na njih
+// naiđe.
+func (s *Service) PrebrojiNeispravne(ctx context.Context) error {
+	s.neispravne.Clear()
+	return s.pripremiNecitljive(ctx)
+}
+
 // pripremiNecitljive prebroji verzije s nečitljivim vremenom, zapiše ih u
 // dnevnik i za tuđe zapiše rupu od zadnje čitljive ispod njih. Prolazi
-// cijelu knjigu, pa se zove samo pri pokretanju: nove takve ne ulaze.
+// cijelu knjigu, pa se zove samo pri pokretanju i nakon čišćenja knjige
+// (PrebrojiNeispravne): nove takve ne ulaze.
 func (s *Service) pripremiNecitljive(ctx context.Context) error {
 	p := promjenaRupa{kljucevi: map[string]promjenaKljuca{}, ograda: s.ogradaSada()}
 	oblik, najvisa := ledger.OznakeGranice(ledger.Sada())

@@ -38,15 +38,23 @@ func nastalaU(t *testing.T, s *Service, id string, kad time.Time) {
 	}
 }
 
-// odbijenoVrijeme je koliko verzija zapis odbijenog danas broji zbog vremena
-func odbijenoVrijeme(t *testing.T, s *Service) (n int) {
+// odbijenoVrijeme je koliko primljenih verzija nije upisano zbog vremena, a
+// uKnjiziVrijeme koliko ih je u knjizi pa se ne šalju, oboje po popisu
+// odbijenog za danas
+func odbijenoVrijeme(t *testing.T, s *Service) int {
+	t.Helper()
+	return zbogVremena(t, s, VrstaVerzija)
+}
+func uKnjiziVrijeme(t *testing.T, s *Service) int { t.Helper(); return zbogVremena(t, s, VrstaUKnjizi) }
+
+func zbogVremena(t *testing.T, s *Service, vrsta string) (n int) {
 	t.Helper()
 	zapisi, err := s.Odbijeno(ctxRub, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, z := range zapisi {
-		if z.Vrsta == VrstaVerzija && z.Razlog == RazlogVrijemeIzvan {
+		if z.Vrsta == vrsta && z.Razlog == RazlogVrijemeIzvan {
 			n += z.Broj
 		}
 	}
@@ -140,7 +148,7 @@ func TestNecitljiveIzKnjigePriPokretanju(t *testing.T) {
 		if rupe := rupeCvora(t, s); fmt.Sprint(rupe) != fmt.Sprint(zelim) {
 			t.Errorf("rupe %v", rupe)
 		}
-		if n := odbijenoVrijeme(t, s); n != 3 {
+		if n := uKnjiziVrijeme(t, s); n != 3 {
 			t.Errorf("na popisu odbijenog %d", n)
 		}
 		if u := s.upozorenjeNeispravnih(); len(u) != 1 || u[0].Broj != 3 {
@@ -154,8 +162,8 @@ func TestNecitljiveIzKnjigePriPokretanju(t *testing.T) {
 	upisiStalno(t, s, stalnaVerzija("ffffffff-ffff-7fff-bfff-ffffffffffff", "cvor-a", "ocitanja/5/2026", "z", `{}`))
 	necitljivoU(t, s, "ffffffff-ffff-7fff-bfff-ffffffffffff")
 	s.PripremiRupe(ctxRub)
-	if len(rupeCvora(t, s)) != 2 || odbijenoVrijeme(t, s) != 4 {
-		t.Errorf("rupe %v, na popisu %d", rupeCvora(t, s), odbijenoVrijeme(t, s))
+	if len(rupeCvora(t, s)) != 2 || uKnjiziVrijeme(t, s) != 4 {
+		t.Errorf("rupe %v, na popisu %d", rupeCvora(t, s), uKnjiziVrijeme(t, s))
 	}
 	// čitljiva verzija između dvije nečitljive ne skrati rupu na drugu
 	upisiStalno(t, s, stalnaVerzija("0190a000-0000-7000-8000-000000000151", "cvor-a", "ocitanja/6/2026", "a", `{}`),
@@ -173,6 +181,36 @@ func TestNecitljiveIzKnjigePriPokretanju(t *testing.T) {
 		t.Error("nečitljiva knjiga ne javlja grešku")
 	}
 	s.PripremiRupe(ctxRub)
+}
+
+// Kad se iz knjige obrišu verzije koje se ne šalju, broj na ploči i u popisu
+// odbijenog odmah je onaj koji vrijedi, bez ponovnog pokretanja
+func TestPrebrojavanjeNakonCiscenja(t *testing.T) {
+	s := rubniCvor(t, "laptop-b")
+	upisiStalno(t, s, vlastitaV1, vlastitaV2, dolaznaD1, dolaznaD2)
+	necitljivoU(t, s, vlastitaV2.VersionID)
+	necitljivoU(t, s, dolaznaD2.VersionID)
+	s.PripremiRupe(ctxRub)
+	provjeri := func(kad string, zelim int) {
+		t.Helper()
+		naPloci := 0
+		for _, u := range s.upozorenjeNeispravnih() {
+			naPloci += u.Broj
+		}
+		if n := uKnjiziVrijeme(t, s); n != zelim || naPloci != zelim || odbijenoVrijeme(t, s) != 0 {
+			t.Errorf("%s: na popisu %d, na ploči %d, očekivano %d", kad, n, naPloci, zelim)
+		}
+	}
+	provjeri("prije", 2)
+	for ostaje, id := range []string{dolaznaD2.VersionID, vlastitaV2.VersionID} {
+		if _, err := s.db.Exec(`DELETE FROM record_versions WHERE version_id = ?`, id); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.PrebrojiNeispravne(ctxRub); err != nil {
+			t.Fatal(err)
+		}
+		provjeri("nakon brisanja "+id, 1-ostaje)
+	}
 }
 
 // Kad je nečitljivi redak najveći u svojem ključu, razmjena se smiri: ne
