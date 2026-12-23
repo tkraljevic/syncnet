@@ -290,7 +290,7 @@ func (s *Service) upisiClanstvo(ctx context.Context, tx *sql.Tx, m syncnet.Membe
 	`, m.DeviceID, m.DeviceKey, m.Network, m.IssuedBy, m.IssuedAt.UTC(), m.ExpiresAt.UTC(), m.Signature, time.Now().UTC(), primateljJSON(m)); err != nil {
 		return err
 	}
-	_, err := s.rec.Record(ctx, tx, EntityMemberships, m.DeviceID, m)
+	_, err := s.rec.RecordPotpisan(ctx, tx, EntityMemberships, m.DeviceID, m)
 	return err
 }
 

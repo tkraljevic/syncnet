@@ -277,6 +277,14 @@ func TestPoljeDrukcijeSamoVelicinomSlova(t *testing.T) {
 	if m["NAZIV"] != nil || m["Ukinuto"] != nil || m["Novo"] != float64(2) || m["naziv"] != "y" {
 		t.Errorf("sadržaj nove verzije: %v", m)
 	}
+	// poznato polje koje je u novoj verziji prazno, pa ga u njoj nema
+	novijaVerzija(t, rec, "polja_v", "v-2", `{"naziv":"x","PRAG":7}`, 1)
+	if _, err := rec.Record(context.Background(), db, "polja_v", "v-2", stariZapis{Naziv: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	if m := payloadMapa(t, rec, "polja_v", "v-2"); len(m) != 1 {
+		t.Errorf("poznato polje je preneseno: %v", m)
+	}
 }
 
 // Dva nepoznata polja koja se razlikuju samo veličinom slova prenose se oba

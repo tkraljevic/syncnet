@@ -169,7 +169,7 @@ func (s *Service) upisiOpoziv(ctx context.Context, tx *sql.Tx, op Opoziv) error 
 	`, op.ID, op.Vrsta, op.NodeID, op.PublicKey, op.IssuedAt, op.OpozvanoAt, op.Opozvao, op.Potpisnik, op.Potpis); err != nil {
 		return err
 	}
-	_, err := s.rec.Record(ctx, tx, EntityOpozivi, op.ID, op)
+	_, err := s.rec.RecordPotpisan(ctx, tx, EntityOpozivi, op.ID, op)
 	return err
 }
 

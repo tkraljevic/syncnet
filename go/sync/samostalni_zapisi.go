@@ -53,7 +53,9 @@ var entitetiBiblioteke = []string{EntityPeers, EntityOpozivi, EntityMemberships,
 // Nova verzija nosi današnje vrijeme. Zato ovako smije samo entitet u kojem
 // površina ne gleda koja je verzija zadnja, nego sve verzije zapisa ili sam
 // sadržaj. Svaka odluka treba svoju oznaku, ili pravilo po kojem je sažimanje
-// čuva (ledger.ZadrziPo): starija od dviju odluka pod istom oznakom inače bi,
+// čuva (ledger.ZadrziPo). To pravilo mora gledati cijeli sadržaj ("$"), a ne
+// potpis u njemu: verzija s istim potpisom i drugim sadržajem ne vrijedi, a
+// inače bi pri sažimanju zamijenila onu koja vrijedi. Starija od dviju odluka pod istom oznakom inače bi,
 // kad je sažimanje obriše, a stigne opet, ušla kao najnovija. Isto se može
 // vratiti i zapis obrisan iz knjige.
 //
@@ -159,17 +161,10 @@ func istiZapis(a, b ledger.Version) bool {
 }
 
 // upisiSamostalne upiše zapise kao verzije ovog računala i vraća njihove
-// oznake. Zapis pod kojim u knjizi stoji verzija novije sheme ne upiše, nego
-// to jednom zapiše u dnevnik.
+// oznake; i iza verzije novije sheme (ledger.RecordPotpisan)
 func (s *Service) upisiSamostalne(ctx context.Context, tx *sql.Tx, zapisi []ledger.Version) (oznake []string, err error) {
 	for _, z := range zapisi {
-		id, err := s.rec.Record(ctx, tx, z.Entity, z.EntityID, z.Payload)
-		if errors.Is(err, ledger.ErrNovijaShema) {
-			if _, bilo := s.javljenaShema.LoadOrStore(z.Entity+"\x00"+z.EntityID, true); !bilo {
-				log.Printf("razmjena: primljeni zapis %.80q (entitet %.80q) nije upisan: %v", z.EntityID, z.Entity, err)
-			}
-			continue
-		}
+		id, err := s.rec.RecordPotpisan(ctx, tx, z.Entity, z.EntityID, z.Payload)
 		if err != nil {
 			return nil, err
 		}

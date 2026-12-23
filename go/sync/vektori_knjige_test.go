@@ -342,7 +342,7 @@ func knjigaZaSazimanje() []redakKnjige {
 		drugeVrste(redak(12, 15, "racunalo-a", "", "s-1", `{"n":2}`)),
 		redak(13, 16, "racunalo-a", "", "s-6", `{"kod":"x"}`),
 		redak(14, 17, "racunalo-a", "", "s-6", `{"kod":"z"}`),
-		redak(15, 18, "racunalo-a", "", "s-6", `{"kod":`), // nije JSON: skupina bez vrijednosti
+		redak(15, 18, "racunalo-a", "", "s-6", `{"kod":`), // nije JSON: skupina po cijelom sadržaju
 		redak(16, 19, "racunalo-a", "", "s-6", `{"n":1}`),
 		redak(17, 20, "racunalo-a", "", "s-7", `{"n":1}`),
 		// racunalo-b ima zadnju verziju u svakom od dva kanala, a zapis s-8

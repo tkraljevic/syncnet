@@ -82,10 +82,9 @@ func (s *Service) upisiPotvrdeIzPoruke(ctx context.Context, stiglo, upis []ledge
 	if err != nil || fali.prazno() {
 		return err
 	}
-	var novo bool
 	var oznake []string
 	if err := s.uTransakciji(ctx, func(tx *sql.Tx) (err error) {
-		if novo, err = s.upisiPotvrde(ctx, tx, fali); err == nil {
+		if err = s.upisiPotvrde(ctx, tx, fali); err == nil {
 			oznake, err = s.upisiSamostalne(ctx, tx, fali.samostalni)
 		}
 		return err
@@ -93,7 +92,7 @@ func (s *Service) upisiPotvrdeIzPoruke(ctx context.Context, stiglo, upis []ledge
 		return err
 	}
 	s.samostalneNaPovrsinu(ctx, oznake)
-	if !novo {
+	if len(fali.opozivi)+len(fali.clanstva) == 0 {
 		return nil
 	}
 	log.Printf("razmjena: %d opoziva i %d članstava stiglo je u verzijama koje ne ulaze u knjigu, pa ih je ovo računalo upisalo kao svoje", len(fali.opozivi), len(fali.clanstva))
@@ -323,47 +322,26 @@ func rokPrijeIzdavanja(m syncnet.Membership) bool {
 
 // upisiPotvrde upiše opozive i članstva u tablice i u knjigu, kao verzije
 // ovog računala. Redak članstva mijenja samo kasnije izdano
-// (redakJeNoviji), a u knjigu ide svako. Vraća je li išta upisano prvi put.
-//
-// Kad je zapis pod istom oznakom u knjizi novije sheme, ovo računalo ne smije
-// napisati svoju verziju, pa potvrda ostane samo u tablici: ovdje vrijedi, a
-// dalje je ne šalje. Ostatak primljenog zbog toga ne smije stati.
-func (s *Service) upisiPotvrde(ctx context.Context, tx *sql.Tx, p potvrdePoruke) (novo bool, err error) {
+// (redakJeNoviji), a u knjigu ide svako, i iza zapisa novije sheme pod istom
+// oznakom (ledger.RecordPotpisan).
+func (s *Service) upisiPotvrde(ctx context.Context, tx *sql.Tx, p potvrdePoruke) error {
 	for _, op := range p.opozivi {
-		upisan, err := s.usprkosNovijojShemi(op.ID, op.Potpis, s.upisiOpoziv(ctx, tx, op))
-		if err != nil {
-			return false, err
+		if err := s.upisiOpoziv(ctx, tx, op); err != nil {
+			return err
 		}
-		novo = novo || upisan
 	}
 	for _, m := range p.clanstva {
-		upisano, err := s.usprkosNovijojShemi(m.DeviceID, m.Signature, s.upisiPrimljenoClanstvo(ctx, tx, m))
-		if err != nil {
-			return false, err
+		if err := s.upisiPrimljenoClanstvo(ctx, tx, m); err != nil {
+			return err
 		}
-		novo = novo || upisano
 	}
-	return novo, nil
-}
-
-// usprkosNovijojShemi propušta grešku upisa potvrde osim ErrNovijaShema: tu
-// jednom zapiše u dnevnik. Vraća je li to prvi upis te potvrde: bez verzije u
-// knjizi ista potvrda se sa svakom razmjenom upiše opet.
-func (s *Service) usprkosNovijojShemi(id, potpis string, err error) (prvi bool, _ error) {
-	if !errors.Is(err, ledger.ErrNovijaShema) {
-		return err == nil, err
-	}
-	_, bilo := s.javljenaShema.LoadOrStore(id+"\x00"+potpis, true)
-	if !bilo {
-		log.Printf("razmjena: primljena potvrda %.80q upisana je samo u tablicu, ne i u knjigu: %v", id, err)
-	}
-	return !bilo, nil
+	return nil
 }
 
 func (s *Service) upisiPrimljenoClanstvo(ctx context.Context, tx *sql.Tx, m syncnet.Membership) error {
 	redak, err := scanMembership(tx.QueryRowContext(ctx, `SELECT `+stupciClanstva+` FROM memberships WHERE node_id = ?`, m.DeviceID))
 	if err == nil && s.redakJeNoviji(redak, m) {
-		_, err = s.rec.Record(ctx, tx, EntityMemberships, m.DeviceID, m)
+		_, err = s.rec.RecordPotpisan(ctx, tx, EntityMemberships, m.DeviceID, m)
 		return err
 	}
 	return s.upisiClanstvo(ctx, tx, m) // bez retka, ili s retkom koji se ne da pročitati

@@ -241,9 +241,8 @@ type Service struct {
 	// dnevnik (javiSukob)
 	javljenSukob sync.Map
 	// javljeniNecitljivi su redovi tablica s nečitljivim vremenom koji su već
-	// u dnevniku (javiNecitljiv), a javljenaShema potvrde koje su upisane samo
-	// u tablicu, jer je njihov zapis u knjizi novije sheme (upisiPrimljenu)
-	javljeniNecitljivi, javljenaShema sync.Map
+	// u dnevniku (javiNecitljiv)
+	javljeniNecitljivi sync.Map
 	// neispravne su version_id verzija iz vlastite knjige koje razmjena ne
 	// šalje (zaSlanje); broj se vidi na ploči. Primljene neispravne su u
 	// preskocene.

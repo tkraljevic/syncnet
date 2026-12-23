@@ -84,3 +84,38 @@ func TestDrugaStranaPotvrdiPaOde(t *testing.T) {
 		druga.conn.Close()
 	}
 }
+
+// Slaganje smije trajati dulje od roka za odluku: rok se nakon njega obnovi,
+// pa druga strana dobije odgovor
+func TestSlaganjeDuljeOdRoka(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	ceka, adresa := cekajUparivanje(t, ctx, newKey(t), Identity{Protocol: "proba", DeviceID: "A"})
+	druga, err := Dial(ctx, newKey(t), Identity{Protocol: "proba", DeviceID: "B"}, adresa)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prva := <-ceka
+	if prva.err != nil {
+		t.Fatal(prva.err)
+	}
+	type ishod struct {
+		ok    bool
+		paket json.RawMessage
+		err   error
+	}
+	kraj := make(chan ishod, 1)
+	go func() {
+		ok, paket, err := druga.Finish(true, nil)
+		kraj <- ishod{ok, paket, err}
+	}()
+	ok, _, err := prva.res.FinishNakonDruge(func(json.RawMessage) (any, error) {
+		return "paket", prva.res.conn.SetDeadline(time.Now())
+	})
+	if !ok || err != nil {
+		t.Errorf("strana koja predaje: %v, %v", ok, err)
+	}
+	if d := <-kraj; !d.ok || d.err != nil || string(d.paket) != `"paket"` {
+		t.Errorf("druga strana: %v, %s, %v", d.ok, d.paket, d.err)
+	}
+}

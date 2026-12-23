@@ -401,17 +401,19 @@ is not written, and neither is a membership or a revocation with a time
 outside the years 1 to 9999 in UTC. A record already in the ledger does
 not change.
 
-When the ledger record under the same id has a newer schema, the computer
-does not write its own version over it. The revocation or membership is
-then valid on that computer, but it does not send it on, and it processes
-the rest of the message as usual.
+The computer writes a revocation, a membership or a grant to admit members
+even when the ledger record under the same id has a newer schema. The
+record with the newer schema stays in the ledger, and the signature decides
+what is valid. An older program does not change any other record with a
+newer schema.
 
 The same holds for application records that the application has registered
 as standing on their own (`PrijaviSamostalne`), for example a decision signed
 with the network key. The application says whether such a record is valid.
 The computer writes it as its own version in the shared channel only if the
-ledger does not have the same one. It does not write it over a record with a
-newer schema.
+ledger does not have the same one, and also when the record under the same
+id has a newer schema. For such records, compaction must compare the whole
+payload, not only the signature in it.
 
 ### Renewal
 

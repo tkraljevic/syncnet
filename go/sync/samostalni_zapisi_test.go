@@ -286,19 +286,21 @@ func TestSamostalanZapisNovijaShemaIGreske(t *testing.T) {
 	if _, err := b.rec.Apply(ctxRub, []ledger.Version{novija}); err != nil {
 		t.Fatal(err)
 	}
-	// zapis novije sheme ostaje, a ostali iz poruke se upišu i kad površina
-	// ne prođe
+	// iza zapisa novije sheme potvrda se upiše kao i ostale, i kad površina ne
+	// prođe; ponovljena poruka ne piše ništa
 	b.OnApplied(func(context.Context, []ledger.Version) error { return errors.New("površina ne radi") })
-	if err := b.potvrdeZaTest(potvrdaUVerziji(t, p), potvrdaUVerziji(t, q)); err != nil {
-		t.Fatal(err)
+	for range 2 {
+		if err := b.potvrdeZaTest(potvrdaUVerziji(t, p), potvrdaUVerziji(t, q)); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if v := verzijeEntiteta(t, b, entitetPotvrda); len(v) != 2 || v[0].NodeID == "laptop-b" && v[1].NodeID == "laptop-b" {
-		t.Errorf("u knjizi: %+v", v)
+	if sve, vp, vq := len(verzijeEntiteta(t, b, entitetPotvrda)), vlastitihVerzija(t, b, entitetPotvrda, p.ID), vlastitihVerzija(t, b, entitetPotvrda, q.ID); sve != 3 || vp != 1 || vq != 1 {
+		t.Errorf("u knjizi %d, vlastitih %d i %d", sve, vp, vq)
 	}
 	// bez aplikacije na površini zapis ostaje u knjizi
 	b.onApplied = nil
 	r := zapisiPotvrdu(t, osn, "racun-3")
-	if err := b.potvrdeZaTest(potvrdaUVerziji(t, r)); err != nil || len(verzijeEntiteta(t, b, entitetPotvrda)) != 3 {
+	if err := b.potvrdeZaTest(potvrdaUVerziji(t, r)); err != nil || len(verzijeEntiteta(t, b, entitetPotvrda)) != 4 {
 		t.Errorf("bez površine: %v", err)
 	}
 	// greška baze zaustavi primanje, pa poruka stigne opet
@@ -309,6 +311,23 @@ func TestSamostalanZapisNovijaShemaIGreske(t *testing.T) {
 	pokvariTablicu(t, b, "record_versions")
 	if err := b.potvrdeZaTest(potvrdaUVerziji(t, zapisiPotvrdu(t, osn, "racun-5"))); err == nil {
 		t.Error("greška čitanja nije javljena")
+	}
+}
+
+// Potvrda koja je u knjizi s poljem koje potpis ne pokriva ista je potvrda:
+// kad stigne bez njega, ne upisuje se opet
+func TestPotvrdaSNepoznatimPoljemVecUKnjizi(t *testing.T) {
+	osn, cl := mrezaPotvrda(t, "laptop-b")
+	b := cl[0]
+	prijaviPotvrde(t, b)
+	p := zapisiPotvrdu(t, osn, "racun-1")
+	bezPolja := potvrdaUVerziji(t, p)
+	sPoljem := potpisanaProbe(t, nil, "laptop-c", entitetPotvrda, p.ID, `{"tudje":1,`+string(bezPolja.Payload[1:]))
+	if n, err := b.rec.Apply(ctxRub, []ledger.Version{sPoljem}); n != 1 || err != nil {
+		t.Fatalf("polazno: %d %v", n, err)
+	}
+	if err := b.potvrdeZaTest(bezPolja); err != nil || len(verzijeEntiteta(t, b, entitetPotvrda)) != 1 {
+		t.Errorf("verzija potvrde %d, očekivana 1: %v", len(verzijeEntiteta(t, b, entitetPotvrda)), err)
 	}
 }
 

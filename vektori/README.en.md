@@ -230,7 +230,9 @@ Compaction deletes a version whose `created_at` is strictly before
 - the last one in a group that a rule in `zadrziPo` keeps. A group is the
   versions of the same record of type `entity` with the same value at the
   JSON path `put`, live and archived separately. Versions without that
-  value and those whose payload is not JSON form one group together.
+  value form one group together. A version whose payload SQLite cannot read
+  as JSON (also one nested too deeply) is grouped only with those that have
+  the same payload.
 
 Four more things to watch:
 

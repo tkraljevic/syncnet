@@ -174,11 +174,12 @@ func TestVremenaIzvanGodina(t *testing.T) {
 	}
 }
 
-// Zapis novije sheme pod istom oznakom ne smije se prepisati, ali potvrda
-// ovdje ipak vrijedi, a ostali zapisi iste razmjene stignu.
+// Potvrda se upiše i iza zapisa novije sheme pod istom oznakom, jednom, pa
+// ide i računalu koje razgovara samo s ovim. Zapis novije sheme ostaje, a
+// ostali zapisi iste razmjene stignu.
 func TestPotvrdaPodZapisomNovijeSheme(t *testing.T) {
-	osn, cl := mrezaPotvrda(t, "laptop-b", "laptop-x")
-	b, x := cl[0], cl[1]
+	osn, cl := mrezaPotvrda(t, "laptop-b", "laptop-x", "laptop-c")
+	b, x, c := cl[0], cl[1], cl[2]
 	v := opozivUVerziji(t, OpozivClanstva, x, osn, true)
 	novi := rubniCvor(t, "laptop-n")
 	m, err := osn.network.Admit("laptop-n", novi.javni(), "ured-a", MembershipValidity)
@@ -202,14 +203,20 @@ func TestPotvrdaPodZapisomNovijeSheme(t *testing.T) {
 	if len(verzijeEntiteta(t, b, entitetProbe)) != 1 {
 		t.Error("ostali zapisi nisu stigli")
 	}
-	if pusta(t, b, x) {
-		t.Error("opozvano računalo i dalje je član")
+	razgovaraj(t, c, b)
+	for _, s := range []*Service{b, c} {
+		if pusta(t, s, x) {
+			t.Errorf("%s: opozvano računalo i dalje je član", s.node.ID)
+		}
+		if !pusta(t, s, novi) {
+			t.Errorf("%s: primljeno računalo nije član", s.node.ID)
+		}
 	}
-	if !pusta(t, b, novi) {
-		t.Error("primljeno računalo nije član")
-	}
-	if n := len(verzijeEntiteta(t, b, EntityOpozivi)); n != 1 {
-		t.Errorf("zapis novije sheme je prepisan: %d", n)
+	// druga verzija od laptop-b je polazni zapis novije sheme
+	for entitet, zapis := range map[string]string{EntityOpozivi: v.EntityID, EntityMemberships: "laptop-n"} {
+		if n := vlastitihVerzija(t, b, entitet, zapis); n != 2 {
+			t.Errorf("%s: %d verzija, očekivane 2", entitet, n)
+		}
 	}
 	kvarUpisa(t, b, "INSERT", "opozivi", "")
 	kvarUpisa(t, b, "UPDATE", "opozivi", "")
@@ -246,6 +253,10 @@ func TestPotvrdeBezTudjihPolja(t *testing.T) {
 	}
 	podmetni(osn, EntityOvlasti, "laptop-c")
 	podmetni(osn, EntityMemberships, "laptop-c")
+	podmetni(c, EntityZahtjeviObnove, "laptop-c")
+	if _, err := c.ZatraziObnovu(ctxRub); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := osn.IzdajOvlast(ctxRub, "laptop-c"); err != nil {
 		t.Fatal(err)
 	}
@@ -255,7 +266,7 @@ func TestPotvrdeBezTudjihPolja(t *testing.T) {
 	for _, p := range []struct {
 		s       *Service
 		entitet string
-	}{{b, EntityOpozivi}, {osn, EntityOvlasti}, {osn, EntityMemberships}} {
+	}{{b, EntityOpozivi}, {osn, EntityOvlasti}, {osn, EntityMemberships}, {c, EntityZahtjeviObnove}} {
 		sve := verzijeEntiteta(t, p.s, p.entitet)
 		if zadnja := string(sve[len(sve)-1].Payload); strings.Contains(zadnja, "tudje") || strings.Contains(zadnja, "2001") {
 			t.Errorf("%s nosi tuđa polja: %s", p.entitet, zadnja)

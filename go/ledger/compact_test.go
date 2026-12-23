@@ -3,6 +3,8 @@ package ledger
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -230,5 +232,68 @@ func TestSazimanjeZadrzavaZadnjuVerzijuPoKljucu(t *testing.T) {
 	}
 	if h, _ := rec.History(ctx, "stations", "st-1"); len(h) != 1 {
 		t.Errorf("ostali entiteti sažimaju se kao prije: %d verzija", len(h))
+	}
+}
+
+// Sadržaj koji SQLite ne može pročitati kao JSON (preduboko ugniježđen)
+// uspoređuje se cijeli: različiti ostaju, a od istih zadnji
+func TestSazimanjePredubokSadrzaj(t *testing.T) {
+	db := openTestDB(t)
+	rec := New(db, "a")
+	ctx := context.Background()
+	dubok := func(ime string) json.RawMessage {
+		return json.RawMessage(`{"ime":"` + ime + `","x":` + strings.Repeat("[", 1200) + strings.Repeat("]", 1200) + `}`)
+	}
+	var valjan int
+	if err := db.QueryRow(`SELECT json_valid(?)`, string(dubok("a"))).Scan(&valjan); err != nil || valjan != 0 {
+		t.Fatalf("SQLite sadržaj čita: %d, %v", valjan, err)
+	}
+	for _, x := range []json.RawMessage{dubok("a"), dubok("b"), dubok("a"), json.RawMessage(`{}`)} {
+		if _, err := rec.Record(ctx, db, "potvrde", "p-1", x); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n, err := rec.Compact(ctx, time.Now().Add(time.Hour), ZadrziPo{Entity: "potvrde", Kljuc: "$"}); err != nil || n != 1 {
+		t.Errorf("obrisano %d, očekivana 1: %v", n, err)
+	}
+	povijest, err := rec.History(ctx, "potvrde", "p-1")
+	if err != nil || len(povijest) != 3 {
+		t.Errorf("ostalo %d verzija, očekivane 3: %v", len(povijest), err)
+	}
+	// ni verzija kojoj je vrijednost puta jednaka tekstu nečitljive nije ista
+	for _, x := range []any{map[string]string{"kod": string(dubok("a"))}, dubok("a"), json.RawMessage(`{}`)} {
+		if _, err := rec.Record(ctx, db, "ovjere", "o-1", x); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n, err := rec.Compact(ctx, time.Now().Add(time.Hour), ZadrziPo{Entity: "potvrde", Kljuc: "$"}, ZadrziPo{Entity: "ovjere", Kljuc: "$.kod"}); err != nil || n != 0 {
+		t.Errorf("obrisano %d, očekivana 0: %v", n, err)
+	}
+}
+
+// Potpisan zapis upisuje se i iza verzije novije sheme, živ i kao spomenik, a
+// običan ne
+func TestPotpisanZapisIzaNovijeSheme(t *testing.T) {
+	db := openTestDB(t)
+	rec := New(db, "stari")
+	ctx := context.Background()
+	novijaVerzija(t, rec, "potpisani", "p-1", `{"novo":1}`, 99)
+	for ime, upisi := range map[string]func(context.Context, Execer, string, string, any) (string, error){"upis": rec.Record, "spomenik": rec.Archive} {
+		if _, err := upisi(ctx, db, "potpisani", "p-1", stariZapis{Naziv: "x"}); !errors.Is(err, ErrNovijaShema) {
+			t.Errorf("običan %s: %v", ime, err)
+		}
+	}
+	for _, x := range []struct {
+		upisi    func(context.Context, Execer, string, string, any) (string, error)
+		arhivira bool
+	}{{rec.RecordPotpisan, false}, {rec.ArchivePotpisan, true}} {
+		id, err := x.upisi(ctx, db, "potpisani", "p-1", stariZapis{Naziv: "x"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v, err := rec.Latest(ctx, "potpisani", "p-1"); err != nil || v.VersionID != id || v.Archived != x.arhivira || v.SchemaVersion != 1 {
+			t.Errorf("zadnja verzija: %+v, %v", v, err)
+		}
+		novijaVerzija(t, rec, "potpisani", "p-1", `{"novo":2}`, 99)
 	}
 }

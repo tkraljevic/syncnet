@@ -183,6 +183,38 @@ func opozivUVerziji(t *testing.T, vrsta string, x, s *Service, mrezni bool) ledg
 	return potpisanaProbe(t, rubniCvor(t, "nepoznat").node.key, "nepoznat", EntityOpozivi, op.ID, string(sadrzaj))
 }
 
+// vlastitihVerzija je broj verzija zapisa koje je napisalo računalo s
+func vlastitihVerzija(t *testing.T, s *Service, entitet, zapis string) (n int) {
+	t.Helper()
+	for _, v := range verzijeEntiteta(t, s, entitet) {
+		if v.NodeID == s.node.ID && v.EntityID == zapis {
+			n++
+		}
+	}
+	return n
+}
+
+// Neispravan opoziv koji ulazi u knjigu ne zamjenjuje ispravan pod istom
+// oznakom iz iste poruke
+func TestNeispravanOpozivUzIspravan(t *testing.T) {
+	osn, cl := mrezaPotvrda(t, "laptop-b", "laptop-x")
+	b, x := cl[0], cl[1]
+	ispravan := opozivUVerziji(t, OpozivClanstva, x, osn, true)
+	op := opozivIz(t, ispravan)
+	op.IssuedAt = op.IssuedAt.Add(-time.Hour)
+	if op.Ispravan() {
+		t.Fatal("izmijenjen opoziv je ispravan")
+	}
+	neispravan := sOpozivom(t, opozivUVerziji(t, OpozivClanstva, x, osn, true), op)
+	neispravan.EntityID = op.ID
+	if err := b.upisiPotvrdeIzPoruke(ctxRub, []ledger.Version{neispravan, ispravan}, []ledger.Version{neispravan}, b.uzmiBravu); err != nil {
+		t.Fatal(err)
+	}
+	if n := vlastitihVerzija(t, b, EntityOpozivi, op.ID); n != 1 || pusta(t, b, x) {
+		t.Errorf("upisanih opoziva %d, član %v", n, pusta(t, b, x))
+	}
+}
+
 func (s *Service) potvrdeZaTest(verzije ...ledger.Version) error {
 	upis, _, _ := s.preskociNeispravne(ctxRub, prijem{put: "razmjena"}, verzije)
 	return s.upisiPotvrdeIzPoruke(ctxRub, verzije, upis, s.uzmiBravu)
@@ -487,5 +519,44 @@ func TestOpozivNepoznatogAutoraRazmjenomIPaketom(t *testing.T) {
 		if o := verzijeEntiteta(t, s, EntityOpozivi); len(o) != 1 || o[0].NodeID != s.node.ID {
 			t.Errorf("%s: %+v", s.node.ID, o)
 		}
+	}
+}
+
+// Primljeno članstvo ide u knjigu i kad je u tablici pod istim imenom
+// kasnije izdano, a pod istom oznakom stoji zapis novije sheme. Redak ostaje.
+func TestRanijeClanstvoIzaNovijeSheme(t *testing.T) {
+	osn, cl := mrezaPotvrda(t, "laptop-b")
+	b, novi, drugi := cl[0], rubniCvor(t, "laptop-n"), rubniCvor(t, "laptop-n")
+	izdano := func(x *Service, prije time.Duration) syncnet.Membership {
+		t.Helper()
+		m, err := osn.network.AdmitOd("laptop-n", x.javni(), "ured-a", time.Now().Add(-prije), MembershipValidity)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	ranije, kasnije := izdano(novi, 2*time.Hour), izdano(drugi, time.Hour)
+	if err := b.saveMembership(ctxRub, kasnije); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.db.Exec(`DELETE FROM record_versions WHERE entity = ? AND entity_id = 'laptop-n'`, EntityMemberships); err != nil {
+		t.Fatal(err)
+	}
+	novija := potpisanaProbe(t, nil, "laptop-c", EntityMemberships, "laptop-n", `{"novo":1}`)
+	novija.SchemaVersion = 99
+	if n, err := b.rec.Apply(ctxRub, []ledger.Version{novija}); n != 1 || err != nil {
+		t.Fatalf("zapis novije sheme: %d %v", n, err)
+	}
+	for range 2 {
+		if err := b.potvrdeZaTest(clanstvoUVerziji(t, ranije)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var kljuc string
+	if err := b.db.QueryRow(`SELECT public_key FROM memberships WHERE node_id = 'laptop-n'`).Scan(&kljuc); err != nil {
+		t.Fatal(err)
+	}
+	if n := vlastitihVerzija(t, b, EntityMemberships, "laptop-n"); n != 1 || kljuc != kasnije.DeviceKey || !pusta(t, b, novi) {
+		t.Errorf("verzija %d, redak kasnijeg %v, član %v", n, kljuc == kasnije.DeviceKey, pusta(t, b, novi))
 	}
 }
