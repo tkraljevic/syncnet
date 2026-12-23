@@ -916,7 +916,8 @@ func (s *Service) prekiniUparivanje() {
 // ovom čvoru time prestaje, i kad poziv ne uspije. Poziv koji se prekine
 // dok traje (novim čekanjem, novim pozivom ili osnivanjem mreže) odbija se
 // i vraća ErrUparivanjePrekinuto. Drugi poziv na istu adresu dok prvi traje
-// ne prekida ga, nego vraća ErrUparivanjeUTijeku.
+// ne prekida ga, nego vraća ErrPozivTraje. Adrese se uspoređuju doslovno,
+// nakon što se dopiše port: ime i IP adresa istog računala su dvije adrese.
 func (s *Service) DialPair(ctx context.Context, addr string) error {
 	if !strings.Contains(addr, ":") {
 		addr = fmt.Sprintf("%s:%d", addr, s.ports.Pair)
@@ -945,8 +946,11 @@ func (s *Service) DialPair(ctx context.Context, addr string) error {
 func (s *Service) zapocniPoziv(addr string) (uint64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.pending != nil || (s.zove == addr && s.zoveBroj == s.cekanje) {
+	if s.pending != nil {
 		return 0, ErrUparivanjeUTijeku
+	}
+	if s.zove == addr && s.zoveBroj == s.cekanje {
+		return 0, ErrPozivTraje
 	}
 	s.zoveBroj = s.prekiniCekanje()
 	s.zove = addr
@@ -964,9 +968,10 @@ func (s *Service) zavrsiPoziv(moje uint64) {
 
 // Greške uparivanja; rečenicu za ekran piše aplikacija
 var (
-	// ErrUparivanjeUTijeku: ovaj čvor već čeka poziv ili odluku o uparivanju,
-	// ili već zove istu adresu (DialPair)
+	// ErrUparivanjeUTijeku: ovaj čvor već čeka poziv ili odluku o uparivanju
 	ErrUparivanjeUTijeku = errors.New("uparivanje je već u tijeku")
+	// ErrPozivTraje: poziv na istu adresu već traje (DialPair)
+	ErrPozivTraje = errors.New("poziv na tu adresu već traje")
 	// ErrUparivanjePrekinuto: poziv je prekinut dok je trajao (DialPair)
 	ErrUparivanjePrekinuto = errors.New("uparivanje je u međuvremenu prekinuto")
 	// ErrNemaUparivanja: nema uparivanja koje čeka odluku (ConfirmPair)

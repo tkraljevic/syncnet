@@ -69,7 +69,7 @@ func TestPotvrdaVrijediSamoZaPrikazaniKod(t *testing.T) {
 	}
 	kod := naOdluci(t, a).SAS
 	for _, krivi := range []string{"", kod + "0", "x" + kod[1:]} {
-		if out, err := a.ConfirmPair(ctxRub, krivi, true, true); !errors.Is(err, ErrDrugiKod) || out.Paired {
+		if out, err := docekaj(t, potvrdi(a, krivi, true, true)); !errors.Is(err, ErrDrugiKod) || out.Paired {
 			t.Fatalf("potvrda s kodom %q umjesto %q: %+v, %v", krivi, kod, out, err)
 		}
 		if st := a.PairStatus(); !st.Pending || st.SAS != kod {
@@ -236,7 +236,7 @@ func TestDrugiPozivNaIstuAdresuNePrekidaPrvi(t *testing.T) {
 	a, b := rubniCvor(t, "cvor-a"), rubniCvor(t, "cvor-b")
 	adresaB := cekaPoziv(t, b)
 	a.dial = func(context.Context, string) (net.Conn, error) { return nil, errors.New("nema veze") }
-	if err := a.DialPair(ctxRub, adresaB); err == nil || errors.Is(err, ErrUparivanjeUTijeku) {
+	if err := a.DialPair(ctxRub, adresaB); err == nil || errors.Is(err, ErrPozivTraje) {
 		t.Fatalf("poziv bez veze: %v", err)
 	}
 	spojen := make(chan struct{}, 2)
@@ -255,7 +255,7 @@ func TestDrugiPozivNaIstuAdresuNePrekidaPrvi(t *testing.T) {
 	case err := <-prvi:
 		t.Fatalf("prvi poziv: %v", err)
 	}
-	if err := a.DialPair(ctxRub, adresaB); !errors.Is(err, ErrUparivanjeUTijeku) {
+	if err := a.DialPair(ctxRub, adresaB); !errors.Is(err, ErrPozivTraje) {
 		t.Errorf("drugi poziv na istu adresu: %v", err)
 	}
 	select {
@@ -269,6 +269,93 @@ func TestDrugiPozivNaIstuAdresuNePrekidaPrvi(t *testing.T) {
 	if na, nb := naOdluci(t, a), naOdluci(t, b); na.SAS != nb.SAS {
 		t.Errorf("kodovi se razlikuju: %q i %q", na.SAS, nb.SAS)
 	}
+}
+
+// pozivKojiTraje je poziv koji test drži otvorenim dok ga ne pusti
+type pozivKojiTraje struct {
+	adresa string
+	pusti  chan struct{}
+	ishod  chan error
+}
+
+// zavrsi pusti poziv i pričeka da DialPair vrati grešku
+func (p *pozivKojiTraje) zavrsi(t *testing.T) {
+	t.Helper()
+	close(p.pusti)
+	select {
+	case <-p.ishod:
+	case <-time.After(30 * time.Second):
+		t.Fatal("poziv na " + p.adresa + " nije završio za 30 s")
+	}
+}
+
+// Ista je adresa zauzeta samo dok poziv na nju traje i dok je on zadnji:
+// novo čekanje je oslobodi, a kraj starog poziva ne dira adresu novog.
+// Adresa bez porta i ista adresa sa zadanim portom su jedna adresa.
+func TestAdresaJeZauzetaDokZadnjiPozivTraje(t *testing.T) {
+	a := rubniCvor(t, "cvor-a")
+	a.ports.Pair = 4711
+	zove := make(chan *pozivKojiTraje)
+	a.dial = func(_ context.Context, adresa string) (net.Conn, error) {
+		p := &pozivKojiTraje{adresa: adresa, pusti: make(chan struct{})}
+		zove <- p
+		<-p.pusti
+		return nil, errors.New("nema veze")
+	}
+	a.slusaj = func(ctx context.Context) (*syncnet.PairResult, error) {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	t.Cleanup(a.StopListening)
+	// nazovi vrati poziv koji traje, ili nil i grešku kad je odmah odbijen
+	nazovi := func(adresa string) (*pozivKojiTraje, error) {
+		t.Helper()
+		ishod := make(chan error, 1)
+		go func() { ishod <- a.DialPair(ctxRub, adresa) }()
+		select {
+		case p := <-zove:
+			p.ishod = ishod
+			return p, nil
+		case err := <-ishod:
+			return nil, err
+		case <-time.After(30 * time.Second):
+			t.Fatal("poziv na " + adresa + " nije ni počeo ni odbijen za 30 s")
+			return nil, nil
+		}
+	}
+	traje := func(adresa string) *pozivKojiTraje {
+		t.Helper()
+		p, err := nazovi(adresa)
+		if err != nil {
+			t.Fatalf("poziv na %s: %v", adresa, err)
+		}
+		return p
+	}
+	odbijen := func(adresa string) {
+		t.Helper()
+		p, err := nazovi(adresa)
+		if p != nil {
+			close(p.pusti)
+		}
+		if !errors.Is(err, ErrPozivTraje) {
+			t.Errorf("poziv na %s dok isti traje: %v", adresa, err)
+		}
+	}
+
+	prvi := traje("192.0.2.7")
+	odbijen("192.0.2.7:4711")
+	if err := a.StartListening(); err != nil {
+		t.Fatal(err)
+	}
+	drugi := traje("192.0.2.7:4711")
+	prvi.zavrsi(t)
+	odbijen("192.0.2.7")
+
+	treci := traje("192.0.2.8")
+	drugi.zavrsi(t)
+	odbijen("192.0.2.8")
+	treci.zavrsi(t)
+	traje("192.0.2.8").zavrsi(t)
 }
 
 // Poziv koji stigne baš kad čovjek prekine čekanje ne dolazi na odluku, a
