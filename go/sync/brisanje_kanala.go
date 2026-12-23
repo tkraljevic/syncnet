@@ -273,6 +273,8 @@ func (s *Service) ostaviObrisano(ctx context.Context, tx *sql.Tx, v *vlastitoKan
 //   - nijedna verzija pod imenom ovog računala nije nastala ovdje;
 //   - zapis nosi prava ili mrežu (PostaviStrogePotpise): takvi zapisi nisu
 //     u kanalima koji se brišu;
+//   - zapis je obrisao ili zadnji mijenjao noviji program: ovaj ga ne smije
+//     prepisati ni tumačiti njegovo brisanje (poznatoBrisanje);
 //   - aplikacija kaže da tuđe brisanje ne obuhvaća ono što je napisano ovdje.
 func (s *Service) spomenikZa(ctx context.Context, tx *sql.Tx, tudji zapisVerzija, drugiKljuc bool) (sadrzaj json.RawMessage, stara bool, err error) {
 	if s.strogiEntiteti[tudji.entitet] {
@@ -286,8 +288,8 @@ func (s *Service) spomenikZa(ctx context.Context, tx *sql.Tx, tudji zapisVerzija
 	if i < 0 {
 		return nil, false, nil
 	}
-	tudje, err := s.rec.VerzijaU(ctx, tx, tudji.verzija)
-	if err != nil {
+	tudje, smije, err := s.poznatoBrisanje(ctx, tx, tudji)
+	if err != nil || !smije {
 		return nil, false, err
 	}
 	nasa := vlastite[i].Version
@@ -295,6 +297,19 @@ func (s *Service) spomenikZa(ctx context.Context, tx *sql.Tx, tudji zapisVerzija
 		return nil, false, fmt.Errorf("spomenik zapisa %.80q/%.80q: %w", tudji.entitet, tudji.id, err)
 	}
 	return sadrzaj, syncnet.Nepotpisana(nasa.Potpis, nasa.KljucAutora), nil
+}
+
+// poznatoBrisanje vraća tuđi spomenik i smije li ga ovaj program tumačiti i
+// pisati iza njega: ne smije kad je zapis obrisao ili zadnji mijenjao noviji
+// program
+func (s *Service) poznatoBrisanje(ctx context.Context, tx *sql.Tx, tudji zapisVerzija) (ledger.Version, bool, error) {
+	if err := s.rec.SmijePisati(ctx, tx, tudji.entitet, tudji.id); errors.Is(err, ledger.ErrNovijaShema) {
+		return ledger.Version{}, false, nil
+	} else if err != nil {
+		return ledger.Version{}, false, err
+	}
+	tudje, err := s.rec.VerzijaU(ctx, tx, tudji.verzija)
+	return tudje, err == nil && tudje.SchemaVersion <= ledger.ShemaEntiteta(tudji.entitet), err
 }
 
 // nastalaOvdje: verziju pod imenom ovog računala potpisao je njegov ključ,

@@ -225,6 +225,72 @@ func TestVlastitiSpomenikSamoZaNastaloOvdje(t *testing.T) {
 	}
 }
 
+// Zapis koji je obrisao noviji program, ili ga je noviji program zadnji
+// mijenjao, ovaj ne smije prepisati: spomenik se ne piše, zapis se vraća, a
+// kanal se ipak obriše. Pregled kaže isto.
+func TestBrisanjeKanalaNovijaShema(t *testing.T) {
+	novija := ledger.ShemaEntiteta("prijave") + 1
+	buduca := func(t *testing.T, s *Service) ledger.Version { // oznaka ispred sata, kakvu razmjena ne prima
+		t.Helper()
+		v := stiglaVerzija(t, s, "cvor-ured", nil, "prijave", "z1", `{}`, true)
+		id := "ffffffff-ffff-7" + v.VersionID[15:]
+		if _, err := s.db.Exec(`UPDATE record_versions SET version_id = ? WHERE version_id = ?`, id, v.VersionID); err != nil {
+			t.Fatal(err)
+		}
+		v.VersionID = id
+		return v
+	}
+	for _, c := range []struct {
+		opis    string
+		verzija func(*testing.T, *Service) string // verzija novije sheme
+		tudjih  int
+	}{
+		{"obrisao noviji program", func(t *testing.T, s *Service) string {
+			return stiglaVerzija(t, s, "cvor-ured", nil, "prijave", "z1", `{}`, true).VersionID
+		}, 1},
+		{"iznad brisanja je novija shema s oznakom ispred sata", func(t *testing.T, s *Service) string {
+			stiglaVerzija(t, s, "cvor-ured", nil, "prijave", "z1", `{}`, true)
+			return buduca(t, s).VersionID
+		}, 2},
+		{"obrisao noviji program, a iznad je oznaka ispred sata", func(t *testing.T, s *Service) string {
+			v := stiglaVerzija(t, s, "cvor-ured", nil, "prijave", "z1", `{}`, true)
+			buduca(t, s)
+			return v.VersionID
+		}, 2},
+	} {
+		t.Run(c.opis, func(t *testing.T) {
+			s := cvorSaSpomenicima(t)
+			nasa := upisiOvdje(t, s, "prijave", "z1", `{"tko":"ovdje"}`)
+			upisiOvdje(t, s, "prijave", "z2", `{}`)
+			stiglaVerzija(t, s, "cvor-ured", nil, "prijave", "z2", `{}`, true)
+			if _, err := s.db.Exec(`UPDATE record_versions SET schema_version = ? WHERE version_id = ?`, novija, c.verzija(t, s)); err != nil {
+				t.Fatal(err)
+			}
+			if b := obrisiKanal(t, s, kanalSpomenika); b.Verzija != c.tudjih+1 || b.VracaSeZapisa != 1 {
+				t.Errorf("brisanje: %+v", b)
+			}
+			if v := zadnjaU(t, s, "prijave", "z1"); v.VersionID != nasa {
+				t.Errorf("zadnja verzija zapisa: %+v", v)
+			}
+			if v := zadnjaU(t, s, "prijave", "z2"); !v.Archived || v.NodeID != "laptop-a" {
+				t.Errorf("drugi zapis kanala: %+v", v)
+			}
+		})
+	}
+
+	s := cvorSaSpomenicima(t)
+	tx, err := s.db.BeginTx(ctxRub, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(s.rec.SmijePisati(ctxRub, tx, "prijave", "nema"), tx.Rollback()); err != nil {
+		t.Errorf("zapis kojeg nema: %v", err)
+	}
+	if err := s.rec.SmijePisati(ctxRub, tx, "prijave", "nema"); err == nil || errors.Is(err, ledger.ErrNovijaShema) {
+		t.Errorf("čitanje u završenoj transakciji: %v", err)
+	}
+}
+
 // Dokument zapisa bez vlastitog spomenika ostaje, jer zapis ostaje živ;
 // brisanje u drugom kanalu i dalje vrijedi, pa dokument ne treba.
 func TestDokumentZapisaBezSpomenika(t *testing.T) {

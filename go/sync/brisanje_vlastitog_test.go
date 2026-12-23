@@ -151,3 +151,20 @@ func TestCitajZapiseKadUpitPadne(t *testing.T) {
 		t.Errorf("redak s oznakom verzije: %+v %v", z, err)
 	}
 }
+
+// Greška baze dok se gleda tuđe brisanje zaustavi brisanje kanala: ne smije
+// proći kao zapis koji mijenja noviji program
+func TestPoznatoBrisanjeKadBazaNeRadi(t *testing.T) {
+	s := rubniCvor(t, "laptop-a")
+	tx, err := s.db.BeginTx(ctxRub, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	prekinut, prekini := context.WithCancel(ctxRub)
+	prekini()
+	tudji := zapisVerzija{zapisKnjige{"prijave", "p-1"}, "v-1"}
+	if _, smije, err := s.poznatoBrisanje(prekinut, tx, tudji); smije || !errors.Is(err, context.Canceled) {
+		t.Errorf("smije %v, %v", smije, err)
+	}
+}
