@@ -104,6 +104,61 @@ func TestUparivanjeUzZapisNovijegPrograma(t *testing.T) {
 	}
 }
 
+// Adresa koja ne ide u zapis (Tailscale) i ona koja u njemu već stoji ne
+// mijenjaju redak na popisu. Podaci svejedno dođu u knjigu čim program smije,
+// a dotad se i svaki put kaže da ih zna samo ovo računalo.
+func TestNakonNadogradnjeZapisDodjeUKnjiguIBezNoveAdrese(t *testing.T) {
+	t.Cleanup(func() { ledger.PostaviShemu(EntityPeers, ledger.SchemaVersion) })
+	for _, adresa := range []string{"100.64.0.5:4710", "wss://primjer.test/razmjena/tunel"} {
+		ledger.PostaviShemu(EntityPeers, ledger.SchemaVersion)
+		a, b := rubnaMreza(t, "ured-a"), rubniCvor(t, "laptop-b")
+		noviji(t, a, EntityPeers, "laptop-b", cvorUZapisu(t, b), true)
+		upari := func() bool {
+			samoOvdje, err := a.upisiCvorPrijema(ctxRub, "laptop-b", func(zatecen *Peer) (*Peer, error) {
+				p := Peer{NodeID: "laptop-b", Name: "Laptop B", PublicKey: b.node.PublicKey(), Addresses: []string{adresa}}
+				if zatecen != nil {
+					p.CreatedAt = zatecen.CreatedAt
+				}
+				return &p, nil
+			}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return samoOvdje
+		}
+		for i := range 2 {
+			if !upari() {
+				t.Errorf("%s, %d. put: nije javljeno da podatke zna samo ovo računalo", adresa, i+1)
+			}
+		}
+		ledger.PostaviShemu(EntityPeers, 99)
+		for range 2 { // drugi put nema što upisati
+			if upari() {
+				t.Errorf("%s: nakon nadogradnje podaci su i dalje samo ovdje", adresa)
+			}
+		}
+		povijest, err := a.rec.History(ctxRub, EntityPeers, "laptop-b")
+		if err != nil || len(povijest) != 2 {
+			t.Fatalf("%s: verzije %+v, %v", adresa, povijest, err)
+		}
+		if zadnja, err := a.rec.Latest(ctxRub, EntityPeers, "laptop-b"); err != nil || zadnja.Archived || zadnja.NodeID != "ured-a" {
+			t.Errorf("%s: zadnja verzija %+v, %v", adresa, zadnja, err)
+		}
+	}
+	// knjiga koja se ne da pročitati
+	a, b := rubnaMreza(t, "ured-a"), rubniCvor(t, "laptop-b")
+	p := Peer{NodeID: "laptop-b", Name: "Laptop B", PublicKey: b.node.PublicKey()}
+	if err := a.SavePeer(ctxRub, p); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.db.Exec(`DROP TABLE record_versions`); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SavePeer(ctxRub, p); err == nil {
+		t.Error("greška čitanja knjige nije javljena")
+	}
+}
+
 // Računalo koje drugo ne smije primiti upari ga i uz takav zapis.
 func TestUparivanjeBezPrimanjaUzZapisNovijegPrograma(t *testing.T) {
 	a, b := rubnaMreza(t, "ured-a"), rubniCvor(t, "laptop-b")
@@ -182,8 +237,9 @@ func TestUvozCvoraUzZapisNovijegPrograma(t *testing.T) {
 			t.Fatal(err)
 		}
 		c := CvorPotvrde{Peer: Peer{NodeID: "laptop-b", Name: "Laptop B", PublicKey: b.node.PublicKey(), Addresses: []string{izravna, tunel, upisana}}, Clanstvo: &m}
-		if ok, err := a.upisiCvorIzPotvrde(ctxRub, a.network.Public, c); !ok || err != nil || !pusta(t, a, b) {
-			t.Fatalf("%s: upisan %v, %v", ime, ok, err)
+		if upisani, samoOvdje, err := a.upisiCvoroveIzPotvrde(ctxRub, a.network.Public, []CvorPotvrde{c}); len(upisani) != 1 ||
+			!slices.Equal(samoOvdje, upisani) || err != nil || !pusta(t, a, b) {
+			t.Fatalf("%s: upisani %v, samo ovdje %v, %v", ime, upisani, samoOvdje, err)
 		}
 		samoNoviji(t, a, "laptop-b", v)
 		p, err := a.GetPeer(ctxRub, "laptop-b")

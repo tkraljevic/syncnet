@@ -495,6 +495,9 @@ type UvozPotvrde struct {
 	Izdao   string   `json:"izdao"`
 	Cvorovi []string `json:"cvorovi"` // s kojima se novi čvor sada može sinkronizirati
 	Ovlast  bool     `json:"ovlast"`
+	// NovijiProgram su čvorovi iz Cvorovi kojima je zapis upisao noviji
+	// program, pa ga ovaj nije dopunio adresama iz potvrde (upisiCvorPrijema)
+	NovijiProgram []string `json:"novijiProgram,omitempty"`
 }
 
 // UveziPotvrdu prihvaća potvrdu: čvor ulazi u mrežu, upisuje čvorove s
@@ -516,23 +519,26 @@ func (s *Service) UveziPotvrdu(ctx context.Context, raw []byte) (UvozPotvrde, er
 	if out.Ovlast, err = s.spremiSvojuOvlast(ctx, mrezni, p.Ovlast); err != nil {
 		return out, err
 	}
-	out.Cvorovi, err = s.upisiCvoroveIzPotvrde(ctx, mrezni, p.Cvorovi)
+	out.Cvorovi, out.NovijiProgram, err = s.upisiCvoroveIzPotvrde(ctx, mrezni, p.Cvorovi)
 	return out, err
 }
 
-// upisiCvoroveIzPotvrde upisuje čvorove iz potvrde; vraća one koji su upisani
-func (s *Service) upisiCvoroveIzPotvrde(ctx context.Context, mrezni ed25519.PublicKey, cvorovi []CvorPotvrde) ([]string, error) {
-	var upisani []string
+// upisiCvoroveIzPotvrde upisuje čvorove iz potvrde; vraća one koji su
+// upisani, i koji su od njih upisani samo ovdje (upisiCvorPrijema)
+func (s *Service) upisiCvoroveIzPotvrde(ctx context.Context, mrezni ed25519.PublicKey, cvorovi []CvorPotvrde) (upisani, samoOvdje []string, err error) {
 	for _, c := range cvorovi {
-		ok, err := s.upisiCvorIzPotvrde(ctx, mrezni, c)
+		ok, samo, err := s.upisiCvorIzPotvrde(ctx, mrezni, c)
 		if err != nil {
-			return upisani, err
+			return upisani, samoOvdje, err
 		}
 		if ok {
 			upisani = append(upisani, c.NodeID)
 		}
+		if samo {
+			samoOvdje = append(samoOvdje, c.NodeID)
+		}
 	}
-	return upisani, nil
+	return upisani, samoOvdje, nil
 }
 
 // udjiIliObnovi: čvor bez mreže ulazi u mrežu iz potvrde, a čvor iste
@@ -555,21 +561,21 @@ func (s *Service) spremiSvojuOvlast(ctx context.Context, mrezni ed25519.PublicKe
 
 // upisiCvorIzPotvrde upisuje čvor iz potvrde i njegovo članstvo, ako mu
 // članstvo vrijedi i ime nije tuđe; adrese spoji s već poznatima. Javlja je
-// li čvor upisan.
-func (s *Service) upisiCvorIzPotvrde(ctx context.Context, mrezni ed25519.PublicKey, c CvorPotvrde) (bool, error) {
+// li čvor upisan; samoOvdje kao upisiCvorPrijema.
+func (s *Service) upisiCvorIzPotvrde(ctx context.Context, mrezni ed25519.PublicKey, c CvorPotvrde) (upisan, samoOvdje bool, err error) {
 	if c.NodeID == s.node.ID || c.Clanstvo == nil || c.Clanstvo.DeviceID != c.NodeID {
-		return false, nil
+		return false, false, nil
 	}
 	pub, err := syncnet.ParsePublicKey(c.PublicKey)
 	if err != nil || s.provjeriClanstvo(ctx, mrezni, *c.Clanstvo, pub) != nil || s.provjeriImeDrugog(ctx, c.NodeID, pub) != nil {
-		return false, nil
+		return false, false, nil
 	}
 	if err := s.saveMembership(ctx, *c.Clanstvo); err != nil {
-		return false, err
+		return false, false, err
 	}
 	peer := c.Peer
 	peer.LastSeen, peer.LastSync, peer.LastSyncNote, peer.CreatedAt = nil, nil, "", time.Time{}
-	_, err = s.upisiCvorPrijema(ctx, peer.NodeID, func(postojeci *Peer) (*Peer, error) {
+	samoOvdje, err = s.upisiCvorPrijema(ctx, peer.NodeID, func(postojeci *Peer) (*Peer, error) {
 		if postojeci != nil {
 			peer.Addresses = dedupe(append(postojeci.Addresses, peer.Addresses...))
 			peer.CreatedAt = postojeci.CreatedAt
@@ -577,5 +583,5 @@ func (s *Service) upisiCvorIzPotvrde(ctx context.Context, mrezni ed25519.PublicK
 		}
 		return &peer, nil
 	}, nil)
-	return true, err
+	return true, samoOvdje, err
 }

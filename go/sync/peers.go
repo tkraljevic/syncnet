@@ -671,7 +671,9 @@ func (s *Service) upisiCvorTx(ctx context.Context, tx *sql.Tx, p Peer) error {
 // verzija. Verziju zaslužuje samo ono što drugi čvorovi trebaju znati: naziv,
 // ključ, adrese, izloženost. Bilješke "zadnji put viđen / sinkroniziran"
 // opisuju odnos DVA čvora i ne putuju — inače bi svaka razmjena rađala
-// verziju koja se u sljedećoj razmjeni vraća, u beskraj.
+// verziju koja se u sljedećoj razmjeni vraća, u beskraj. Isti zapis ide u
+// knjigu i kad u njoj nema živ (zivUKnjizi): zna ga samo ovo računalo
+// (spremiSamoOvdje), pa ga drugi tek trebaju dobiti.
 func cvorZaKnjigu(ctx context.Context, tx *sql.Tx, p Peer, adrese string) (bool, error) {
 	type podaci struct {
 		ime, kljuc, adrese string
@@ -691,7 +693,18 @@ func cvorZaKnjigu(ctx context.Context, tx *sql.Tx, p Peer, adrese string) (bool,
 		// ključ se ne prepisuje; stari čvor se najprije zaboravi
 		return false, fmt.Errorf("%w: %s", ErrIstoImeDrugiKljuc, p.NodeID)
 	}
-	return prije != podaci{p.Name, p.PublicKey, adrese, boolInt(p.IsBootstrap)}, nil
+	if prije != (podaci{p.Name, p.PublicKey, adrese, boolInt(p.IsBootstrap)}) {
+		return true, nil
+	}
+	ziv, err := zivUKnjizi(ctx, tx, p.NodeID)
+	return !ziv && err == nil, err
+}
+
+// zivUKnjizi: zadnja verzija zapisa o čvoru u knjizi nije brisanje
+func zivUKnjizi(ctx context.Context, tx *sql.Tx, nodeID string) (ziv bool, err error) {
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM record_versions WHERE archived = 0 AND version_id =
+		(SELECT MAX(version_id) FROM record_versions WHERE entity = ? AND entity_id = ?))`, EntityPeers, nodeID).Scan(&ziv)
+	return ziv, err
 }
 
 // IzmijeniCvor pročita zapis čvora (nil kad ga nema), preda ga izmjeni i
