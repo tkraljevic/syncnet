@@ -213,12 +213,11 @@ func (r *Recorder) ArchiveIn(ctx context.Context, tx Execer, channel, entity, en
 }
 
 // ArchiveNakon uklanja zapis s površine verzijom koja u poretku stoji odmah
-// iza zadane verzije, ne s današnjim vremenom. Za brisanje koje ponavlja
-// tuđe brisanje (brisanje kanala): verzija s
-// današnjim vremenom bila bi novija od svega što je drugi čvor u
-// međuvremenu napisao, a ovaj čvor nije primio, pa bi razmjenom obrisala i
-// to. Ovako ima prednost samo pred onim pred čim je prednost imalo i
-// brisanje koje ponavlja.
+// iza zadane verzije, ne s današnjim vremenom. Za brisanje kanala, koje
+// zapis obrisan na drugom čvoru ostavlja obrisanim: verzija s današnjim
+// vremenom bila bi novija od svega što je drugi čvor u međuvremenu napisao,
+// a ovaj čvor nije primio, pa bi razmjenom obrisala i to. Ovako ima
+// prednost samo pred verzijom iza koje stoji i onima prije nje.
 func (r *Recorder) ArchiveNakon(ctx context.Context, tx Execer, channel, entity, entityID string, payload any, nakon string) (string, error) {
 	if nakon == "" {
 		return "", fmt.Errorf("brisanje %s/%s: nije zadana verzija iza koje se upisuje", entity, entityID)
@@ -601,6 +600,19 @@ func (r *Recorder) VlastiteZapisa(ctx context.Context, tx *sql.Tx, entity, entit
 		out = append(out, Vlastita{Version: v, BezPrimanja: bezPrimanja})
 	}
 	return out, rows.Err()
+}
+
+// VerzijaU čita jednu verziju unutar transakcije pozivatelja
+func (r *Recorder) VerzijaU(ctx context.Context, tx *sql.Tx, versionID string) (Version, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT `+columns+` FROM record_versions WHERE version_id = ?`, versionID)
+	if err != nil {
+		return Version{}, fmt.Errorf("greška pri čitanju verzije %.80q: %w", versionID, err)
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		return Version{}, errors.Join(fmt.Errorf("verzije %.80q nema u knjizi", versionID), rows.Err())
+	}
+	return procitajVerziju(rows)
 }
 
 // procitajVerziju čita jedan redak upita sa stupcima columns; dodatni su

@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -42,13 +43,19 @@ func tudjiSpomenik(t *testing.T, s *Service, kanal, entitet, id string) {
 // Prijavu p-nasa napisao je laptop, a ured ju je obrisao; prijavu
 // p-ispravljena laptop je napisao, a ured ispravio; p-ured je samo s
 // ureda. Brisanje kanala obrisanu prijavu ostavi obrisanom vlastitim
-// spomenikom sa sadržajem napisanim ovdje, a obje prijave nastale ovdje preda primjeni sa zadnjom
-// vlastitom verzijom. Drugo brisanje nema više ništa za obnoviti.
+// spomenikom sa sadržajem napisanim ovdje, a obje prijave nastale ovdje
+// preda primjeni sa zadnjom vlastitom verzijom. Drugo brisanje nema više
+// ništa za obnoviti.
 func TestBrisanjeKanalaObnavljaVlastitoIzKnjige(t *testing.T) {
 	s := rubniCvor(t, "laptop-a")
 	probnoBrisanje(t, s)
 	kanal := "prijave/16/2026"
 	vlastitaVerzija(t, s, kanal, "prijave", "p-nasa")
+	nasa, err := s.rec.Latest(ctxRub, "prijave", "p-nasa")
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(5 * time.Millisecond) // da spomenik i vremenom stoji ispred uredova brisanja
 	tudjiSpomenik(t, s, kanal, "prijave", "p-nasa")
 	vlastitaVerzija(t, s, kanal, "prijave", "p-ispravljena")
 	tudjaVerzija(t, s, kanal, "prijave", "p-ispravljena")
@@ -71,9 +78,9 @@ func TestBrisanjeKanalaObnavljaVlastitoIzKnjige(t *testing.T) {
 	if err != nil || !zadnja.Archived || zadnja.NodeID != "laptop-a" || zadnja.Channel != kanal || string(zadnja.Payload) != `{"id":"p-nasa"}` {
 		t.Fatalf("zadnja verzija obrisane prijave: %+v %v", zadnja, err)
 	}
-	// vlastiti spomenik stoji odmah iza uredova, ne s vremenom brisanja
-	if zadnja.VersionID <= uredovo.VersionID || vrijemeVerzije(t, zadnja.VersionID)-vrijemeVerzije(t, uredovo.VersionID) != 1 {
-		t.Errorf("vlastiti spomenik %s nije milisekundu iza uredova %s", zadnja.VersionID, uredovo.VersionID)
+	// vlastiti spomenik stoji odmah iza vlastite verzije, ispred uredova
+	if zadnja.VersionID >= uredovo.VersionID || vrijemeVerzije(t, zadnja.VersionID)-vrijemeVerzije(t, nasa.VersionID) != 1 {
+		t.Errorf("vlastiti spomenik %s nije milisekundu iza %s i ispred uredova %s", zadnja.VersionID, nasa.VersionID, uredovo.VersionID)
 	}
 	sort.Slice(primijenjeno, func(i, j int) bool { return primijenjeno[i].EntityID < primijenjeno[j].EntityID })
 	if len(primijenjeno) != 2 || primijenjeno[0].EntityID != "p-ispravljena" || primijenjeno[0].Archived || primijenjeno[0].NodeID != "laptop-a" ||
@@ -137,10 +144,10 @@ func TestCitajZapiseKadUpitPadne(t *testing.T) {
 	if _, err := citajZapise(ctxRub, tx, `SELECT nema FROM nigdje`, nil, false); err == nil {
 		t.Error("upit nad nepostojećom tablicom")
 	}
-	if _, err := citajZapise(ctxRub, tx, `SELECT NULL, 'p-1', 'x', 'v-1'`, nil, true); err == nil {
+	if _, err := citajZapise(ctxRub, tx, `SELECT NULL, 'p-1', 'v-1'`, nil, true); err == nil {
 		t.Error("redak bez entiteta")
 	}
-	if z, err := citajZapise(ctxRub, tx, `SELECT 'prijave', 'p-1', '{}', 'v-1'`, nil, true); err != nil || len(z) != 1 || z[0].sadrzaj != "{}" || z[0].verzija != "v-1" {
-		t.Errorf("redak sa sadržajem: %+v %v", z, err)
+	if z, err := citajZapise(ctxRub, tx, `SELECT 'prijave', 'p-1', 'v-1'`, nil, true); err != nil || len(z) != 1 || z[0].verzija != "v-1" {
+		t.Errorf("redak s oznakom verzije: %+v %v", z, err)
 	}
 }

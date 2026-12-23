@@ -1631,7 +1631,8 @@ func (s *Service) exchange(ctx context.Context, c *syncnet.Conn, initiator bool)
 }
 
 // OnApplied postavlja što se radi s primljenim verzijama nakon upisa u
-// knjigu — osvježavanje površine zna sloj koji zna entitete
+// knjigu — osvježavanje površine zna sloj koji zna entitete. Ista funkcija
+// vraća zapise nakon brisanja kanala (vidi ErrBezOslonca).
 func (s *Service) OnApplied(fn func(ctx context.Context, versions []ledger.Version) error) {
 	s.onApplied = fn
 }

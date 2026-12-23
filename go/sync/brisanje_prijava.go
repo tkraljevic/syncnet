@@ -2,9 +2,11 @@ package sync
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
-	"slices"
 	"strings"
+
+	"github.com/tkraljevic/syncnet/go/ledger"
 )
 
 // Spojnica brisanja kanala: aplikacija kaže koje tablice površine pripadaju
@@ -52,20 +54,53 @@ type KoraciKanala struct {
 // korake kanala, a false za kanal koji se s računala ne briše (npr. vrsta
 // koju aplikacija ne zna). UvijekObnovi su entiteti čiji se vlastiti zapisi
 // u kanalu nakon brisanja uvijek vrate iz knjige, jer se na površini slažu
-// iz cijele povijesti zapisa. SadrzajBrisanja su ostali entiteti kod kojih
-// aplikacija čita i sadržaj brisanja (npr. razlog). Za entitete iz oba
-// popisa vlastiti spomenik nastane samo kad je sadržaj tuđeg brisanja isti
-// kao u verziji napisanoj ovdje (spomenikZa).
+// iz cijele povijesti zapisa.
+//
+// Spomenici za svaki entitet iz kanala kažu što piše u vlastitom spomeniku
+// zapisa koji je obrisao drugi čvor. Entitet kojeg ondje nema dobije
+// spomenik samo kad je sadržaj tuđeg brisanja isti kao u verziji napisanoj
+// ovdje; inače se njegov obrisani zapis na ovom računalu opet pojavi.
 type PrijavaBrisanja struct {
-	Za              func(kanal string) (KoraciKanala, bool)
-	UvijekObnovi    []string
-	SadrzajBrisanja []string
+	Za           func(kanal string) (KoraciKanala, bool)
+	UvijekObnovi []string
+	Spomenici    map[string]SpomenikZapisa
 }
 
-// citaBrisanje: aplikacija čita sadržaj brisanja zapisa ovog entiteta
-func (p *PrijavaBrisanja) citaBrisanje(entitet string) bool {
-	return slices.Contains(p.UvijekObnovi, entitet) || slices.Contains(p.SadrzajBrisanja, entitet)
+// SpomenikZapisa vraća sadržaj vlastitog spomenika za zapis koji je obrisao
+// drugi čvor: tudje je njegovo brisanje, a nasa zadnja verzija zapisa
+// napisana ovdje. Prazno znači da se spomenik ne piše, npr. kad brisanje
+// nije znalo za ono što je napisano ovdje.
+//
+// Ovo računalo spomenik potpisuje, pa sadržaj smije nastati samo iz nasa.
+// Iz tudje se smije odlučiti hoće li ga biti i što se iz nasa izostavlja.
+type SpomenikZapisa func(tudje, nasa ledger.Version) (json.RawMessage, error)
+
+// NasSadrzaj je SpomenikZapisa za entitet kod kojeg brisanje vrijedi uvijek:
+// spomenik nosi cijeli sadržaj napisan ovdje
+func NasSadrzaj(_, nasa ledger.Version) (json.RawMessage, error) { return nasa.Payload, nil }
+
+// akoJeIsti je SpomenikZapisa za entitet koji aplikacija nije prijavila
+func akoJeIsti(tudje, nasa ledger.Version) (json.RawMessage, error) {
+	if !istiSadrzaj(tudje.Payload, nasa.Payload) {
+		return nil, nil
+	}
+	return nasa.Payload, nil
 }
+
+// spomenik je funkcija koju je aplikacija prijavila za entitet, a bez nje
+// akoJeIsti
+func (p *PrijavaBrisanja) spomenik(entitet string) SpomenikZapisa {
+	if f := p.Spomenici[entitet]; f != nil {
+		return f
+	}
+	return akoJeIsti
+}
+
+// ErrBezOslonca vrati funkcija iz OnApplied kad je sve primijenila osim
+// zapisa koji nemaju na što stati, npr. upis čiji je dnevnik otišao s
+// kanalom. Brisanje kanala to ne javlja kao grešku: zapis je u knjizi, a
+// pojavi se kad mu se oslonac vrati.
+var ErrBezOslonca = errors.New("zapis nema na što stati")
 
 // ErrBrisanjePrijavljeno: brisanje kanala na ovom čvoru je već prijavljeno
 var ErrBrisanjePrijavljeno = errors.New("brisanje kanala je već prijavljeno")

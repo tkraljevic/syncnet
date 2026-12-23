@@ -8,12 +8,17 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/tkraljevic/syncnet/go"
+	"github.com/tkraljevic/syncnet/go/blobs"
 	"github.com/tkraljevic/syncnet/go/ledger"
 )
 
@@ -40,21 +45,93 @@ func stiglaVerzija(t *testing.T, s *Service, autor string, kljuc ed25519.Private
 	return v
 }
 
-// cvorSaSpomenicima je potpisano računalo s prijavom brisanja u kojoj se
-// listovi slažu iz povijesti, a brisanje dežurstva nosi razlog
+// probniList je izmišljen zapis čije brisanje vrijedi samo za ono što je
+// brisanje vidjelo
+type probniList struct {
+	Napisano time.Time `json:"napisano"`
+	Biljeske []string  `json:"biljeske,omitempty"`
+}
+
+// spomenikLista: brisanje starije od lista za list ne zna, a bilješke koje
+// brisanje nije vidjelo ne ulaze u spomenik
+func spomenikLista(tudje, nasa ledger.Version) (json.RawMessage, error) {
+	var t, n probniList
+	if err := errors.Join(json.Unmarshal(tudje.Payload, &t), json.Unmarshal(nasa.Payload, &n)); err != nil {
+		return nil, err
+	}
+	if n.Napisano.After(t.Napisano) {
+		return nil, nil
+	}
+	n.Biljeske = slices.DeleteFunc(n.Biljeske, func(b string) bool { return !slices.Contains(t.Biljeske, b) })
+	return json.Marshal(n)
+}
+
+// cvorSaSpomenicima je potpisano računalo s prijavom brisanja: listovi se
+// slažu iz povijesti, brisanje prijave i dežurstva vrijedi uvijek, a za
+// ostale entitete aplikacija ne kaže ništa
 func cvorSaSpomenicima(t *testing.T) *Service {
 	t.Helper()
-	s := rubniCvor(t, "laptop-a")
+	return potpisaniCvor(t, "laptop-a")
+}
+
+func potpisaniCvor(t *testing.T, id string) *Service {
+	t.Helper()
+	s := rubniCvor(t, id)
 	s.PostaviStrogePotpise("users")
 	s.rec.PostaviPotpisnika(s.node.PotpisnikVerzija(Protocol))
 	if err := s.PrijaviBrisanje(PrijavaBrisanja{
-		Za:              func(string) (KoraciKanala, bool) { return KoraciKanala{}, true },
-		UvijekObnovi:    []string{"listovi"},
-		SadrzajBrisanja: []string{"dezurstva"},
+		Za:           func(string) (KoraciKanala, bool) { return KoraciKanala{}, true },
+		UvijekObnovi: []string{"listovi"},
+		Spomenici:    map[string]SpomenikZapisa{"prijave": NasSadrzaj, "dezurstva": NasSadrzaj, "users": NasSadrzaj, "listovi": spomenikLista},
 	}); err != nil {
 		t.Fatal(err)
 	}
 	return s
+}
+
+// upisiOvdje i obrisiOvdje su lokalni upis i brisanje zapisa u kanalu
+func upisiOvdje(t *testing.T, s *Service, entitet, id, sadrzaj string) string {
+	t.Helper()
+	oznaka, err := s.rec.RecordIn(ctxRub, s.db, kanalSpomenika, entitet, id, json.RawMessage(sadrzaj))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return oznaka
+}
+
+func obrisiOvdje(t *testing.T, s *Service, entitet, id, sadrzaj string) string {
+	t.Helper()
+	oznaka, err := s.rec.ArchiveIn(ctxRub, s.db, kanalSpomenika, entitet, id, json.RawMessage(sadrzaj))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return oznaka
+}
+
+// prenesi upiše u knjigu računala b sve što ono od a još nema, kao razmjena
+func prenesi(t *testing.T, a, b *Service) {
+	t.Helper()
+	granica, err := b.rec.Frontier(ctxRub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	delta, err := a.rec.Delta(ctxRub, granica, func(string) bool { return true }, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.rec.Apply(ctxRub, delta); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// zadnjaU je zadnja verzija zapisa u knjizi računala
+func zadnjaU(t *testing.T, s *Service, entitet, id string) ledger.Version {
+	t.Helper()
+	v, err := s.rec.Latest(ctxRub, entitet, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return *v
 }
 
 // Uz svaki slučaj tuđi spomenik nosi sadržaj {"tko":"ured"}. ocekivano je
@@ -108,10 +185,9 @@ func TestVlastitiSpomenikSamoZaNastaloOvdje(t *testing.T) {
 			}
 		}}},
 		{"zapis prava", "users", "", []func(*testing.T, *Service){upisi("users", nas)}},
-		{"iz povijesti, drugi sadržaj", "listovi", "", []func(*testing.T, *Service){upisi("listovi", nas)}},
-		{"iz povijesti, isti sadržaj", "listovi", ured, []func(*testing.T, *Service){upisi("listovi", ured)}},
-		{"brisanje s razlogom", "dezurstva", "", []func(*testing.T, *Service){upisi("dezurstva", nas)}},
-		{"brisanje bez novog razloga", "dezurstva", ured, []func(*testing.T, *Service){upisi("dezurstva", ured)}},
+		{"dvije naše verzije", "prijave", nas, []func(*testing.T, *Service){upisi("prijave", `{"tko":"prije"}`), upisi("prijave", nas)}},
+		{"neprijavljen entitet, drugi sadržaj", "ostalo", "", []func(*testing.T, *Service){upisi("ostalo", nas)}},
+		{"neprijavljen entitet, isti sadržaj", "ostalo", ured, []func(*testing.T, *Service){upisi("ostalo", ured)}},
 	} {
 		t.Run(c.ime, func(t *testing.T) {
 			s := cvorSaSpomenicima(t)
@@ -123,14 +199,15 @@ func TestVlastitiSpomenikSamoZaNastaloOvdje(t *testing.T) {
 				t.Fatal(err)
 			}
 			_, uredov := noviKljuc(t)
+			time.Sleep(5 * time.Millisecond) // da spomenik i vremenom stoji ispred uredova brisanja
 			tudji := stiglaVerzija(t, s, "cvor-ured", uredov, c.entitet, "z1", ured, true)
 			b := obrisiKanal(t, s, kanalSpomenika) // i pregled kaže isto
 			zadnja, err := s.rec.Latest(ctxRub, c.entitet, "z1")
 			if err != nil {
 				t.Fatal(err)
 			}
-			if b.Verzija != 1 {
-				t.Errorf("obrisano verzija: %d", b.Verzija)
+			if vraca := c.ocekivano == ""; b.Verzija != 1 || (b.VracaSeZapisa == 1) != vraca {
+				t.Errorf("brisanje: %+v", b)
 			}
 			if c.ocekivano == "" {
 				if zadnja.VersionID != prije.VersionID || zadnja.Potpis != prije.Potpis {
@@ -138,7 +215,8 @@ func TestVlastitiSpomenikSamoZaNastaloOvdje(t *testing.T) {
 				}
 				return
 			}
-			if !zadnja.Archived || zadnja.NodeID != "laptop-a" || string(zadnja.Payload) != c.ocekivano || zadnja.VersionID <= tudji.VersionID {
+			if !zadnja.Archived || zadnja.NodeID != "laptop-a" || string(zadnja.Payload) != c.ocekivano ||
+				vrijemeVerzije(t, zadnja.VersionID)-vrijemeVerzije(t, prije.VersionID) != 1 || zadnja.VersionID >= tudji.VersionID {
 				t.Fatalf("vlastiti spomenik: %+v", zadnja)
 			}
 			vrijediPotpis(t, s, Protocol, *zadnja)
@@ -200,5 +278,246 @@ func TestBrisanjeKanalaBezCitljivihVlastitih(t *testing.T) {
 	pokvariTablicu(t, drugi, "memberships")
 	if b, err := drugi.PurgeChannel(ctxRub, kanalSpomenika); err == nil || b != (Brisanje{Kanal: kanalSpomenika}) {
 		t.Errorf("nečitljiva članstva: %+v, %v", b, err)
+	}
+}
+
+// Što brisanje obuhvaća kaže aplikacija: isto vrijeme zapisano u drugoj
+// vremenskoj zoni nije drugi sadržaj, bilješka za koju ured nije znao ne
+// ulazi u spomenik, a list napisan poslije uredova brisanja se vraća.
+func TestSpomenikPoPraviluAplikacije(t *testing.T) {
+	for _, c := range []struct{ ime, nas, ured, ocekivano string }{
+		{"druga vremenska zona", `{"napisano":"2026-05-04T08:00:00+02:00"}`, `{"napisano":"2026-05-04T06:00:00Z"}`, `{"napisano":"2026-05-04T08:00:00+02:00"}`},
+		{"nepoznata bilješka", `{"napisano":"2026-05-04T06:00:00Z","biljeske":["a","b"]}`, `{"napisano":"2026-05-04T06:00:00Z","biljeske":["b"],"obrisao":"ured"}`, `{"napisano":"2026-05-04T06:00:00Z","biljeske":["b"]}`},
+		{"napisan poslije", `{"napisano":"2026-05-04T09:00:00Z"}`, `{"napisano":"2026-05-04T06:00:00Z"}`, ""},
+	} {
+		t.Run(c.ime, func(t *testing.T) {
+			s := cvorSaSpomenicima(t)
+			upisiOvdje(t, s, "listovi", "l1", c.nas)
+			stiglaVerzija(t, s, "cvor-ured", nil, "listovi", "l1", c.ured, true)
+			b := obrisiKanal(t, s, kanalSpomenika)
+			v := zadnjaU(t, s, "listovi", "l1")
+			if c.ocekivano == "" {
+				if v.Archived || b.VracaSeZapisa != 1 {
+					t.Errorf("list se nije vratio: %+v, %+v", v, b)
+				}
+				return
+			}
+			if !v.Archived || string(v.Payload) != c.ocekivano || b.VracaSeZapisa != 0 {
+				t.Errorf("spomenik lista: %+v, %+v", v, b)
+			}
+		})
+	}
+
+	// kad aplikacija sadržaj ne može dati, ne briše se ništa
+	s := cvorSaSpomenicima(t)
+	upisiOvdje(t, s, "listovi", "l1", `{"napisano":"jučer"}`)
+	stiglaVerzija(t, s, "cvor-ured", nil, "listovi", "l1", `{}`, true)
+	if b, err := s.PurgeChannel(ctxRub, kanalSpomenika); err == nil || !strings.Contains(err.Error(), `"listovi"/"l1"`) || b != (Brisanje{Kanal: kanalSpomenika}) {
+		t.Errorf("greška aplikacije: %+v, %v", b, err)
+	}
+	if v := zadnjaU(t, s, "listovi", "l1"); v.NodeID != "cvor-ured" {
+		t.Errorf("uredovo brisanje je otišlo: %+v", v)
+	}
+}
+
+// Zapis koji je ured obrisao ostaje obrisan na sva tri računala, i na onom
+// koje kanal dobije samo od laptopa. U uredu zadnje ostaje njegovo brisanje,
+// s imenom osobe. Kad laptop kanal opet zaprati, brisanje se ponovno primi, a
+// novo brisanje kanala ne doda još jedan spomenik.
+func TestBrisanjeKanalaNaTriRacunala(t *testing.T) {
+	laptop, ured, trece := potpisaniCvor(t, "laptop-a"), potpisaniCvor(t, "cvor-ured"), potpisaniCvor(t, "cvor-treci")
+	upisiOvdje(t, laptop, "dezurstva", "d1", `{"tko":"ana"}`)
+	prenesi(t, laptop, ured)
+	time.Sleep(5 * time.Millisecond)
+	uredovo := obrisiOvdje(t, ured, "dezurstva", "d1", `{"tko":"ana","obrisao":"iva","razlog":"zamjena"}`)
+	prenesi(t, ured, laptop)
+
+	b := obrisiKanal(t, laptop, kanalSpomenika)
+	if b != (Brisanje{Kanal: kanalSpomenika, Verzija: 1, OstajeVerzija: 2}) {
+		t.Errorf("brisanje kanala: %+v", b)
+	}
+	prenesi(t, laptop, trece)
+	prenesi(t, laptop, ured)
+	for _, s := range []*Service{laptop, trece} {
+		if v := zadnjaU(t, s, "dezurstva", "d1"); !v.Archived || v.NodeID != "laptop-a" || string(v.Payload) != `{"tko":"ana"}` {
+			t.Errorf("%s: %+v", s.node.ID, v)
+		}
+	}
+	if v := zadnjaU(t, ured, "dezurstva", "d1"); v.VersionID != uredovo {
+		t.Errorf("u uredu zadnje nije njegovo brisanje: %+v", v)
+	}
+	for krug := range 2 {
+		prenesi(t, ured, laptop)
+		if v := zadnjaU(t, laptop, "dezurstva", "d1"); v.VersionID != uredovo {
+			t.Fatalf("krug %d: uredovo brisanje nije se vratilo: %+v", krug, v)
+		}
+		if b := obrisiKanal(t, laptop, kanalSpomenika); b != (Brisanje{Kanal: kanalSpomenika, Verzija: 1, OstajeVerzija: 2}) {
+			t.Errorf("krug %d: %+v", krug, b)
+		}
+		if v := zadnjaU(t, laptop, "dezurstva", "d1"); !v.Archived {
+			t.Errorf("krug %d: zapis se vratio: %+v", krug, v)
+		}
+	}
+	// ono što je ured poslije napisao pod istom oznakom ostaje
+	upisiOvdje(t, ured, "dezurstva", "d1", `{"tko":"iva"}`)
+	prenesi(t, laptop, ured)
+	if v := zadnjaU(t, ured, "dezurstva", "d1"); v.Archived {
+		t.Errorf("spomenik s laptopa obrisao je noviji zapis: %+v", v)
+	}
+}
+
+// Zapis koji ima i tuđu verziju u drugom kanalu: spomenik stoji iza nje. Kad
+// je ta verzija brisanje, zapis je obrisan i bez spomenika.
+func TestSpomenikIzaVerzijeDrugogKanala(t *testing.T) {
+	for _, obrisana := range []bool{false, true} {
+		s := cvorSaSpomenicima(t)
+		upisiOvdje(t, s, "prijave", "z1", `{"tko":"ovdje"}`)
+		rec := ledger.New(s.db, "cvor-ured")
+		time.Sleep(5 * time.Millisecond)
+		upis := rec.RecordIn
+		if obrisana {
+			upis = rec.ArchiveIn
+		}
+		druga, err := upis(ctxRub, s.db, "prijave/17/2026", "prijave", "z1", json.RawMessage(`{}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(5 * time.Millisecond)
+		stiglaVerzija(t, s, "cvor-ured", nil, "prijave", "z1", `{}`, true)
+		b := obrisiKanal(t, s, kanalSpomenika)
+		v := zadnjaU(t, s, "prijave", "z1")
+		if !v.Archived || b.VracaSeZapisa != 0 {
+			t.Errorf("obrisana %v: %+v, %+v", obrisana, v, b)
+		}
+		if obrisana && v.VersionID != druga || !obrisana && vrijemeVerzije(t, v.VersionID)-vrijemeVerzije(t, druga) != 1 {
+			t.Errorf("obrisana %v: zadnja je %s, verzija drugog kanala %s", obrisana, v.VersionID, druga)
+		}
+	}
+}
+
+// Verzija pod našim imenom s oznakom iz budućnosti, kakvu razmjena više ne
+// prima, ne određuje mjesto ni sadržaj spomenika
+func TestSpomenikNeIdeIzaOznakeIzBuducnosti(t *testing.T) {
+	const buduca = "0f000000-0000-7000-8000-000000000001"
+	podmetni := func(s *Service) {
+		if _, err := s.db.Exec(`INSERT INTO record_versions (version_id, entity, entity_id, node_id, supersedes, archived, payload, created_at, schema_version, channel)
+			VALUES (?, 'prijave', 'z1', 'laptop-a', '', 0, '{"tko":"podmetnuto"}', ?, 1, ?)`, buduca, time.Now().UTC(), kanalSpomenika); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := cvorSaSpomenicima(t)
+	nasa := upisiOvdje(t, s, "prijave", "z1", `{"tko":"ovdje"}`)
+	podmetni(s)
+	stiglaVerzija(t, s, "cvor-ured", nil, "prijave", "z1", `{}`, true)
+	if b := obrisiKanal(t, s, kanalSpomenika); b.VracaSeZapisa != 0 {
+		t.Errorf("brisanje: %+v", b)
+	}
+	verzije, err := s.rec.History(ctxRub, "prijave", "z1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	spomenika := 0
+	for _, v := range verzije {
+		if !v.Archived {
+			continue
+		}
+		spomenika++
+		if string(v.Payload) != `{"tko":"ovdje"}` || vrijemeVerzije(t, v.VersionID)-vrijemeVerzije(t, nasa) != 1 {
+			t.Errorf("spomenik: %+v", v)
+		}
+	}
+	if spomenika != 1 {
+		t.Errorf("spomenika %d: %+v", spomenika, verzije)
+	}
+
+	// ostane li samo takva verzija, spomenik se ne piše
+	samo := cvorSaSpomenicima(t)
+	podmetni(samo)
+	stiglaVerzija(t, samo, "cvor-ured", nil, "prijave", "z1", `{}`, true)
+	if b := obrisiKanal(t, samo, kanalSpomenika); b != (Brisanje{Kanal: kanalSpomenika, Verzija: 1, OstajeVerzija: 1, VracaSeZapisa: 1}) {
+		t.Errorf("samo podmetnuta: %+v", b)
+	}
+}
+
+// Dokument s ureda uz zapis koji je ured obrisao odlazi s kanalom, a pregled
+// to kaže unaprijed. Dokument zapisa koji se vraća ostaje.
+func TestDokumentObrisanogZapisa(t *testing.T) {
+	s := cvorSaSpomenicima(t)
+	sp, err := blobs.Otvori("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.SetSpremiste(sp)
+	otisci := map[string]string{}
+	for _, entitet := range []string{"prijave", "ostalo"} {
+		o, err := sp.Upisi(ctxRub, "image/jpeg", []byte("fotografija "+entitet), "cvor:ured", blobs.Veza{Entitet: entitet, EntitetID: "z1", Uloga: "slika:1", Kanal: kanalSpomenika})
+		if err != nil {
+			t.Fatal(err)
+		}
+		otisci[entitet] = o
+		upisiOvdje(t, s, entitet, "z1", fmt.Sprintf(`{"otisak":%q}`, o))
+		stiglaVerzija(t, s, "cvor-ured", nil, entitet, "z1", fmt.Sprintf(`{"otisak":%q,"obrisao":"iva"}`, o), true)
+	}
+	if b := obrisiKanal(t, s, kanalSpomenika); b.Dokumenata != 1 || b.OstajeDokumenata != 1 || b.VracaSeZapisa != 1 {
+		t.Errorf("brisanje: %+v", b)
+	}
+	if sp.Ima(ctxRub, otisci["prijave"]) || !sp.Ima(ctxRub, otisci["ostalo"]) {
+		t.Errorf("dokumenti: obrisani %v, vraćeni %v", sp.Ima(ctxRub, otisci["prijave"]), sp.Ima(ctxRub, otisci["ostalo"]))
+	}
+}
+
+// Spomenik zapisa bez potpisa ide u dnevnik, tek kad je upisan. Potpisan
+// zapis se ne spominje.
+func TestSpomenikStarogZapisaUDnevniku(t *testing.T) {
+	s := cvorSaSpomenicima(t)
+	dnevnik := dnevnikTesta(t)
+	s.rec.PostaviPotpisnika(nil)
+	upisiOvdje(t, s, "prijave", "z-stari", `{}`)
+	s.rec.PostaviPotpisnika(s.node.PotpisnikVerzija(Protocol))
+	upisiOvdje(t, s, "prijave", "z-novi", `{}`)
+	for _, id := range []string{"z-stari", "z-novi"} {
+		stiglaVerzija(t, s, "cvor-ured", nil, "prijave", id, `{}`, true)
+	}
+	if _, err := s.PregledBrisanja(ctxRub, kanalSpomenika); err != nil || strings.Contains(dnevnik.String(), "z-stari") {
+		t.Errorf("pregled: %v, dnevnik %q", err, dnevnik)
+	}
+	if _, err := s.PurgeChannel(ctxRub, kanalSpomenika); err != nil {
+		t.Fatal(err)
+	}
+	if d := dnevnik.String(); strings.Count(d, `"prijave"/"z-stari"`) != 1 || strings.Contains(d, "z-novi") {
+		t.Errorf("dnevnik: %q", d)
+	}
+}
+
+// Zapis čiji je oslonac otišao s kanalom nije greška brisanja
+func TestBrisanjeKanalaZapisBezOslonca(t *testing.T) {
+	s := cvorSaSpomenicima(t)
+	upisiOvdje(t, s, "prijave", "z1", `{}`)
+	stiglaVerzija(t, s, "cvor-ured", nil, "prijave", "z1", `{"tko":"ured"}`, false)
+	s.OnApplied(func(context.Context, []ledger.Version) error { return fmt.Errorf("prijave/z1: %w", ErrBezOslonca) })
+	if b, err := s.PurgeChannel(ctxRub, kanalSpomenika); err != nil || b.Verzija != 1 {
+		t.Errorf("brisanje: %+v, %v", b, err)
+	}
+}
+
+// Verzija koje nema i prekinuto čitanje su greška, a ne prazna verzija
+func TestVerzijaUTransakciji(t *testing.T) {
+	s := cvorSaSpomenicima(t)
+	id := upisiOvdje(t, s, "prijave", "z1", `{"tko":"ovdje"}`)
+	tx, err := s.db.BeginTx(ctxRub, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if v, err := s.rec.VerzijaU(ctxRub, tx, id); err != nil || v.VersionID != id || string(v.Payload) != `{"tko":"ovdje"}` {
+		t.Errorf("verzija: %+v, %v", v, err)
+	}
+	if _, err := s.rec.VerzijaU(ctxRub, tx, "nema"); err == nil {
+		t.Error("nepostojeća verzija")
+	}
+	prekinut, prekini := context.WithCancel(ctxRub)
+	prekini()
+	if _, err := s.rec.VerzijaU(prekinut, tx, id); err == nil {
+		t.Error("prekinuto čitanje")
 	}
 }

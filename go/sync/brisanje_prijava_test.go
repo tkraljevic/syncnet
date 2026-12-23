@@ -88,7 +88,10 @@ func TestBrisanjePoPrijaviAplikacije(t *testing.T) {
 func probnoBrisanje(t *testing.T, s ...*Service) {
 	t.Helper()
 	for _, c := range s {
-		if err := c.PrijaviBrisanje(PrijavaBrisanja{Za: func(string) (KoraciKanala, bool) { return KoraciKanala{}, true }}); err != nil {
+		if err := c.PrijaviBrisanje(PrijavaBrisanja{
+			Za:        func(string) (KoraciKanala, bool) { return KoraciKanala{}, true },
+			Spomenici: map[string]SpomenikZapisa{"prijave": NasSadrzaj},
+		}); err != nil {
 			t.Fatal(err)
 		}
 	}
