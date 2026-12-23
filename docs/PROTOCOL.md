@@ -196,6 +196,24 @@ JSON objects, one after another.
    `Confirm`: `{"approved": true|false, "payload": …}`. Nothing is stored
    until both sides confirm.
 
+   The side that admits the other one to the network sends its `Confirm`
+   only after the other side's `Confirm` with `approved` true has arrived.
+   Only then does it issue the membership, record it and send it. If the
+   other side is already a member or is in another network, no membership
+   is issued. When the other side refuses, or recording fails, the answer
+   is `approved` false. A recorded membership stays even if the connection
+   breaks after that, and pairing again hands over the same one as long as
+   its expiry is not near.
+
+   So that the two sides do not wait for each other, a caller that may
+   admit members announces this in its `Hello`: `meta` has the key `prima`
+   with the value `1`. The caller waits only if it announced this. The
+   callee waits only if the caller did not announce it. The side that does
+   not wait sends `Confirm` as soon as its person decides, and without
+   `for_you`. The callee announces nothing, because anyone who connects
+   gets its `Hello`. The announcement is a claim and grants no right. A
+   program that does not know it always sends first.
+
 `payload` in `Confirm` carries what pairing hands over. It is a JSON
 object, and empty fields are omitted:
 
@@ -204,7 +222,7 @@ object, and empty fields are omitted:
 | `network_name` | text | network name |
 | `network_key` | text | network public key (section 4) |
 | `mine` | membership (section 7) | the sender's membership |
-| `for_you` | membership (section 7) | new membership for the other side; only when the sender may admit members and the application allows it |
+| `for_you` | membership (section 7) | membership for the other side; only when the sender may admit members, the application allows it and the other side has already confirmed |
 
 When `approved` is false, `payload` is omitted. When the sender has
 confirmed but is not in any network, goCOP sends `"payload":null`. The

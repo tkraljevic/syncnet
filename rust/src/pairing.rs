@@ -39,6 +39,12 @@ pub const MAX_CONFIRM_LEN: usize = 1024 * 1024;
 pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(30);
 pub const CONFIRM_TIMEOUT: Duration = Duration::from_secs(120);
 
+/// Key in [`PairIdentity::meta`] with which a caller announces that it may admit members,
+/// and so waits for the other side ([`PendingPairing::waits_for_peer`]). A listener does not
+/// announce it: whoever connects gets its hello. The announcement is a claim and grants
+/// nothing; older releases ignore it.
+pub const META_ADMITS: &str = "prima";
+
 pub fn compute_sas_commit(protocol: &str, nonce: &[u8]) -> [u8; 32] {
     let mut h = Sha256::new();
     h.update(protocol.as_bytes());
@@ -230,6 +236,9 @@ pub enum PairingError {
     /// `PairingSessionSlot::take_pending`: the code the person saw is not the code of the
     /// pairing that waits. That pairing keeps waiting.
     OtherCode,
+    /// `finish_after_peer`: the application could not put its payload together. The other
+    /// side was told that the pairing is refused.
+    Application(String),
 }
 
 impl fmt::Display for PairingError {
@@ -254,6 +263,7 @@ impl fmt::Display for PairingError {
             Self::Superseded => write!(f, "pairing was interrupted in the meantime"),
             Self::NoPendingPairing => write!(f, "no pairing waits for a decision"),
             Self::OtherCode => write!(f, "the code is not the code of the waiting pairing"),
+            Self::Application(m) => write!(f, "pairing was not completed: {m}"),
         }
     }
 }
@@ -494,6 +504,8 @@ pub struct PendingPairing<S> {
     peer_host: Option<String>,
     sas: String,
     is_caller: bool,
+    /// The caller, whether this side or the other, announced `META_ADMITS`.
+    caller_announced: bool,
     line_json: bool,
 }
 
@@ -539,49 +551,20 @@ impl<S> PendingPairing<S>
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
+    /// Sends this side's decision, then reads the other's. A side that admits the other into
+    /// the network uses [`Self::finish_after_peer`] instead, so that a membership is issued
+    /// only once the other side has confirmed.
     pub async fn finish<T: Serialize>(
         mut self,
         approved: bool,
         payload: Option<&T>,
     ) -> Result<PairFinishResult, PairingError> {
-        let payload_val = if approved {
-            match payload {
-                Some(p) => Some(
-                    RawJson::from_value(p)
-                        .map_err(|e| PairingError::Serialization(e.to_string()))?,
-                ),
-                None => None,
-            }
-        } else {
-            None
-        };
-        let mine = PairConfirm {
-            approved,
-            payload: payload_val,
-        };
-        let mine_bytes =
-            to_go_json_vec(&mine).map_err(|e| PairingError::Serialization(e.to_string()))?;
-
-        let outcome = timeout(CONFIRM_TIMEOUT, async {
-            write_pairing_msg(
-                &mut self.stream,
-                &mine_bytes,
-                MAX_CONFIRM_LEN,
-                self.line_json,
-            )
-            .await?;
-            let theirs_raw = read_pairing_msg(&mut self.stream, MAX_CONFIRM_LEN, self.line_json)
-                .await
-                .map_err(|e| PairingError::PeerDisconnectedBeforeConfirm(e.to_string()))?;
-            let theirs: PairConfirm = go_text::from_slice(&theirs_raw)
-                .map_err(|e| PairingError::PeerDisconnectedBeforeConfirm(e.to_string()))?;
-            Ok::<PairConfirm, PairingError>(theirs)
+        let mine = confirm_bytes(approved, payload)?;
+        let outcome = within_confirm_timeout(async {
+            self.send_confirm(&mine).await?;
+            self.read_confirm().await
         })
-        .await
-        .map_err(|_| {
-            PairingError::PeerDisconnectedBeforeConfirm("istekao rok potvrde".to_owned())
-        })?;
-
+        .await;
         let _ = self.stream.shutdown().await;
         let theirs = outcome?;
         if !approved || !theirs.approved {
@@ -595,6 +578,107 @@ where
             payload: theirs.payload,
         })
     }
+
+    /// Whether this side should finish with [`Self::finish_after_peer`]; `admits` says that
+    /// it may admit members and that the person allowed it. The caller waits only if it
+    /// announced so ([`META_ADMITS`]), the listener only if the caller did not, so the two
+    /// never wait for each other. A side that does not wait uses [`Self::finish`] and hands
+    /// over no membership.
+    pub fn waits_for_peer(&self, admits: bool) -> bool {
+        admits && self.is_caller == self.caller_announced
+    }
+
+    /// Confirms the pairing, but only after the other side has: reads its decision first,
+    /// hands its payload to `compose`, and sends what `compose` returns. When the other side
+    /// refuses or goes away, `compose` is not called.
+    ///
+    /// `compose` is the place to issue a membership and to record it. Record it there,
+    /// before returning: a computer that holds a membership can then always be revoked. When
+    /// `compose` fails, the other side is told that the pairing is refused and the error
+    /// comes back as [`PairingError::Application`]. An error after `compose` means that it
+    /// is not known whether the payload arrived; what was recorded stays.
+    pub async fn finish_after_peer<T, F, Fut>(
+        mut self,
+        compose: F,
+    ) -> Result<PairFinishResult, PairingError>
+    where
+        T: Serialize,
+        F: FnOnce(Option<RawJson>) -> Fut,
+        Fut: Future<Output = Result<Option<T>, String>>,
+    {
+        let outcome = self.answer_peer(compose).await;
+        let _ = self.stream.shutdown().await;
+        outcome
+    }
+
+    async fn answer_peer<T, F, Fut>(&mut self, compose: F) -> Result<PairFinishResult, PairingError>
+    where
+        T: Serialize,
+        F: FnOnce(Option<RawJson>) -> Fut,
+        Fut: Future<Output = Result<Option<T>, String>>,
+    {
+        let refusal = confirm_bytes::<()>(false, None)?;
+        let theirs = within_confirm_timeout(self.read_confirm()).await?;
+        if !theirs.approved {
+            // the other side waits for an answer; the outcome is a refusal either way
+            let _ = within_confirm_timeout(self.send_confirm(&refusal)).await;
+            return Ok(PairFinishResult {
+                approved: false,
+                payload: None,
+            });
+        }
+        let mine = compose(theirs.payload.clone())
+            .await
+            .map_err(PairingError::Application)
+            .and_then(|payload| confirm_bytes(true, payload.as_ref()));
+        match mine {
+            Ok(mine) => within_confirm_timeout(self.send_confirm(&mine)).await?,
+            Err(e) => {
+                let _ = within_confirm_timeout(self.send_confirm(&refusal)).await;
+                return Err(e);
+            }
+        }
+        Ok(PairFinishResult {
+            approved: true,
+            payload: theirs.payload,
+        })
+    }
+
+    async fn send_confirm(&mut self, bytes: &[u8]) -> Result<(), PairingError> {
+        write_pairing_msg(&mut self.stream, bytes, MAX_CONFIRM_LEN, self.line_json).await
+    }
+
+    async fn read_confirm(&mut self) -> Result<PairConfirm, PairingError> {
+        let raw = read_pairing_msg(&mut self.stream, MAX_CONFIRM_LEN, self.line_json)
+            .await
+            .map_err(|e| PairingError::PeerDisconnectedBeforeConfirm(e.to_string()))?;
+        go_text::from_slice(&raw)
+            .map_err(|e| PairingError::PeerDisconnectedBeforeConfirm(e.to_string()))
+    }
+}
+
+/// The bytes of a `Confirm`; the payload goes only with an approval.
+fn confirm_bytes<T: Serialize>(
+    approved: bool,
+    payload: Option<&T>,
+) -> Result<Vec<u8>, PairingError> {
+    let payload = payload
+        .filter(|_| approved)
+        .map(RawJson::from_value)
+        .transpose()
+        .map_err(|e| PairingError::Serialization(e.to_string()))?;
+    to_go_json_vec(&PairConfirm { approved, payload })
+        .map_err(|e| PairingError::Serialization(e.to_string()))
+}
+
+async fn within_confirm_timeout<T>(
+    step: impl Future<Output = Result<T, PairingError>>,
+) -> Result<T, PairingError> {
+    timeout(CONFIRM_TIMEOUT, step).await.unwrap_or_else(|_| {
+        Err(PairingError::PeerDisconnectedBeforeConfirm(
+            "istekao rok potvrde".to_owned(),
+        ))
+    })
 }
 
 async fn complete_pairing_handshake<S>(
@@ -650,6 +734,13 @@ where
 
     match res {
         Ok(Ok((peer_hello, sas))) => Ok(PendingPairing {
+            caller_announced: if is_caller {
+                &identity.meta
+            } else {
+                &peer_hello.meta
+            }
+            .get(META_ADMITS)
+            .is_some_and(|v| !v.is_empty()),
             stream: tls_stream,
             peer_hello,
             peer_key: peer_pub,
@@ -832,6 +923,30 @@ impl ActivePendingPairing {
         match self {
             Self::Dialed(p) => p.finish(approved, payload).await,
             Self::Accepted(p) => p.finish(approved, payload).await,
+        }
+    }
+
+    /// See [`PendingPairing::waits_for_peer`].
+    pub fn waits_for_peer(&self, admits: bool) -> bool {
+        match self {
+            Self::Dialed(p) => p.waits_for_peer(admits),
+            Self::Accepted(p) => p.waits_for_peer(admits),
+        }
+    }
+
+    /// See [`PendingPairing::finish_after_peer`].
+    pub async fn finish_after_peer<T, F, Fut>(
+        self,
+        compose: F,
+    ) -> Result<PairFinishResult, PairingError>
+    where
+        T: Serialize,
+        F: FnOnce(Option<RawJson>) -> Fut,
+        Fut: Future<Output = Result<Option<T>, String>>,
+    {
+        match self {
+            Self::Dialed(p) => p.finish_after_peer(compose).await,
+            Self::Accepted(p) => p.finish_after_peer(compose).await,
         }
     }
 }
@@ -1256,6 +1371,107 @@ mod tests {
                 .map(|p| serde_json::from_slice::<serde_json::Value>(p.as_bytes()).unwrap()),
             Some(serde_json::json!({"note": "from B"}))
         );
+    }
+
+    /// Two computers that agreed on a code; the caller first. `meta` is theirs, in order.
+    async fn agreed(meta: [BTreeMap<String, String>; 2]) -> [ActivePendingPairing; 2] {
+        let identity = |id: &str, meta: &BTreeMap<String, String>| PairIdentity {
+            protocol: "proba".to_owned(),
+            device_id: id.to_owned(),
+            name: id.to_owned(),
+            version: "0.1.0".to_owned(),
+            meta: meta.clone(),
+        };
+        let ln = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = ln.local_addr().unwrap();
+        let (sk_a, id_a) = (generate_signing_key(), identity("ured-a", &meta[1]));
+        let accepted = tokio::spawn(async move {
+            let (io, _) = ln.accept().await.unwrap();
+            accept_pairing_on(io, None, &sk_a, &id_a).await.unwrap()
+        });
+        let io = TcpStream::connect(addr).await.unwrap();
+        let dialed = dial_pairing_on(
+            io,
+            None,
+            &generate_signing_key(),
+            &identity("laptop-b", &meta[0]),
+        )
+        .await
+        .unwrap();
+        [
+            ActivePendingPairing::Dialed(dialed),
+            ActivePendingPairing::Accepted(accepted.await.unwrap()),
+        ]
+    }
+
+    #[tokio::test]
+    async fn payload_is_composed_only_after_the_peer_confirmed() {
+        let [caller, listener] = agreed(Default::default()).await;
+        let composed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let seen = composed.clone();
+        let admits = tokio::spawn(listener.finish_after_peer(move |theirs| async move {
+            seen.store(true, std::sync::atomic::Ordering::SeqCst);
+            assert_eq!(theirs.unwrap().as_bytes(), br#"{"note":"b"}"#);
+            Ok(Some(json!({"for_you": 1})))
+        }));
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(!composed.load(std::sync::atomic::Ordering::SeqCst));
+        // a computer with an older release: sends first, then reads
+        let b = caller
+            .finish(true, Some(&json!({"note": "b"})))
+            .await
+            .unwrap();
+        let a = admits.await.unwrap().unwrap();
+        assert!(a.approved && b.approved);
+        assert_eq!(b.payload.unwrap().as_bytes(), br#"{"for_you":1}"#);
+        assert_eq!(a.payload.unwrap().as_bytes(), br#"{"note":"b"}"#);
+    }
+
+    #[tokio::test]
+    async fn nothing_is_composed_for_a_peer_that_refused_or_left() {
+        async fn never(_: Option<RawJson>) -> Result<Option<u8>, String> {
+            panic!("composed without the peer's confirmation")
+        }
+        let [caller, listener] = agreed(Default::default()).await;
+        let a = tokio::spawn(listener.finish_after_peer(never));
+        let b = caller.finish(false, None::<&u8>).await.unwrap();
+        let a = a.await.unwrap().unwrap();
+        assert!(!a.approved && !b.approved);
+
+        let [caller, listener] = agreed(Default::default()).await;
+        drop(caller);
+        assert!(matches!(
+            listener.finish_after_peer(never).await,
+            Err(PairingError::PeerDisconnectedBeforeConfirm(_))
+        ));
+    }
+
+    #[tokio::test]
+    async fn peer_is_refused_when_the_payload_cannot_be_composed() {
+        let [caller, listener] = agreed(Default::default()).await;
+        let a = tokio::spawn(listener.finish_after_peer(|_| async {
+            Err::<Option<u8>, _>("the ledger is full".to_owned())
+        }));
+        let b = caller.finish(true, Some(&1)).await.unwrap();
+        assert!(!b.approved && b.payload.is_none());
+        assert_eq!(
+            a.await.unwrap(),
+            Err(PairingError::Application("the ledger is full".to_owned()))
+        );
+    }
+
+    #[tokio::test]
+    async fn only_one_of_two_admitting_computers_waits() {
+        let announces = || BTreeMap::from([(META_ADMITS.to_owned(), "1".to_owned())]);
+        // the caller's announcement decides; a listener's is not looked at
+        for listeners in [BTreeMap::new(), announces()] {
+            let [caller, listener] = agreed([announces(), listeners.clone()]).await;
+            assert!(caller.waits_for_peer(true) && !listener.waits_for_peer(true));
+            assert!(!caller.waits_for_peer(false));
+            let [caller, listener] = agreed([BTreeMap::new(), listeners]).await;
+            assert!(!caller.waits_for_peer(true) && listener.waits_for_peer(true));
+            assert!(!listener.waits_for_peer(false));
+        }
     }
 
     #[tokio::test]

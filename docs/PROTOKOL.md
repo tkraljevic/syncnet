@@ -176,6 +176,21 @@ jedan za drugim.
    `Confirm`: `{"approved": true|false, "payload": …}`. Ništa se ne sprema
    dok obje strane ne potvrde.
 
+   Strana koja drugu prima u mrežu svoj `Confirm` šalje tek kad stigne
+   `Confirm` druge strane s `approved` true. Tek tada izda članstvo, zapiše
+   ga i pošalje. Ako je druga strana već članica ili je u drugoj mreži,
+   članstvo se ne izdaje. Kad druga strana odbije, ili zapis ne uspije,
+   odgovor je `approved` false. Zapisano članstvo ostaje i kad se veza nakon
+   toga prekine, a ponovno uparivanje preda isto dok mu rok nije blizu.
+
+   Da obje strane ne bi čekale jedna drugu, pozivatelj koji smije primati
+   članove to najavi u svom `Hello`: `meta` ima ključ `prima` s vrijednošću
+   `1`. Pozivatelj čeka samo ako je to najavio. Pozvana strana čeka samo ako
+   pozivatelj to nije najavio. Tko ne čeka, šalje `Confirm` čim njegov čovjek
+   odluči, i bez `for_you`. Pozvana strana ne najavljuje ništa, jer njezin
+   `Hello` dobije svatko tko se spoji. Najava je tvrdnja i ne daje nikakvo
+   pravo. Program koji je ne zna uvijek šalje prvi.
+
 `payload` u `Confirm` nosi ono što uparivanje predaje. To je JSON objekt,
 a prazna polja izostaju:
 
@@ -184,7 +199,7 @@ a prazna polja izostaju:
 | `network_name` | tekst | ime mreže |
 | `network_key` | tekst | javni ključ mreže (odjeljak 4) |
 | `mine` | članstvo (odjeljak 7) | članstvo pošiljatelja |
-| `for_you` | članstvo (odjeljak 7) | novo članstvo za drugu stranu; samo kad pošiljatelj smije primati članove i aplikacija to dopusti |
+| `for_you` | članstvo (odjeljak 7) | članstvo za drugu stranu; samo kad pošiljatelj smije primati članove, aplikacija to dopusti i druga je strana već potvrdila |
 
 Kad je `approved` false, `payload` izostaje. Kad je pošiljatelj potvrdio,
 a nije ni u jednoj mreži, goCOP šalje `"payload":null`. Primatelj mora

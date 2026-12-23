@@ -331,16 +331,41 @@ func (s *Service) izdajKaoPrimatelj(ctx context.Context, mreza ed25519.PublicKey
 	if s.opozvano(ctx, OpozivClanstva, syncnet.PublicKeyString(kljuc), time.Time{}, mreza, s.node.key.Public().(ed25519.PublicKey)) {
 		return syncnet.Membership{}, fmt.Errorf("članstvo računala %s je opozvano; ponovno ga može primiti samo računalo s ključem mreže", id)
 	}
+	o, err := s.ovlastZaPrijem(ctx, sada)
+	if err != nil {
+		return syncnet.Membership{}, err
+	}
+	return syncnet.AdmitAsOd(s.node.key, *o, id, kljuc, sada, MembershipValidity)
+}
+
+// smijePrimati javlja može li ovaj čvor sad primiti novog člana: drži ključ
+// mreže, ili ima ovlast i vlastito članstvo izvan pričuve
+func (s *Service) smijePrimati(ctx context.Context) bool {
+	s.mu.Lock()
+	network := s.network
+	s.mu.Unlock()
+	if network == nil {
+		return false
+	}
+	if network.CanSign() {
+		return true
+	}
+	_, err := s.ovlastZaPrijem(ctx, time.Now())
+	return err == nil
+}
+
+// ovlastZaPrijem je vlastita ovlast s kojom ovaj čvor smije primati
+func (s *Service) ovlastZaPrijem(ctx context.Context, sada time.Time) (*syncnet.Ovlast, error) {
 	o := s.mojaOvlast(ctx)
 	if o == nil {
-		return syncnet.Membership{}, fmt.Errorf("ovaj čvor ne smije primati članove: nema ključ mreže ni ovlast za primanje")
+		return nil, fmt.Errorf("ovaj čvor ne smije primati članove: nema ključ mreže ni ovlast za primanje")
 	}
 	// Uz ovlast treba i vlastito članstvo koje nije
 	// isteklo; u pričuvi računalo ne prima i ne obnavlja druge
 	if m, err := s.izabranoClanstvo(ctx, s.node.ID); err != nil || m.DeviceKey != s.node.PublicKey() || rokZa(m.ExpiresAt, sada, true).Stanje == RokPricuva {
-		return syncnet.Membership{}, fmt.Errorf("ovaj čvor ne smije primati članove: njegovo članstvo u mreži je isteklo; obnovi ga (Ovo računalo i mreža, pod Mreža: Obnovi članstvo)")
+		return nil, fmt.Errorf("ovaj čvor ne smije primati članove: njegovo članstvo u mreži je isteklo; obnovi ga (Ovo računalo i mreža, pod Mreža: Obnovi članstvo)")
 	}
-	return syncnet.AdmitAsOd(s.node.key, *o, id, kljuc, sada, MembershipValidity)
+	return o, nil
 }
 
 // IzdajOvlast daje članu ovlast da prima druge, za ključ iz članstva koje

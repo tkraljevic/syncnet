@@ -645,40 +645,51 @@ func (s *Service) nevaljano(network *syncnet.NetworkKey, m syncnet.Membership, e
 	return Nevazenje{ZastoNevazi: NevaziIsteklo, Do: m.ExpiresAt}
 }
 
-// welcomeFor sastavlja paket dobrodošlice za uparenog čvora; potvrdu
-// članstva izdaje samo kad je primi (ovlašten čovjek potvrđuje) i kad ovaj
-// čvor smije primati (ključ mreže ili ovlast za primanje).
-// Paket bez potvrde je isti kao onaj čvora bez ključa mreže, pa ga i stariji
-// programi razumiju.
-func (s *Service) welcomeFor(ctx context.Context, peerID string, peerKey ed25519.PublicKey, primi bool) *welcomePack {
+// paketMreze je paket dobrodošlice bez potvrde za drugoga: mreža i vlastito
+// članstvo. Isti je kao onaj čvora bez ključa mreže, pa ga i stariji
+// programi razumiju; nil kad ovaj čvor nije ni u jednoj mreži.
+func (s *Service) paketMreze(ctx context.Context) *welcomePack {
 	s.mu.Lock()
 	network := s.network
 	s.mu.Unlock()
 	if network == nil {
 		return nil
 	}
-	pack := &welcomePack{
+	return &welcomePack{
 		NetworkName: network.Name,
 		NetworkKey:  syncnet.PublicKeyString(network.Public),
 		Mine:        s.myMembership(ctx),
 	}
-	if primi {
-		if m, err := s.izdajClanstvo(ctx, peerID, peerKey); err == nil {
-			pack.ForYou = &m
-		}
+}
+
+// procitajDobrodoslicu čita paket druge strane; bez paketa je prazan
+func procitajDobrodoslicu(raw json.RawMessage) (p welcomePack, err error) {
+	if len(raw) == 0 {
+		return p, nil
 	}
-	return pack
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return p, fmt.Errorf("paket dobrodošlice se ne može pročitati: %w", err)
+	}
+	return p, nil
+}
+
+// pokazaoClanstvo javlja nosi li paket druge strane s ključem kljuc njezino
+// valjano članstvo ove mreže
+func (s *Service) pokazaoClanstvo(ctx context.Context, p welcomePack, kljuc ed25519.PublicKey) bool {
+	s.mu.Lock()
+	network := s.network
+	s.mu.Unlock()
+	return network != nil && p.Mine != nil && s.provjeriClanstvo(ctx, network.Public, *p.Mine, kljuc) == nil
 }
 
 // acceptWelcome obrađuje paket druge strane nakon uspješnog uparivanja.
 // Vraća je li drugi čvor sada član naše mreže, je li ga upravo primilo ovo
-// računalo (Primljen), i ishod za ekran. Paired postavlja pozivatelj.
+// računalo (Primljen), i ishod za ekran. Paired postavlja pozivatelj. Članstvo
+// iz given.ForYou već je zapisano, prije slanja (primiNakonPotvrde).
 func (s *Service) acceptWelcome(ctx context.Context, raw json.RawMessage, peerID string, peerKey ed25519.PublicKey, given *welcomePack) (PairOutcome, error) {
-	var theirs welcomePack
-	if len(raw) > 0 {
-		if err := json.Unmarshal(raw, &theirs); err != nil {
-			return PairOutcome{}, fmt.Errorf("paket dobrodošlice se ne može pročitati: %w", err)
-		}
+	theirs, err := procitajDobrodoslicu(raw)
+	if err != nil {
+		return PairOutcome{}, err
 	}
 
 	s.mu.Lock()
@@ -703,14 +714,11 @@ func (s *Service) acceptWelcome(ctx context.Context, raw json.RawMessage, peerID
 	if theirs.NetworkKey != "" && theirs.NetworkKey != ourKey {
 		return PairOutcome{}, fmt.Errorf("čvor %s pripada drugoj mreži (%q) — ne može biti član naše", peerID, theirs.NetworkName)
 	}
-	if theirs.Mine != nil && s.provjeriClanstvo(ctx, network.Public, *theirs.Mine, peerKey) == nil {
+	if s.pokazaoClanstvo(ctx, theirs, peerKey) {
 		_ = s.saveMembership(ctx, *theirs.Mine) // već je član; potvrda stiže i razmjenom
 		return PairOutcome{Member: true, Ishod: IshodVecClan}, nil
 	}
 	if given != nil && given.ForYou != nil {
-		if err := s.saveMembership(ctx, *given.ForYou); err != nil {
-			return PairOutcome{}, err
-		}
 		return PairOutcome{Member: true, Primljen: true, Ishod: IshodPrimio, Racunalo: peerID, Mreza: network.Name}, nil
 	}
 	return PairOutcome{Ishod: IshodNijeClan, Racunalo: peerID}, nil
