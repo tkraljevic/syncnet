@@ -46,7 +46,7 @@ type Version struct {
 	Supersedes    string          `json:"supersedes"` // verzija koja je bila na površini kad je ova nastala
 	Archived      bool            `json:"archived"`   // zapis je uklonjen s površine
 	Payload       json.RawMessage `json:"payload"`    // cijeli zapis kako ga vidi aplikacija
-	CreatedAt     time.Time       `json:"created_at"` // zidni sat čvora — informativno, ne za redoslijed
+	CreatedAt     time.Time       `json:"created_at"` // zidni sat čvora, ne za redoslijed
 	SchemaVersion int             `json:"schema_version"`
 	Channel       string          `json:"channel,omitempty"` // kanal: prazan drže svi, inače vrsta/područje/godina
 	// Potpis i KljucAutora su potpis autora nad verzijom i njegov javni
