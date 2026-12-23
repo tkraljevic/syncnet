@@ -25,6 +25,7 @@ use std::{
 use tokio::{
     io::{AsyncRead, AsyncWrite, AsyncWriteExt},
     net::{TcpListener, TcpStream},
+    runtime::Handle,
     sync::oneshot,
     time::timeout,
 };
@@ -855,7 +856,8 @@ struct PairingSlotInner {
     dialing: Option<(u64, SocketAddr)>,
     waiting_cancel: Option<oneshot::Sender<()>>,
     listen_port: Option<u16>,
-    pending: Option<ActivePendingPairing>,
+    /// The pairing that waits for a decision, and the runtime its connection runs on.
+    pending: Option<(ActivePendingPairing, Handle)>,
     last_error: Option<String>,
 }
 
@@ -871,16 +873,21 @@ impl PairingSlotInner {
         self.generation
     }
 
-    /// Puts a pairing up for decision. It is refused, and the other side told so, when the
-    /// wait or call `generation` is no longer the last one or another pairing already
-    /// waits: a waiting pairing is never replaced.
-    fn put_up_for_decision(&mut self, generation: u64, pairing: ActivePendingPairing) -> bool {
+    /// Puts a pairing up for decision. It comes back when the wait or call `generation` is
+    /// no longer the last one or another pairing already waits: a waiting pairing is never
+    /// replaced. The caller refuses the returned pairing after it lets go of the lock.
+    #[must_use]
+    fn put_up_for_decision(
+        &mut self,
+        generation: u64,
+        pairing: ActivePendingPairing,
+        runtime: &Handle,
+    ) -> Option<ActivePendingPairing> {
         if self.generation != generation || self.pending.is_some() {
-            reject_pending_in_background(pairing);
-            return false;
+            return Some(pairing);
         }
-        self.pending = Some(pairing);
-        true
+        self.pending = Some((pairing, runtime.clone()));
+        None
     }
 }
 
@@ -940,7 +947,7 @@ impl PairingSessionSlot {
             error: guard.last_error.clone(),
             ..Default::default()
         };
-        if let Some(ref p) = guard.pending {
+        if let Some((ref p, _)) = guard.pending {
             snap.sas = Some(p.sas().to_owned());
             snap.peer_device_id = Some(p.peer_hello().device_id.clone());
             snap.peer_name = Some(p.peer_hello().name.clone());
@@ -986,17 +993,28 @@ impl PairingSessionSlot {
                 _ = rx => return,
                 r = listen_pairing(&listener, &sk, &identity) => r,
             };
-            let mut guard = inner.lock().expect("pairing slot lock");
-            if guard.generation == my_gen {
-                guard.waiting_cancel = None;
-                guard.listen_port = None;
-            }
-            match res {
-                Ok(pending) => {
-                    guard.put_up_for_decision(my_gen, ActivePendingPairing::Accepted(pending));
+            let runtime = Handle::current();
+            let refused = {
+                let mut guard = inner.lock().expect("pairing slot lock");
+                if guard.generation == my_gen {
+                    guard.waiting_cancel = None;
+                    guard.listen_port = None;
                 }
-                Err(e) if guard.generation == my_gen => guard.last_error = Some(e.to_string()),
-                Err(_) => {}
+                match res {
+                    Ok(pending) => {
+                        let pending = ActivePendingPairing::Accepted(pending);
+                        guard.put_up_for_decision(my_gen, pending, &runtime)
+                    }
+                    Err(e) => {
+                        if guard.generation == my_gen {
+                            guard.last_error = Some(e.to_string());
+                        }
+                        None
+                    }
+                }
+            };
+            if let Some(refused) = refused {
+                reject_on(&runtime, refused);
             }
         });
 
@@ -1005,24 +1023,26 @@ impl PairingSessionSlot {
 
     /// Stops waiting and refuses the pairing that waits for a decision, if any. A call that
     /// arrived just as the wait was stopped is refused too. A call this side has under way
-    /// goes on.
+    /// goes on. It may be called from any thread, also outside the Tokio runtime.
     pub fn stop_listening(&self) -> PairSlotSnapshot {
-        {
+        let refused = {
             let mut guard = self.inner.lock().expect("pairing slot lock");
             if guard.waiting_cancel.is_some() {
                 guard.supersede();
             }
-            if let Some(pending) = guard.pending.take() {
-                reject_pending_in_background(pending);
-            }
+            guard.pending.take()
+        };
+        if let Some((pending, runtime)) = refused {
+            reject_on(&runtime, pending);
         }
         self.snapshot()
     }
 
     /// Calls a device that waits to pair. This side stops waiting at once, also when the
     /// call fails. A second call to the same address does not interrupt the first one, it
-    /// returns `PairingError::AlreadyPairing`; a call to another address replaces it, and
-    /// the replaced call returns `PairingError::Superseded`.
+    /// fails with the text of `PairingError::AlreadyPairing`. A call to another address or
+    /// `start_listening` replaces it, and the replaced call fails with the text of
+    /// `PairingError::Superseded`.
     pub async fn dial(
         &self,
         addr: SocketAddr,
@@ -1045,12 +1065,19 @@ impl PairingSessionSlot {
         let pending = dial_pairing(addr, &sk, &identity)
             .await
             .map_err(|e| e.to_string())?;
-        {
+        let runtime = Handle::current();
+        let refused = {
             let mut guard = self.inner.lock().expect("pairing slot lock");
-            if !guard.put_up_for_decision(my_gen, ActivePendingPairing::Dialed(pending)) {
-                return Err(PairingError::Superseded.to_string());
+            let pending = ActivePendingPairing::Dialed(pending);
+            let refused = guard.put_up_for_decision(my_gen, pending, &runtime);
+            if refused.is_none() {
+                guard.last_error = None;
             }
-            guard.last_error = None;
+            refused
+        };
+        if let Some(refused) = refused {
+            reject_on(&runtime, refused);
+            return Err(PairingError::Superseded.to_string());
         }
         Ok(self.snapshot())
     }
@@ -1063,15 +1090,21 @@ impl PairingSessionSlot {
         let mut guard = self.inner.lock().expect("pairing slot lock");
         match &guard.pending {
             None => return Err(PairingError::NoPendingPairing),
-            Some(pending) if pending.sas() != seen_sas => return Err(PairingError::OtherCode),
+            Some((pending, _)) if pending.sas() != seen_sas => return Err(PairingError::OtherCode),
             Some(_) => {}
         }
-        guard.pending.take().ok_or(PairingError::NoPendingPairing)
+        let (pending, _) = guard.pending.take().ok_or(PairingError::NoPendingPairing)?;
+        Ok(pending)
     }
 }
 
+/// Refuses a pairing without waiting for the other side. Call it from within the Tokio runtime.
 pub fn reject_pending_in_background(pending: ActivePendingPairing) {
-    tokio::spawn(async move {
+    reject_on(&Handle::current(), pending);
+}
+
+fn reject_on(runtime: &Handle, pending: ActivePendingPairing) {
+    runtime.spawn(async move {
         let _ = pending.finish::<serde_json::Value>(false, None).await;
     });
 }
@@ -1723,10 +1756,12 @@ mod tests {
             dial_from(&a, "a", addr_c).await.unwrap_err(),
             PairingError::AlreadyPairing.to_string()
         );
-        assert!(
-            a.start_listening(addr_c, generate_signing_key(), slot_identity("a"))
+        let any_port = SocketAddr::from(([127, 0, 0, 1], 0));
+        assert_eq!(
+            a.start_listening(any_port, generate_signing_key(), slot_identity("a"))
                 .await
-                .is_err()
+                .unwrap_err(),
+            PairingError::AlreadyPairing.to_string()
         );
 
         // a pairing that comes from the last wait is refused as well
@@ -1734,11 +1769,12 @@ mod tests {
         let late = dial_pairing(addr_d, &generate_signing_key(), &slot_identity("a"))
             .await
             .expect("dial");
-        {
+        let refused = {
             let mut guard = a.inner.lock().unwrap();
             let last = guard.generation;
-            assert!(!guard.put_up_for_decision(last, ActivePendingPairing::Dialed(late)));
-        }
+            guard.put_up_for_decision(last, ActivePendingPairing::Dialed(late), &Handle::current())
+        };
+        reject_pending_in_background(refused.expect("refused"));
         assert_eq!(a.snapshot(), before);
         on_decision(&d).await;
         assert!(!approve(&d).await);
@@ -1815,6 +1851,58 @@ mod tests {
         assert!(a.inner.lock().unwrap().dialing.is_none());
     }
 
+    /// The end of a replaced call does not free the address of the call that replaced it.
+    #[tokio::test]
+    async fn slot_replaced_call_leaves_the_address_of_the_newer_one_taken() {
+        let a = PairingSessionSlot::new();
+        let (_b, addr_b) = waiting_slot("b").await;
+        let mut calls = Vec::new();
+        for _ in 0..2 {
+            let (addr, connected, release) = held_link(addr_b).await;
+            let call = tokio::spawn({
+                let a = a.clone();
+                async move { dial_from(&a, "a", addr).await }
+            });
+            connected.await.unwrap();
+            calls.push((addr, call, release));
+        }
+        let (newer, _newer_call, _release) = calls.pop().unwrap();
+        let (_, replaced, _held) = calls.pop().unwrap();
+        replaced.abort();
+        assert!(replaced.await.unwrap_err().is_cancelled());
+        let again = timeout(Duration::from_secs(5), dial_from(&a, "a", newer)).await;
+        assert_eq!(
+            again.expect("refused at once").unwrap_err(),
+            PairingError::AlreadyPairing.to_string()
+        );
+    }
+
+    /// An application may stop from a thread that knows nothing of Tokio. The pairing on
+    /// decision is refused on both sides and the slot can wait again.
+    #[tokio::test]
+    async fn slot_can_be_stopped_from_a_plain_thread() {
+        let (a, addr_a) = waiting_slot("a").await;
+        let b = PairingSessionSlot::new();
+        dial_from(&b, "b", addr_a).await.expect("dial");
+        on_decision(&a).await;
+        let stopped = std::thread::spawn({
+            let a = a.clone();
+            move || a.stop_listening()
+        })
+        .join()
+        .expect("stop outside the runtime");
+        assert!(!stopped.pending && !stopped.waiting);
+        assert_eq!(a.snapshot(), stopped);
+        assert!(!approve(&b).await);
+
+        let any_port = SocketAddr::from(([127, 0, 0, 1], 0));
+        let again = a
+            .start_listening(any_port, generate_signing_key(), slot_identity("a"))
+            .await
+            .expect("wait again");
+        assert!(again.waiting);
+    }
+
     #[tokio::test]
     async fn slot_refuses_a_call_that_arrives_as_the_wait_is_stopped() {
         let (a, _) = waiting_slot("a").await;
@@ -1824,12 +1912,12 @@ mod tests {
         let arrived = dial_pairing(addr_b, &generate_signing_key(), &slot_identity("a"))
             .await
             .expect("dial");
-        assert!(
-            !a.inner
-                .lock()
-                .unwrap()
-                .put_up_for_decision(last, ActivePendingPairing::Dialed(arrived))
+        let refused = a.inner.lock().unwrap().put_up_for_decision(
+            last,
+            ActivePendingPairing::Dialed(arrived),
+            &Handle::current(),
         );
+        reject_pending_in_background(refused.expect("refused"));
         assert!(!a.snapshot().pending && !a.snapshot().waiting);
         on_decision(&b).await;
         assert!(!approve(&b).await);

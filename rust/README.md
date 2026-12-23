@@ -22,7 +22,9 @@ Fuzz ciljevi su u mapi [fuzz](fuzz/README.md).
 ## Promjene javnog oblika
 
 Ovdje pišu promjene zbog kojih aplikacija mora mijenjati svoj kod. Izdanja još
-nema, pa vrijede od zadnjeg stanja grane `main`.
+nema, pa uz njih piše datum.
+
+23. 12. 2026.:
 
 - `PairingSessionSlot::take_pending` prima kod koji je čovjek usporedio i vraća
   `Result`. Uz drugi kod vraća `PairingError::OtherCode`, a uparivanje i dalje
@@ -31,8 +33,12 @@ nema, pa vrijede od zadnjeg stanja grane `main`.
 - `PairingSessionSlot::dial` odmah prekida čekanje, i kad poziv ne uspije.
   Drugi poziv na istu adresu dok prvi traje vraća grešku, a poziv na drugu
   adresu zamijeni prvi.
+- `PairingSessionSlot::start_listening` prekida vlastiti poziv koji traje, a
+  `stop_listening` ga ne dira. `stop_listening` se smije zvati iz bilo koje
+  dretve, i izvan Tokija.
 - `PairingError` ima nove vrijednosti `AlreadyPairing`, `Superseded`,
-  `NoPendingPairing` i `OtherCode`.
+  `NoPendingPairing` i `OtherCode`. Kao vrijednost ih vraća samo
+  `take_pending`; `dial` i `start_listening` i dalje vraćaju tekst greške.
 
 ## Što još ostaje za dovršiti
 
