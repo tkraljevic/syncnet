@@ -700,10 +700,12 @@ func cvorZaKnjigu(ctx context.Context, tx *sql.Tx, p Peer, adrese string) (bool,
 	return !ziv && err == nil, err
 }
 
-// zivUKnjizi: zadnja verzija zapisa o čvoru u knjizi nije brisanje
+// zivUKnjizi: zadnja verzija zapisa o čvoru u knjizi nije brisanje. Verzija s
+// nečitljivim vremenom nastanka se ne broji (ledger.UvjetVremena).
 func zivUKnjizi(ctx context.Context, tx *sql.Tx, nodeID string) (ziv bool, err error) {
 	err = tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM record_versions WHERE archived = 0 AND version_id =
-		(SELECT MAX(version_id) FROM record_versions WHERE entity = ? AND entity_id = ?))`, EntityPeers, nodeID).Scan(&ziv)
+		(SELECT MAX(version_id) FROM record_versions WHERE entity = ? AND entity_id = ? AND `+ledger.UvjetVremena("created_at")+`))`,
+		EntityPeers, nodeID).Scan(&ziv)
 	return ziv, err
 }
 

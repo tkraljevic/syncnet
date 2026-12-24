@@ -104,6 +104,58 @@ func TestUparivanjeUzZapisNovijegPrograma(t *testing.T) {
 	}
 }
 
+// upisiPrijem upiše u čvor a podatke o čvoru b kao uparivanje; javlja zna li
+// ih samo ovo računalo
+func upisiPrijem(t *testing.T, a, b *Service, adresa string) bool {
+	t.Helper()
+	samoOvdje, err := a.upisiCvorPrijema(ctxRub, b.node.ID, func(zatecen *Peer) (*Peer, error) {
+		p := Peer{NodeID: b.node.ID, Name: "Laptop B", PublicKey: b.node.PublicKey(), Addresses: []string{adresa}}
+		if zatecen != nil {
+			p.CreatedAt = zatecen.CreatedAt
+		}
+		return &p, nil
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return samoOvdje
+}
+
+// Verzija s nečitljivim vremenom nastanka ne odlučuje je li računalo u
+// knjizi. Živa iza brisanja ne zaustavi upis podataka, a brisanje s kasnijom
+// oznakom ne traži da se pri svakom uparivanju upišu ponovno.
+func TestPodaciOCvoruUzNecitljivoVrijeme(t *testing.T) {
+	t.Cleanup(func() { ledger.PostaviShemu(EntityPeers, ledger.SchemaVersion) })
+	const kasnija = "ffffffff-ffff-7000-8000-000000000001"
+	for _, obrisana := range []bool{false, true} {
+		ledger.PostaviShemu(EntityPeers, ledger.SchemaVersion)
+		a, b := rubnaMreza(t, "ured-a"), rubniCvor(t, "laptop-b")
+		noviji(t, a, EntityPeers, "laptop-b", cvorUZapisu(t, b), true)
+		if !upisiPrijem(t, a, b, "100.64.0.5:4710") {
+			t.Fatal("podaci su otišli u knjigu preko novijeg programa")
+		}
+		oznaka := kasnija
+		if !obrisana {
+			oznaka = potpisanaProbe(t, nil, "x", EntityPeers, "laptop-b", `{}`).VersionID
+		}
+		if _, err := a.db.Exec(`INSERT INTO record_versions (version_id, entity, entity_id, node_id, supersedes, archived, payload, created_at, schema_version, channel)
+			VALUES (?, 'peers', 'laptop-b', 'x', '', ?, '{}', '10000-01-01 00:00:00+00:00', 1, '')`, oznaka, obrisana); err != nil {
+			t.Fatal(err)
+		}
+		ledger.PostaviShemu(EntityPeers, 99)
+		for range 2 {
+			if upisiPrijem(t, a, b, "100.64.0.5:4710") {
+				t.Error("nakon nadogradnje podatke i dalje zna samo ovo računalo")
+			}
+		}
+		var vlastitih int
+		if err := a.db.QueryRow(`SELECT COUNT(*) FROM record_versions WHERE entity = 'peers' AND entity_id = 'laptop-b'
+			AND node_id = 'ured-a' AND archived = 0`).Scan(&vlastitih); err != nil || vlastitih != 1 {
+			t.Errorf("nečitljiva obrisana %v: podaci su upisani %d puta, %v", obrisana, vlastitih, err)
+		}
+	}
+}
+
 // Adresa koja ne ide u zapis (Tailscale) i ona koja u njemu već stoji ne
 // mijenjaju redak na popisu. Podaci svejedno dođu u knjigu čim program smije,
 // a dotad se i svaki put kaže da ih zna samo ovo računalo.
@@ -113,19 +165,7 @@ func TestNakonNadogradnjeZapisDodjeUKnjiguIBezNoveAdrese(t *testing.T) {
 		ledger.PostaviShemu(EntityPeers, ledger.SchemaVersion)
 		a, b := rubnaMreza(t, "ured-a"), rubniCvor(t, "laptop-b")
 		noviji(t, a, EntityPeers, "laptop-b", cvorUZapisu(t, b), true)
-		upari := func() bool {
-			samoOvdje, err := a.upisiCvorPrijema(ctxRub, "laptop-b", func(zatecen *Peer) (*Peer, error) {
-				p := Peer{NodeID: "laptop-b", Name: "Laptop B", PublicKey: b.node.PublicKey(), Addresses: []string{adresa}}
-				if zatecen != nil {
-					p.CreatedAt = zatecen.CreatedAt
-				}
-				return &p, nil
-			}, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			return samoOvdje
-		}
+		upari := func() bool { return upisiPrijem(t, a, b, adresa) }
 		for i := range 2 {
 			if !upari() {
 				t.Errorf("%s, %d. put: nije javljeno da podatke zna samo ovo računalo", adresa, i+1)
