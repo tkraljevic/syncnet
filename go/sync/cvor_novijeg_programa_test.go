@@ -386,7 +386,10 @@ func TestUvozPotvrdeJavljaZapiseNovijegPrograma(t *testing.T) {
 		t.Fatal(err)
 	}
 	uvoz, err := f.UveziPotvrdu(ctxRub, potvrdaSKodom(t, f, potvrda, func(p *Potvrda) {
-		ma, _ := a.getMembership(ctxRub, a.node.ID)
+		ma, err := a.getMembership(ctxRub, a.node.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
 		p.Cvorovi = []CvorPotvrde{{Peer: Peer{NodeID: "ured-a", PublicKey: a.node.PublicKey(), Addresses: []string{"192.168.1.20:4710"}}, Clanstvo: ma}}
 	}))
 	if err != nil || !slices.Equal(uvoz.Cvorovi, []string{"ured-a"}) || !slices.Equal(uvoz.NovijiProgram, uvoz.Cvorovi) {
