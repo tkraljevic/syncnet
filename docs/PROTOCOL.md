@@ -71,6 +71,7 @@ The library has no defaults of its own. The application sets:
 | the channel wants rule | what is sent and what is received |
 | extra capability tags and steps | extensions of the conversation |
 | the record type that carries memberships | author signature: which key may write under which name (section 11) |
+| record types that carry a time in the payload, and how it is read | which versions are not accepted (section 11, "Time in the record") |
 | surface rule | which of several versions of the same record is visible (section 11, "Conflict between two edits") |
 
 The **protocol name** has at most 32 characters: lowercase letters and
@@ -1146,19 +1147,22 @@ The receiver does not accept a version:
 - whose `created_at`, converted to UTC, is outside the years 1 to 9999;
 - whose time in the identifier is more than 5 minutes ahead of the
   receiver's clock;
+- whose time in the payload is more than 5 minutes ahead of the time in the
+  identifier, when such a time is set for the record type (below, "Time in
+  the record");
 - that carries the receiver's name as author while its time is ahead of
   the receiver's clock.
 
 An invalid version is skipped, and the conversation continues. By the
 same rules, the sender does not send what the receiver would not accept.
 
-A version in which only `created_at` is wrong has an identifier that the
-receiver can rely on. So the receiver rejects it like a version with an
+A version in which only `created_at` or the time in the payload is wrong has
+an identifier that the receiver can rely on. So the receiver rejects it like a version with an
 invalid signature: it goes into the rejected frontier (section 14.2) and into
 what the computer rejected itself (section 14.3), also when it is in a channel
 that the computer does not follow.
 
-The ledger may hold such a version from before this check. The computer
+The ledger may hold such a version from before these checks. The computer
 treats it as if it had rejected it: it does not send it, does not count it in
 the ledger frontier, does not take it as the last version of a record, and
 does not vouch for it. It does not delete the row or change its time, because
@@ -1171,6 +1175,40 @@ A version is closed: an older release drops a field it does not know and
 forwards the version without it. New data about a record therefore goes
 into `payload`. The exception is the author signature fields, described
 below.
+
+### Time in the record
+
+Some records carry their own time in the payload, and an order depends on
+it: of several decisions about the same thing, the one with the latest time
+holds. Any computer can put the same payload into a version of its own with a
+valid identifier, so checking the identifier is not enough.
+
+So the application says which record type carries a time and how it is read.
+A version of such a type is invalid when that time is more than 5 minutes
+ahead of the time in its own identifier. Exactly 5 minutes is still valid. The
+rule also holds for a version that deletes the record.
+
+- The two times compared both come from the version itself, not from the
+  receiver's clock. So the outcome is the same on every computer and does not
+  change when that time comes.
+- The time is compared as a moment, whatever time zone it is written in, and
+  with the fraction of a second that it carries.
+- A version without that time, or with a time that the application cannot
+  read, passes this rule. The application decides what to do with it.
+- Reading may depend only on the version, not on a clock or a database.
+- Every release of the application that knows the type must set the same time
+  for it. Otherwise two computers do not decide the same.
+
+A computer does not write such a version itself either. When its clock is
+more than 5 minutes behind the time in the payload, the write fails.
+
+A computer without the rule accepts such a version and sends it on. One that
+has the rule skips only that version and applies the rest of the same message.
+The rule does not change the conversation, so it needs no capability tag. With
+`granica-odbijenih/1` the other side learns that the version was rejected and
+does not send it again.
+
+The vectors are in `vektori-vremena-zapisa.json`.
 
 ### Record identifier
 
@@ -1450,6 +1488,12 @@ actually made later:
   or write it under someone else's name. This does not hold for an
   unsigned version. The author can still use its own clock to put its
   edit ahead of someone else's.
+- The author signature does not prove either that the author knew of earlier
+  decisions about the record: they may not have reached it yet. So a later
+  signed version does not mean that the author saw the earlier decision and
+  changed it. Whoever must keep a decision writes its own version that states
+  it. It does not confirm someone else's last version with its signature,
+  because that version may not contain the decision.
 
 The ledger does not enforce the rule. The ledger keeps and sends all
 versions, and the application builds the surface from the versions that
@@ -1569,11 +1613,12 @@ For each pair of author and channel, the frontier is the highest version
 identifier that the computer has. It includes only versions whose identifier
 is well formed and at most five minutes ahead of the clock, without the
 character `|` in the author or the channel, and whose creation time is within
-the years 1 to 9999 (section 11). It does not look at the record
-type or the payload: a version that is not sent because of them still moves the
-frontier.
+the years 1 to 9999 (section 11). A version whose time in the payload is too
+far ahead of its identifier (section 11, "Time in the record") is not included
+either. Otherwise the frontier does not look at the record type or the payload:
+a version that is not sent because of them still moves the frontier.
 
-The frontier does not look at the record type. So a version of a record that
+The computer does not have to know the record type. So a version of a record that
 this computer does not understand travels on and waits for a newer
 application.
 
@@ -1913,6 +1958,7 @@ when unpacked, at most 262 144 ZIP items.
 | content per conversation | 200 items, 48 MiB; each up to 64 MiB |
 | requested gaps per message | 4096 keys |
 | time in the version identifier of a received version | at most 5 min ahead of the clock |
+| time in the payload, when the application sets one | at most 5 min ahead of the time in the identifier |
 | credentials in the certificate | 16 KiB |
 | signal frame | 64 KiB |
 | protocol name | 32 characters |

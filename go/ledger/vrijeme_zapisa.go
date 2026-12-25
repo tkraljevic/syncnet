@@ -25,7 +25,7 @@ import (
 // VrijemeZapisa čita vrijeme koje verzija nosi u sadržaju; nulto kad ga nema
 // ili se ne da pročitati. Dobije i sadržaj koji je napisao netko drugi, pa mora
 // podnijeti svaki. Ishod smije ovisiti samo o verziji, ne i o satu ili bazi:
-// inače računala ne bi ista odlučila isto.
+// inače dva računala ne bi odlučila isto.
 type VrijemeZapisa func(Version) time.Time
 
 // PostaviVrijemeZapisa zadaje vrstu zapisa koja u sadržaju nosi svoje vrijeme.

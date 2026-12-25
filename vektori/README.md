@@ -250,14 +250,27 @@ Granica i oblik za slanje gledaju pravi sat računala. Zato oznake iz
 budućnosti u knjizi nose 2100. godinu, a rub od pet minuta provjerava samo
 `provjeraPrimljene`.
 
+## vektori-vremena-zapisa.json
+
+Koje se verzije primaju kad zapis u sadržaju nosi svoje vrijeme (`PROTOKOL.md`,
+odjeljak 11, „Vrijeme u zapisu”). Izradio ih je Go modul iz ovog repozitorija
+25. 12. 2026. Istu datoteku čitaju Go i Rust.
+
+U `ulaz` piše jedina vrsta zapisa kojoj je vrijeme zadano (`vrsta`), polje
+sadržaja u kojem stoji (`polje`, RFC 3339) i koliko smije biti ispred oznake
+(`najviseUnaprijedMs`). Ishod je `prima` ili `zapis-ispred`. Isti je i kad je
+sat primatelja sto godina kasnije. Vrijeme koje nije tekst u obliku RFC 3339
+ne čita se, pa takva verzija prolazi.
+
 ## Izvedba u Rustu
 
 Rust provjerava sve vektore iz datoteka `vektori-zice.json` i
 `vektori-razgovora.json`. Knjigu još nema, pa `vektori-knjige.json` zasad
-ne čita. U `rust/src/wire/vectors.rs` za svaki vektor piše koji ga test
+ne čita. `vektori-vremena-zapisa.json` provjerava u
+`rust/src/wire/record_time.rs`. U `rust/src/wire/vectors.rs` za svaki vektor piše koji ga test
 provjerava. Ondje je i popis onoga što Rust ne može dobiti, poimence i s
-razlogom, a danas je prazan. Test pada ako se u nekoj od te dvije datoteke
-pojavi vektor kojeg nema ni na jednom popisu.
+razlogom, a danas je prazan. Test pada ako se u `vektori-zice.json`
+ili `vektori-razgovora.json` pojavi vektor kojeg nema ni na jednom popisu.
 
 Svi redovi tablice rubova potpisa verzije u Rustu daju ishod iz Goa.
 

@@ -280,11 +280,25 @@ The frontier and the form for sending use the computer's real clock. That
 is why ids from the future in the ledger carry the year 2100, and only
 `provjeraPrimljene` checks the five-minute edge.
 
+## vektori-vremena-zapisa.json
+
+Which versions are accepted when a record carries its own time in the payload
+(`PROTOCOL.md`, section 11, "Time in the record"). The Go module in this
+repository produced them on 25 Dec 2026. Go and Rust read the same file.
+
+`ulaz` gives the only record type for which a time is set (`vrsta`), the payload
+field that holds it (`polje`, RFC 3339) and how far ahead of the identifier it
+may be (`najviseUnaprijedMs`). The outcome is `prima` (accepted) or
+`zapis-ispred` (record ahead of its identifier). It is the same when the
+receiver's clock is a hundred years later. A time that is not RFC 3339 text is
+not read, so such a version passes.
+
 ## The Rust implementation
 
 Rust checks all the vectors from `vektori-zice.json` and
 `vektori-razgovora.json`. It has no ledger yet, so it does not read
-`vektori-knjige.json` for now. `rust/src/wire/vectors.rs` says for each
+`vektori-knjige.json` for now. It checks `vektori-vremena-zapisa.json` in
+`rust/src/wire/record_time.rs`. `rust/src/wire/vectors.rs` says for each
 vector which test checks it. The same file holds the list of what Rust
 cannot produce, by name and with a reason, and today that list is empty.
 The test fails if `vektori-zice.json` or `vektori-razgovora.json` holds a

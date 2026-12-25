@@ -40,13 +40,15 @@ go vet ./...
 go test -race -timeout 20m ./...
 ```
 
-Testovi vektora čitaju `vektori-zice.json` i `vektori-knjige.json` iz
-mape `vektori` u korijenu repozitorija.
+Testovi vektora čitaju `vektori-zice.json`, `vektori-knjige.json` i
+`vektori-vremena-zapisa.json` iz mape `vektori` u korijenu repozitorija.
 
-Vektore knjige piše `TestVektoriKnjige`:
+Vektore knjige piše `TestVektoriKnjige`, a vektore vremena u zapisu
+`TestVektoriVremenaZapisa`:
 
 ```sh
 SYNCNET_VEKTORI_PISI=1 go test ./sync -run TestVektoriKnjige
+SYNCNET_VEKTORI_PISI=1 go test ./ledger -run TestVektoriVremenaZapisa
 ```
 
 Bez `-run` ista varijabla iznova zapiše i vektore žice.

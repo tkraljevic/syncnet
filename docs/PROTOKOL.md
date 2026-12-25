@@ -66,6 +66,7 @@ Biblioteka nema svoje zadane vrijednosti. Aplikacija zadaje:
 | pravilo „želim li ovaj kanal” | što se šalje i što se prima |
 | dodatne oznake mogućnosti i korake | proširenja razgovora |
 | vrstu zapisa koja nosi članstva | potpis autora: koji ključ smije pisati pod kojim imenom (odjeljak 11) |
+| vrste zapisa koje u sadržaju nose vrijeme i kako se ono čita | koje se verzije ne primaju (odjeljak 11, „Vrijeme u zapisu”) |
 | pravilo površine | što se od više verzija istog zapisa vidi (odjeljak 11, „Sukob dviju izmjena”) |
 
 **Ime protokola** ima najviše 32 znaka: mala slova i brojke, a crtica samo
@@ -1046,18 +1047,20 @@ Primatelj ne prima verziju:
 - sa znakom `|` u `node_id` ili `channel`;
 - kojoj je `created_at`, preračunat u UTC, izvan godina od 1. do 9999.;
 - čije je vrijeme u oznaci više od 5 minuta ispred sata primatelja;
+- kojoj je vrijeme u sadržaju više od 5 minuta ispred vremena u oznaci, kad
+  je vrsti zapisa zadano takvo vrijeme (niže, „Vrijeme u zapisu”);
 - koja nosi ime primatelja kao autora, a vrijeme joj je ispred njegova
   sata.
 
 Neispravna verzija se preskoči, a razgovor ide dalje. Pošiljatelj istim
 pravilima ne šalje ono što primatelj ne bi primio.
 
-Verzija kojoj ne valja samo `created_at` ima oznaku na koju se primatelj
-može osloniti. Zato je odbija kao i verziju s krivim potpisom: ide u
+Verzija kojoj ne valja samo `created_at` ili vrijeme u sadržaju ima oznaku
+na koju se primatelj može osloniti. Zato je odbija kao i verziju s krivim potpisom: ide u
 granicu odbijenih (odjeljak 14.2) i u ono što je računalo samo odbilo
 (odjeljak 14.3), i kad je u kanalu koji računalo ne prati.
 
-Knjiga može imati takvu verziju od prije ove provjere. Računalo se prema
+Knjiga može imati takvu verziju od prije tih provjera. Računalo se prema
 njoj ponaša kao da ju je odbilo: ne šalje je, ne broji je u granicu knjige
 i ne uzima je kao zadnju verziju zapisa, a za nju ne jamči. Redak ne
 briše i ne mijenja mu vrijeme, jer ga potpis autora pokriva. Opoziv,
@@ -1068,6 +1071,39 @@ svoju verziju (odjeljak 7), da idu dalje.
 Verzija je zatvorena: polje koje starije izdanje ne poznaje ono odbaci i
 verziju dalje šalje bez njega. Novi podatak o zapisu zato ide u `payload`.
 Iznimka su polja potpisa autora, opisana niže.
+
+### Vrijeme u zapisu
+
+Neki zapisi u sadržaju nose svoje vrijeme, a o njemu ovisi poredak: od više
+odluka o istoj stvari vrijedi ona s najkasnijim vremenom. Isti sadržaj
+svako računalo može staviti u svoju verziju s ispravnom oznakom, pa
+provjera oznake nije dovoljna.
+
+Zato aplikacija kaže koja vrsta zapisa nosi vrijeme i kako se ono čita.
+Verzija takve vrste ne vrijedi kad je to vrijeme više od 5 minuta ispred
+vremena u njezinoj vlastitoj oznaci. Točno 5 minuta još vrijedi. Pravilo
+vrijedi i za verziju koja briše zapis.
+
+- Uspoređuju se dva vremena iz same verzije, a ne sat primatelja. Ishod je
+  zato isti na svakom računalu i ne mijenja se kad to vrijeme dođe.
+- Vrijeme se uspoređuje kao trenutak, bez obzira na vremensku zonu u kojoj
+  je zapisano, i s dijelovima sekunde koje nosi.
+- Verzija bez tog vremena, ili s vremenom koje aplikacija ne zna pročitati,
+  po ovom pravilu prolazi. Što s njom, odlučuje aplikacija.
+- Čitanje smije ovisiti samo o verziji, ne o satu ni o bazi.
+- Svako izdanje aplikacije koje vrstu poznaje mora joj zadati isto vrijeme.
+  Inače dva računala ne odluče isto.
+
+Računalo ni samo ne upiše takvu verziju. Kad mu sat za
+vremenom u sadržaju kasni više od 5 minuta, upis ne uspije.
+
+Računalo koje pravilo nema takvu verziju primi i šalje dalje. Tko pravilo
+ima, preskoči samo nju, a ostalo iz iste poruke upiše. Razgovor se zbog
+pravila ne mijenja, pa oznaka mogućnosti ne treba. Uz
+`granica-odbijenih/1` druga strana sazna da je verzija odbijena i ne šalje
+je ponovno.
+
+Vektori su u `vektori-vremena-zapisa.json`.
 
 ### Oznaka zapisa
 
@@ -1330,6 +1366,11 @@ stvarno nastala kasnije:
   posrednik potpisanu verziju ne može pomaknuti naprijed ni napisati je
   pod tuđim imenom. Za nepotpisanu verziju to ne vrijedi. Autor i dalje
   svojim satom stavlja svoju izmjenu ispred tuđe.
+- Potpis autora ne dokazuje ni da je autor znao za ranije odluke o zapisu:
+  možda do njega još nisu stigle. Zato kasnija potpisana verzija ne znači
+  da je autor raniju odluku vidio i promijenio. Tko odluku mora sačuvati,
+  upiše svoju verziju u kojoj ona piše. Ne potvrđuje svojim potpisom
+  zadnju tuđu verziju, jer u njoj te odluke možda nema.
 
 Pravilo ne provodi knjiga. Knjiga drži i šalje sve verzije, a površinu
 slaže aplikacija iz verzija koje joj biblioteka preda nakon upisa. Zato
@@ -1443,11 +1484,12 @@ Certifikat s drugim imenom protokola nema kod: veza se zatvara bez poruke.
 Granica je, za svaki par autora i kanala, najveća oznaka verzije koju
 računalo ima. U nju ulaze samo verzije s oznakom ispravnog oblika i
 vremenom najviše pet minuta ispred sata, bez znaka `|` u autoru i kanalu i
-s vremenom nastanka u godinama od 1. do 9999. (odjeljak 11).
-Vrsta zapisa i sadržaj se ne gledaju: i verzija koja se zbog njih ne šalje
-pomiče granicu.
+s vremenom nastanka u godinama od 1. do 9999. (odjeljak 11). Ne ulazi ni
+verzija kojoj je vrijeme u sadržaju predaleko ispred oznake (odjeljak 11,
+„Vrijeme u zapisu”). Inače se vrsta zapisa i sadržaj ne gledaju: i verzija
+koja se zbog njih ne šalje pomiče granicu.
 
-Granica ne gleda vrstu zapisa. Zato verzija zapisa koji ovo računalo ne
+Granica ne traži da računalo vrstu zapisa poznaje. Zato verzija zapisa koji ovo računalo ne
 razumije putuje dalje i čeka noviju aplikaciju.
 
 Pošiljatelj za svaki ključ šalje neprekinut niz iznad granice primatelja, a
@@ -1759,6 +1801,7 @@ zajedno 2 GiB kad se raspakiraju, najviše 262 144 stavke ZIP-a.
 | sadržaj po razgovoru | 200 stavki, 48 MiB; pojedini do 64 MiB |
 | traženih rupa po poruci | 4096 ključeva |
 | vrijeme u oznaci primljene verzije | najviše 5 min ispred sata |
+| vrijeme u sadržaju, kad ga aplikacija zada | najviše 5 min ispred vremena u oznaci |
 | vjerodajnice u certifikatu | 16 KiB |
 | okvir signala | 64 KiB |
 | ime protokola | 32 znaka |

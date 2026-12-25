@@ -42,13 +42,16 @@ go vet ./...
 go test -race -timeout 20m ./...
 ```
 
-The vector tests read `vektori-zice.json` and `vektori-knjige.json` from
+The vector tests read `vektori-zice.json`, `vektori-knjige.json` and
+`vektori-vremena-zapisa.json` from
 the directory `vektori` in the repository root.
 
-`TestVektoriKnjige` writes the ledger vectors:
+`TestVektoriKnjige` writes the ledger vectors, and `TestVektoriVremenaZapisa`
+the vectors for the time in the record:
 
 ```sh
 SYNCNET_VEKTORI_PISI=1 go test ./sync -run TestVektoriKnjige
+SYNCNET_VEKTORI_PISI=1 go test ./ledger -run TestVektoriVremenaZapisa
 ```
 
 Without `-run` the same variable also rewrites the wire vectors.
