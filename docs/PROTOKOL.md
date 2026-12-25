@@ -952,6 +952,7 @@ samo verzije koje čekaju, a sljedeća kreće iza njih (odjeljak 14.1).
 | `wants` | `{all, rules}` | što pošiljatelj želi; bez polja znači sve |
 | `program` | tekst | izdanje aplikacije |
 | `gradnja` | tekst | puna oznaka gradnje |
+| `sat` | cijeli broj | sat pošiljatelja u trenutku slanja, u Unix milisekundama; samo za prikaz |
 | `mogucnosti` | popis teksta | oznake `ime/N` (odjeljak 12) |
 | `vrste` | mapa tekst → cijeli broj | vrsta zapisa → najviša shema koju pošiljatelj razumije |
 | `cekaNadogradnju` | cijeli broj | koliko zapisa kod pošiljatelja čeka noviju aplikaciju |
@@ -961,6 +962,14 @@ samo verzije koje čekaju, a sljedeća kreće iza njih (odjeljak 14.1).
 Sva polja osim `frontier` izostaju kad su prazna. Tipovi polja
 `mogucnosti`, `vrste` i `cekaNadogradnju` ne smiju se nikad promijeniti:
 drugi tip srušio bi čitanje cijele poruke kod starijeg izdanja.
+
+`sat` služi samo tome da oba računala mogu upozoriti na razliku satova.
+Kad se satovi slažu, a verzije drugog računala i dalje stižu s vremenom iz
+budućnosti, vjerojatno mu je sat ispravljen, a program nije ponovno
+pokrenut, pa upozorenje kaže to.
+Vrijednost je od 1 do 253402300799999 (kraj godine 9999). Svaka druga,
+i ona drugog tipa, vrijedi kao da polja nema i ne prekida razgovor. O tom
+polju ne smije ovisiti što se prima, šalje ili odbija ni kojim redom.
 
 ### `granica-odbijenih`
 
@@ -1280,11 +1289,28 @@ poretku. Starija verzija koja stigne poslije ne vraća zapis unatrag.
 Brisanje je verzija kao i svaka druga: kad je zadnje, zapisa nema, a
 novija živa verzija ga vraća.
 
+Autor novoj verziji daje oznaku po svom satu. Ako ta oznaka nije veća od
+sljedećih dviju, uzima oznaku iza veće od njih:
+
+- najveće među verzijama istog zapisa kojima je vrijeme najviše 24 sata
+  ispred autorova sata;
+- najveće među svojim verzijama u istom kanalu kojima je vrijeme najviše
+  10 minuta ispred autorova sata.
+
+Tako izmjena ili brisanje vrijedi i kad je prethodnu verziju napisalo
+računalo kojem sat žuri, a idući zapis istog autora ne ostane ispod granice
+koju druga strana već ima. Prva iza svoje oznake ima isto vrijeme i za jedan
+veći broj u 12 bita iza inačice. Kad je taj broj najveći, vrijeme je
+milisekundu veće, a broj je nula. Oznaka iza verzije istog zapisa ima
+vrijeme dvije milisekunde veće: tako stoji i iza brisanja koje drugo
+računalo ponovi milisekundu iza izvornog. Ostatak oznake je slučajan.
+Pomaknuta oznaka ne pomiče sat po kojem autor provjerava primljene verzije.
+
 Pobjeđuje, dakle, izmjena čiji sat kaže da je kasnija, a ne ona koja je
 stvarno nastala kasnije:
 
 - Sat koji žuri do 5 minuta pobjeđuje izmjene koje su u tom razmaku
-  stvarno nastale poslije.
+  stvarno nastale poslije, ako njihov autor tu verziju još nije imao.
 - Verziju s vremenom više od 5 minuta ispred svog sata primatelj ne
   upisuje i ne pamti kao odbijenu. Granica mu se ne pomakne. Pošiljatelj
   takvu verziju po svom satu ne šalje i za nju ne jamči dok joj vrijeme
@@ -1292,7 +1318,12 @@ stvarno nastala kasnije:
   je tada opet preskoči. Kad joj vrijeme dođe, upiše se i pobijedi sve što
   je u međuvremenu napisano s manjim vremenom.
 - Izmjena koja izgubi ne vidi se. Ostaje u knjizi i putuje dalje, dok je
-  čišćenje povijesti ne makne. Biblioteka o tome nikoga ne obavještava.
+  čišćenje povijesti ne makne. Iznimka je izmjena koja je u poretku ispod
+  verzije koju je zamijenila, jer je onoj sat žurio. Nju čišćenje ne miče
+  dok na tom računalu nije označena pregledanom, dok zapis nije ponovno
+  izmijenjen ili dok ta druga verzija ne ode iz knjige. Biblioteka daje
+  popis takvih izmjena, a aplikacija ih pokazuje čovjeku. Izmjenu koja nosi
+  isto što i verzija koja se vidi aplikacija smije označiti sama.
 - Verzija nosi cijeli zapis. Dvije izmjene različitih polja istog zapisa
   se ne spajaju: vidi se jedna.
 - Potpis autora poredak ne mijenja. Kaže samo tko je verziju napisao, pa

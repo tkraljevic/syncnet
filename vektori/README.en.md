@@ -143,6 +143,11 @@ Since 26 Nov 2026 the file also holds:
   scrypt (N = 2^16, r = 8, p = 1) over the code (without the hyphen) and the
   salt, with the prefix `gocop-primanje/1|`.
 
+Since 23 Dec 2026 the file also holds `frontierSaSatom` and
+`frontierNemoguciSat`: the same message as `frontier`, with the sender's
+clock in the field `sat`. In the second one the clock is outside the possible
+years, so it reads the same as `frontier`.
+
 ## vektori-knjige.json
 
 What the version ledger answers for given rows. The Go module in this
@@ -224,11 +229,17 @@ names and payloads are made up. Results refer to versions by their id
 Compaction deletes a version whose `created_at` is strictly before
 `starijeOd`, unless it is:
 
-- the last version of its record (`entity` and `entity_id`);
+- the last version of its record (`entity` and `entity_id`), or the last
+  among those that count for the frontier;
 - the highest version of its author and channel, or the highest among those
   that count for the frontier;
 - a version of a record whose `entity_id` is in `cuvajZapise`, whatever its
   entity;
+- a lost correction whose id is not in `pregledano`. That is a version whose
+  `supersedes` is greater than its own `version_id` and equal to the last
+  version of the record: it was written to replace a version from a computer
+  whose clock was ahead, so it stayed before that version in the order. Once
+  the record gets a newer version, the correction is no longer lost;
 - the last one in a group that a rule in `zadrziPo` keeps. A group is the
   versions of the same record of type `entity` in the same channel, with the
   same value at the JSON path `put`, live and archived separately. Versions
@@ -236,7 +247,14 @@ Compaction deletes a version whose `created_at` is strictly before
   is compared as written, so an object and a string holding the same text
   are not one group. A version whose payload SQLite cannot read
   as JSON (also one nested too deeply) is grouped only with those that have
-  the same payload.
+  the same payload. In a group too, the last among those that count for the
+  frontier is kept besides the last one.
+
+When the last version is from the future, other computers would not accept it
+today. The last one they do accept is therefore kept besides it, so a
+computer that has just joined gets the record at once, and deleting invalid
+versions leaves something to restore the record from. Once the time of the
+last version comes, the next compaction keeps only that one.
 
 Four more things to watch:
 

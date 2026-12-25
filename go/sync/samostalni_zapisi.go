@@ -60,8 +60,9 @@ var entitetiBiblioteke = []string{EntityPeers, EntityOpozivi, EntityMemberships,
 // vratiti i zapis obrisan iz knjige.
 //
 // Površinu tog entiteta aplikacija mora moći obnoviti iz knjige: kad je
-// OnApplied vratio grešku, isti zapis joj se više ne predaje. Polja koja program ne zna u nju se ne prepisuju
-// (ledger.BezPrijenosaPolja), jer ih potpis ne pokriva.
+// OnApplied vratio grešku, isti zapis joj se više ne predaje. Polja koja
+// program ne zna u nju se ne prepisuju (ledger.BezPrijenosaPolja), jer ih
+// potpis ne pokriva.
 func (s *Service) PrijaviSamostalne(entitet string, provjera ProvjeraZapisa) error {
 	switch {
 	case entitet == "" || provjera == nil:

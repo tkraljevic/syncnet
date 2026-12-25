@@ -54,6 +54,9 @@ type Brisanje struct {
 	OstajeDokumenata int    `json:"ostaje_dokumenata"`
 	OstajeVerzija    int    `json:"ostaje_verzija"`
 	VracaSeZapisa    int    `json:"vraca_se_zapisa"`
+	// Nepregledanih je koliko je među Verzija ispravaka koji se ne vide, a
+	// nitko ih nije pregledao (ledger.NepregledanihUKanalu)
+	Nepregledanih int `json:"nepregledanih"`
 }
 
 // PregledBrisanja kaže što bi PurgeChannel obrisao, a ne briše ništa
@@ -143,6 +146,9 @@ func (s *Service) brisanjeUBazi(ctx context.Context, tx *sql.Tx, b *Brisanje, ko
 		return vlastitoKanala{}, err
 	}
 	b.VracaSeZapisa = vlastito.vracaSe
+	if b.Nepregledanih, err = s.rec.NepregledanihUKanalu(ctx, tx, b.Kanal); err != nil {
+		return vlastitoKanala{}, err
+	}
 	b.Verzija, b.OstajeVerzija, err = s.rec.PurgeChannel(ctx, tx, b.Kanal, obrisi)
 	if !obrisi {
 		b.OstajeVerzija += len(vlastito.spomenici) // još nisu upisani
@@ -373,18 +379,11 @@ func (s *Service) obnoviVlastite(ctx context.Context, zapisi []zapisKnjige) erro
 	if len(zapisi) == 0 || s.onApplied == nil {
 		return nil
 	}
-	verzije := make([]ledger.Version, 0, len(zapisi))
-	for _, z := range zapisi {
-		v, err := s.rec.Latest(ctx, z.entitet, z.id)
-		if errors.Is(err, ledger.ErrNoVersion) {
-			continue
-		}
-		if err != nil {
-			return fmt.Errorf(porukaObnove, err)
-		}
-		verzije = append(verzije, *v)
+	verzije, err := s.zadnjeVerzije(ctx, zapisi)
+	if err != nil {
+		return fmt.Errorf(porukaObnove, err)
 	}
-	err := s.onApplied(ctx, verzije)
+	err = s.onApplied(ctx, verzije)
 	if errors.Is(err, ErrBezOslonca) {
 		log.Printf("brisanje kanala: zapis nastao ovdje ostaje samo u knjizi: %v", err)
 		return nil
@@ -393,6 +392,28 @@ func (s *Service) obnoviVlastite(ctx context.Context, zapisi []zapisKnjige) erro
 		return fmt.Errorf(porukaObnove, err)
 	}
 	return nil
+}
+
+// zadnjeVerzije su zadnje verzije zapisa u knjizi. Zapise bez verzije koja se
+// da pročitati preskoči, a u dnevnik upiše koliko ih je po vrsti.
+func (s *Service) zadnjeVerzije(ctx context.Context, zapisi []zapisKnjige) ([]ledger.Version, error) {
+	verzije := make([]ledger.Version, 0, len(zapisi))
+	preskoceno := map[string]int{}
+	for _, z := range zapisi {
+		v, err := s.rec.Latest(ctx, z.entitet, z.id)
+		switch {
+		case errors.Is(err, ledger.ErrNoVersion):
+			preskoceno[z.entitet]++
+		case err != nil:
+			return nil, err
+		default:
+			verzije = append(verzije, *v)
+		}
+	}
+	if len(preskoceno) > 0 {
+		log.Printf("brisanje kanala: zapisi bez ijedne ispravne verzije u knjizi nisu vraćeni na stanje napisano ovdje, po vrsti: %v", preskoceno)
+	}
+	return verzije, nil
 }
 
 // porukaObnove: tuđi zapisi su obrisani, a površina se nije dala obnoviti

@@ -130,6 +130,10 @@ Od 26. 11. 2026. tu su i:
   i potvrda primatelja. Ključ dokaza je scrypt (N = 2^16, r = 8, p = 1) nad
   kodom bez crtice i soli, s oznakom `gocop-primanje/1|`.
 
+Od 23. 12. 2026. tu su i `frontierSaSatom` i `frontierNemoguciSat`: ista
+poruka kao `frontier`, uz sat pošiljatelja u polju `sat`. U drugoj je sat
+izvan mogućih godina, pa se čita isto kao `frontier`.
+
 ## vektori-knjige.json
 
 Što knjiga verzija odgovori na zadane retke. Ove je vektore izradio Go
@@ -200,17 +204,29 @@ izmišljeni. Verzije se u ishodima navode oznakom (`version_id`).
 Sažimanje obriše verziju kojoj je `created_at` strogo prije `starijeOd`,
 osim ako je:
 
-- zadnja verzija svog zapisa (`entity` i `entity_id`);
+- zadnja verzija svog zapisa (`entity` i `entity_id`), ili zadnja među
+  onima koje ulaze u granicu;
 - najveća verzija svog autora i kanala, ili najveća među onima koje ulaze u
   granicu;
 - verzija zapisa čiji je `entity_id` u `cuvajZapise`, bez obzira na vrstu;
+- nestao ispravak čije oznake nema u `pregledano`. To je verzija kojoj je
+  `supersedes` veći od njezina `version_id` i jednak zadnjoj verziji
+  zapisa: napisana je kao zamjena za verziju s računala kojem je sat bio
+  naprijed, pa je u poretku ostala ispred nje. Kad zapis dobije noviju
+  verziju, ispravak više nije nestao;
 - zadnja u skupini koju čuva pravilo iz `zadrziPo`. Skupinu čine verzije
   istog zapisa vrste `entity` u istom kanalu, s istom vrijednošću na JSON
   putu `put`, odvojeno žive i arhivirane. Verzije bez te vrijednosti zajedno
   su jedna skupina. Uz put `$` uspoređuje se zapisani tekst sadržaja, pa
   objekt i niz znakova s istim tekstom nisu ista skupina. Verzija kojoj
   SQLite sadržaj ne čita kao JSON (i preduboko ugniježđen) u skupini je
-  samo s onima istog sadržaja.
+  samo s onima istog sadržaja. I u skupini uz zadnju ostaje zadnja među
+  onima koje ulaze u granicu.
+
+Kad je zadnja verzija iz budućnosti, druga računala je danas ne bi primila.
+Zato uz nju ostaje i zadnja koju primaju, pa računalo koje tek dolazi dobije
+zapis odmah, a brisanje neispravnih verzija ima na što vratiti zapis. Kad
+zadnja dođe na red, sljedeće sažimanje ostavi samo nju.
 
 Još četiri stvari na koje treba paziti:
 

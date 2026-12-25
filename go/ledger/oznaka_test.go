@@ -358,7 +358,7 @@ func TestVrijemeNastankaIzvanGodina(t *testing.T) {
 	if n, err := a.PotpisiVlastiteStare(ctx, []string{"readings"}, func(Version) {}); err != nil || n != 2 {
 		t.Errorf("potpisivanje starih: %d %v", n, err)
 	}
-	if n, err := r.ObrisiNeispravne(ctx, sada); err != nil || n != 3 {
+	if n, err := obrisiNeispravne(r, ctx, sada, false); err != nil || n != 3 {
 		t.Errorf("brisanje neispravnih: %d %v", n, err)
 	}
 	if n, _, err := r.NeispravneUKnjizi(ctx, sada, 10); err != nil || n != 0 {

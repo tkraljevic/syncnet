@@ -1048,6 +1048,7 @@ only versions that wait, and the next one starts after them (section 14.1).
 | `wants` | `{all, rules}` | what the sender wants; no field means everything |
 | `program` | text | application release |
 | `gradnja` | text | full build tag |
+| `sat` | integer | the sender's clock at the time of sending, in Unix milliseconds; for display only |
 | `mogucnosti` | list of text | `ime/N` tags (section 12) |
 | `vrste` | map text → integer | record type → highest schema the sender understands |
 | `cekaNadogradnju` | integer | how many records at the sender are waiting for a newer application |
@@ -1058,6 +1059,15 @@ All fields except `frontier` are omitted when empty. The types of the
 fields `mogucnosti`, `vrste` and `cekaNadogradnju` must never change: a
 different type would break reading of the whole message in an older
 release.
+
+`sat` only lets both computers warn that their clocks differ. When the
+clocks agree but versions from the other computer still arrive with a time
+in the future, its clock has probably been corrected without restarting the
+program, and the warning says so. The value is
+from 1 to 253402300799999 (the end of the year 9999). Any other value, also
+one of another type, counts as a missing field and does not end the
+conversation. What is received, sent or rejected, and in what order, must not
+depend on this field.
 
 ### `granica-odbijenih`
 
@@ -1391,11 +1401,33 @@ this order is shown. An older version that arrives later does not move
 the record back. A deletion is a version like any other: when it is the
 last one, the record is gone, and a newer live version brings it back.
 
+The author gives a new version an identifier by its own clock. If that
+identifier is not greater than the following two, the author takes one
+after the greater of them:
+
+- the greatest among the versions of the same record whose time is at most
+  24 hours ahead of the author's clock;
+- the greatest among the author's own versions in the same channel whose
+  time is at most 10 minutes ahead of the author's clock.
+
+This way an edit or a deletion holds even when the previous version was
+written by a computer whose clock is fast, and the author's next record
+does not end up below the frontier that the other side already has. The
+first identifier after the author's own one has the same time and a number
+greater by one in the 12 bits after the version. When that number is at its
+maximum, the time is one millisecond greater and the number is zero. An
+identifier after a version of the same record has a time two milliseconds
+greater: this way it also comes after a deletion that another computer
+repeats one millisecond after the original one. The rest of the identifier
+is random. A moved identifier does not move the clock by which the author
+checks received versions.
+
 So the edit whose clock says it is later wins, not the edit that was
 actually made later:
 
 - A clock that runs up to 5 minutes fast beats edits that were actually
-  made later within that interval.
+  made later within that interval, if their author did not have that
+  version yet.
 - The receiver does not apply a version whose time is more than 5
   minutes ahead of its own clock, and does not remember it as rejected.
   Its frontier does not move. Going by its own clock, the sender does not
@@ -1404,8 +1436,13 @@ actually made later:
   skips it again. When its time comes, it is applied and wins over
   everything written in the meantime with a lower time.
 - The edit that loses is not shown. It stays in the ledger and travels
-  on until history pruning removes it. The library does not notify
-  anyone about this.
+  on until history pruning removes it. The exception is an edit that is
+  below the version it replaced in the order, because that version was
+  written with a fast clock. Pruning does not remove it until it is marked
+  as reviewed on that computer, the record is edited again, or that other
+  version leaves the ledger. The library lists such edits, and the
+  application shows them to a person. The application may itself mark an
+  edit that carries the same content as the version that is shown.
 - A version carries the whole record. Two edits to different fields of
   the same record are not merged: one of them is shown.
 - The author signature does not change the order. It only says who wrote

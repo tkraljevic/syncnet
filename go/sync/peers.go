@@ -263,6 +263,9 @@ type Service struct {
 	// satiDrugih su autori čije su verzije nedavno stigle s vremenom
 	// predaleko ispred sata ovog računala (sat_drugih.go); samo u memoriji
 	satiDrugih satiDrugih
+	// satGranice je vrijeme koje ovo računalo javlja uz granicu; nil: sat
+	// računala (mojSat). Mijenjaju ga samo testovi, prije prvog razgovora.
+	satGranice func() time.Time
 
 	every    time.Duration // razmak automatske sinkronizacije (0 = isključena)
 	autoOn   bool
@@ -1482,10 +1485,13 @@ type frontierMsg struct {
 	// od onoga koji je to uveo.
 	Program string `json:"program,omitempty"`
 	Gradnja string `json:"gradnja,omitempty"`
+	// Sat je sat pošiljatelja u trenutku slanja (sat_razgovora.go), samo za
+	// upozorenje na ploči; stariji čvor ga ne šalje i zanemari
+	Sat satPosiljatelja `json:"sat,omitempty"`
 	// Znanje je što pošiljatelj zna: oznake mogućnosti, vrste zapisa sa
 	// shemama i koliko zapisa kod njega čeka nadogradnju
-	// (razmjena/mogucnosti.go). Ugrađeno je iza Gradnja, pa ključevi idu
-	// iza "gradnja"; prazno izostaje, a čvor 0.0.38 ga ne šalje i zanemari.
+	// (razmjena/mogucnosti.go). Ugrađeno je iza Sat, pa ključevi idu
+	// iza "sat"; prazno izostaje, a čvor 0.0.38 ga ne šalje i zanemari.
 	syncnet.Znanje
 	// tailscale su Tailscale adrese koje je drugi čvor javio u delti
 	// razgovora preko Tailscalea; ne putuje, samo nosi primljeno do bilješke
@@ -1494,6 +1500,8 @@ type frontierMsg struct {
 	// otisak je otisak stanja obiju strana na početku razgovora
 	// (otisakStanja); ne putuje, samo kaže krugu je li se išta pomaknulo
 	otisak string
+	// razlikaSata je izmjerena kad je granica stigla; ne putuje
+	razlikaSata razlikaSata
 }
 
 type deltaMsg struct {
@@ -2073,6 +2081,7 @@ func (s *Service) noteSync(ctx context.Context, peer *Peer, o syncOutcome) {
 	s.recordSyncState(ctx, peer.NodeID, o)
 	s.zapamtiTailscale(ctx, peer.NodeID, o)
 	s.zapamtiZnanje(ctx, peer.NodeID, o)
+	s.zapamtiSat(peer.NodeID, o)
 	s.zabiljeziIshod(ctx, peer, o)
 	s.obnovaUzRazmjenu(ctx, o)
 	s.javiDrugiProgram(peer, o)

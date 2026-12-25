@@ -8,6 +8,7 @@ package sync
 
 import (
 	"context"
+	"log"
 	"strings"
 	"testing"
 
@@ -217,6 +218,27 @@ func TestDokumentTrebaZapisuKojiOstaje(t *testing.T) {
 	}
 }
 
+// Pregled brisanja kanala kaže koliko je među verzijama koje odlaze
+// ispravaka koji se ne vide, a nitko ih nije pregledao
+func TestBrisanjeKanalaBrojiNepregledane(t *testing.T) {
+	s := rubniCvor(t, "cop-nepregledani")
+	probnoBrisanje(t, s)
+	kanal := "ocitanja/16/2020"
+	tudjaVerzija(t, s, kanal, "probni", "r1")
+	tudjaVerzija(t, s, kanal, "probni", "r1")
+	if b, err := s.PregledBrisanja(ctxRub, kanal); err != nil || b.Nepregledanih != 0 {
+		t.Fatalf("uredan kanal: %+v, %v", b, err)
+	}
+	// prva verzija piše da zamjenjuje drugu, kao kad je drugoj sat naprijed
+	if _, err := s.db.Exec(`UPDATE record_versions SET supersedes = (SELECT MAX(version_id) FROM record_versions WHERE channel = ?1)
+		WHERE channel = ?1 AND version_id = (SELECT MIN(version_id) FROM record_versions WHERE channel = ?1)`, kanal); err != nil {
+		t.Fatal(err)
+	}
+	if b := obrisiKanal(t, s, kanal); b.Nepregledanih != 1 || b.Verzija != 2 {
+		t.Errorf("brisanje: %+v, očekivano 2 verzije i 1 nepregledana", b)
+	}
+}
+
 // Zapis koji u knjizi nema nijednu verziju koja se da pročitati ne
 // zaustavlja vraćanje ostalih
 func TestObnovaVlastitihPreskaceZapisBezVerzije(t *testing.T) {
@@ -224,6 +246,10 @@ func TestObnovaVlastitihPreskaceZapisBezVerzije(t *testing.T) {
 	vlastitaVerzija(t, s, "", "prijave", "p-losa")
 	necitljivoU(t, s, verzijeEntiteta(t, s, "prijave")[0].VersionID)
 	vlastitaVerzija(t, s, "", "prijave", "p-dobra")
+	var dnevnik strings.Builder
+	stari := log.Writer()
+	log.SetOutput(&dnevnik)
+	t.Cleanup(func() { log.SetOutput(stari) })
 	var vraceno []string
 	s.OnApplied(func(_ context.Context, verzije []ledger.Version) error {
 		for _, v := range verzije {
@@ -236,5 +262,8 @@ func TestObnovaVlastitihPreskaceZapisBezVerzije(t *testing.T) {
 	}
 	if strings.Join(vraceno, ",") != "p-dobra" {
 		t.Errorf("vraćeno: %v", vraceno)
+	}
+	if d := dnevnik.String(); strings.Count(d, "\n") != 1 || !strings.Contains(d, "nisu vraćeni") || !strings.Contains(d, "map[prijave:1]") {
+		t.Errorf("dnevnik: %q", d)
 	}
 }

@@ -276,6 +276,7 @@ func razlikaZapisa(ocekivano, dobiveno []string) string {
 // zapis razgovora s ishodom
 func snimiTijek(t *testing.T, s, drugi *Service, r razgovor) []string {
 	t.Helper()
+	s.satGranice = func() time.Time { return time.Time{} } // zapis poruka ne ovisi o satu
 	ctx, otkazi := context.WithTimeout(ctxRub, 30*time.Second)
 	defer otkazi()
 	ctxCvora, prekini := context.WithCancel(ctx)

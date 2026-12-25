@@ -18,7 +18,8 @@ import (
 
 // Verzije koje stignu s vremenom ispred sata ne pamte se jedna po jedna:
 // u dnevniku je jedan redak po autoru, a autor kojeg ovo računalo poznaje
-// ide na ploču dok mu takve verzije stižu. Neispravna verzija i dalje ide
+// ide na ploču dok mu takve verzije stižu, a sat mu ide naprijed: laptop-c
+// piše po točnom satu, samo iza verzije koja je ispred. Neispravna verzija i dalje ide
 // u dnevnik jednom.
 func TestKasneVerzijeJednimRetkomPoAutoru(t *testing.T) {
 	s := rubniCvor(t, "laptop-a")
@@ -32,13 +33,14 @@ func TestKasneVerzijeJednimRetkomPoAutoru(t *testing.T) {
 		verzijaProbe(oznakaVremena(sada.Add(time.Hour), 5), "nepoznat", "z5"),
 		verzijaProbe("~", "cvor-a", "z6"),
 		verzijaProbe(oznakaVremena(sada.Add(-time.Minute), 7), "cvor-a", "z7"),
+		verzijaProbe(oznakaVremena(sada.Add(6*time.Minute), 8), "laptop-c", "z8"),
 	}
 	for range 2 {
 		if got, _, _ := s.preskociNeispravne(ctxRub, prijem{put: "razmjena"}, stiglo); len(got) != 1 || got[0].EntityID != "z7" {
 			t.Fatalf("prošlo %v", got)
 		}
 	}
-	if n := len(dnevnik.sa("razmjena: primljena verzija", "takvih u poruci")); n != 6 {
+	if n := len(dnevnik.sa("razmjena: primljena verzija", "takvih u poruci")); n != 8 {
 		t.Errorf("redaka o verzijama koje kasne %d: %q", n, dnevnik.sa("takvih u poruci"))
 	}
 	if n := len(dnevnik.sa(`autora "cvor-a"`, "takvih u poruci 3")); n != 2 {
@@ -53,7 +55,7 @@ func TestKasneVerzijeJednimRetkomPoAutoru(t *testing.T) {
 		t.Errorf("zapamćenih preskočenih %d", n)
 	}
 
-	st := &Status{Peers: []PeerStatus{{Peer: Peer{NodeID: "cvor-a", Name: "Čvor A"}}, {Peer: Peer{NodeID: "laptop-a"}}}}
+	st := &Status{Peers: []PeerStatus{{Peer: Peer{NodeID: "cvor-a", Name: "Čvor A"}}, {Peer: Peer{NodeID: "laptop-a"}}, {Peer: Peer{NodeID: "laptop-c"}}}}
 	u := s.upozorenjaSata(st, time.Now())
 	if len(u) != 1 || u[0].Vrsta != UpozorenjeSatOdstupa || u[0].Racunalo != "Čvor A" {
 		t.Errorf("ploča: %+v", u)
@@ -300,5 +302,36 @@ func TestBrisanjeKanalaPrekoNeispravnogSpomenika(t *testing.T) {
 	obrisana, err := s.rec.Latest(ctxRub, "prijave", "p-obrisana")
 	if err != nil || !obrisana.Archived || obrisana.NodeID != s.node.ID || strings.HasPrefix(obrisana.VersionID, "ffff") {
 		t.Errorf("p-obrisana nakon brisanja: %+v %v", obrisana, err)
+	}
+}
+
+// Sat autora odstupa kad je naprijed vrijeme nastanka ili kad je oznaka
+// daleko, a ne stoji odmah iza prethodne verzije istog zapisa: tako piše
+// računalo kojem je sat ispravljen, a program nije ponovno pokrenut.
+func TestSatIdeNaprijed(t *testing.T) {
+	sada := time.Now()
+	for _, p := range []struct {
+		oznaka, nastala, prethodna time.Duration
+		naprijed                   bool
+	}{
+		{6 * time.Minute, 0, 0, false},
+		{6 * time.Minute, 4 * time.Minute, 0, false},
+		{6 * time.Minute, 6 * time.Minute, 0, true},
+		{9 * time.Minute, 0, 0, false},
+		{11 * time.Minute, 0, 0, true},
+		{90 * 24 * time.Hour, 90 * 24 * time.Hour, 0, true}, // kasni sat ovog računala
+		{3 * time.Hour, 0, 3*time.Hour - time.Second, true},
+		{3 * time.Hour, 0, 3*time.Hour - 2*time.Millisecond, false},
+		{3 * time.Hour, 0, 30 * time.Hour, false},
+		{3 * time.Hour, 3 * time.Hour, 3*time.Hour - 2*time.Millisecond, true},
+	} {
+		v := verzijaProbe(oznakaVremena(sada.Add(p.oznaka), 1), "cvor-a", "z")
+		v.CreatedAt = sada.Add(p.nastala)
+		if p.prethodna != 0 {
+			v.Supersedes = oznakaVremena(sada.Add(p.prethodna), 2)
+		}
+		if n := satIdeNaprijed(v, sada); n != p.naprijed {
+			t.Errorf("%+v: %v", p, n)
+		}
 	}
 }
