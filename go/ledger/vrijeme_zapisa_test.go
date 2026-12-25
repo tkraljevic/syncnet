@@ -112,7 +112,7 @@ func TestVlastitaSVremenomIspred(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer tx.Rollback() //nolint:errcheck // nakon Commita ne radi ništa
+		defer tx.Rollback() // nakon Commita ne radi ništa
 		if _, err := rec.Record(t.Context(), tx, "proba", "z", map[string]any{"kad": kad}); err != nil {
 			return err
 		}

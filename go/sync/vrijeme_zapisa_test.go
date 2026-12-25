@@ -74,7 +74,7 @@ func vrsnjakBezPravila(t *testing.T, s, pozivatelj *Service) string {
 	redci := bufio.NewReader(izlaz)
 	t.Cleanup(func() {
 		defer otkazi()
-		ulaz.Close() //nolint:errcheck // time vršnjak stane
+		ulaz.Close() // time vršnjak stane
 		ostatak, _ := io.ReadAll(redci)
 		if err := cmd.Wait(); err != nil {
 			t.Errorf("vršnjak: %v\n%s", err, ostatak)
