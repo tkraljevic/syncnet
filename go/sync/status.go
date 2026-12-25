@@ -274,8 +274,12 @@ func (s *Service) syncPeers(ctx context.Context, list []Peer) map[string]IshodRa
 	slots := make(chan struct{}, 4)
 	for _, p := range list {
 		wg.Add(1)
+		_, vec := s.uRazmjeni.LoadOrStore(p.NodeID, true)
 		go func(p Peer) {
 			defer wg.Done()
+			if !vec {
+				defer s.uRazmjeni.Delete(p.NodeID)
+			}
 			slots <- struct{}{}
 			defer func() { <-slots }()
 			applied, sent, krugova, err := s.razgovoriZaRedom(ctx, p.NodeID)
@@ -292,7 +296,8 @@ func (s *Service) syncPeers(ctx context.Context, list []Peer) map[string]IshodRa
 	return out
 }
 
-// SyncDue je krug automatske sinkronizacije: svi kojima je red
+// SyncDue je krug automatske sinkronizacije: svi kojima je red, osim onih s
+// kojima razmjena još traje
 func (s *Service) SyncDue(ctx context.Context) map[string]IshodRazmjene {
 	list, err := s.ListPeers(ctx)
 	if err != nil {
@@ -302,7 +307,7 @@ func (s *Service) SyncDue(ctx context.Context) map[string]IshodRazmjene {
 	now := time.Now().UTC()
 	var pick []Peer
 	for _, p := range list {
-		if due(p, states[p.NodeID], s.interval(), now) {
+		if _, traje := s.uRazmjeni.Load(p.NodeID); !traje && due(p, states[p.NodeID], s.interval(), now) {
 			pick = append(pick, p)
 		}
 	}

@@ -151,6 +151,9 @@ type Service struct {
 	// korakTece: razgovori u kojima je dodatni korak javio da ima još
 	// (korak_razgovora.go); josKoraka isto po čvoru, iz zadnjeg SyncWith
 	korakTece sync.Map // *razmjena.Conn → bool
+	// uRazmjeni: čvorovi s kojima syncPeers još razmjenjuje ili im čeka red;
+	// automatski krug ih ne zove ponovno (SyncDue)
+	uRazmjeni sync.Map // nodeID → bool
 	josKoraka sync.Map // nodeID → bool
 	// korak je prijavljeni dodatni korak razgovora (PrijaviKorak); nil bez
 	// prijave
@@ -2168,6 +2171,10 @@ func (s *Service) RunAutoSync(ctx context.Context, every time.Duration) {
 	defer prva.Stop()
 	t := time.NewTicker(every)
 	defer t.Stop()
+	// Krug ne čeka prethodni: prva razmjena sporom vezom traje satima, a
+	// ostali čvorovi dotad moraju dobivati promjene
+	var krugovi sync.WaitGroup
+	defer krugovi.Wait()
 	for {
 		select {
 		case <-ctx.Done():
@@ -2175,8 +2182,10 @@ func (s *Service) RunAutoSync(ctx context.Context, every time.Duration) {
 		case <-prva.C:
 		case <-t.C:
 		}
-		s.posao(ctx, PosaoSlanje, func(ctx context.Context) {
-			s.zapisiIshode(PovodKrug, s.SyncDue(ctx))
+		krugovi.Go(func() {
+			s.posao(ctx, PosaoSlanje, func(ctx context.Context) {
+				s.zapisiIshode(PovodKrug, s.SyncDue(ctx))
+			})
 		})
 	}
 }
