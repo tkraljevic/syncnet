@@ -675,3 +675,37 @@ func TestVerzijaUTransakciji(t *testing.T) {
 		t.Error("prekinuto čitanje")
 	}
 }
+
+// Zapis nastao na laptopu ured je obrisao, pa laptop obriše kanal i upiše
+// svoje brisanje ispred uredova. Zapis je obrisan i po jednom i po drugom, pa
+// se to ni na jednom računalu ne vodi kao ispravak koji se ne vidi.
+func TestVlastitoBrisanjeNijeNestaoIspravak(t *testing.T) {
+	laptop, ured := potpisaniCvor(t, "laptop-a"), potpisaniCvor(t, "cvor-ured")
+	upisiOvdje(t, laptop, "dezurstva", "d1", `{"tko":"ana"}`)
+	prenesi(t, laptop, ured)
+	time.Sleep(5 * time.Millisecond)
+	uredovo := obrisiOvdje(t, ured, "dezurstva", "d1", `{"tko":"iva"}`)
+	prenesi(t, ured, laptop)
+	obrisiKanal(t, laptop, kanalSpomenika)
+	svoje := zadnjaU(t, laptop, "dezurstva", "d1")
+	if !svoje.Archived || svoje.VersionID >= uredovo || svoje.Supersedes != uredovo {
+		t.Fatalf("laptop nije upisao svoje brisanje ispred uredova %s: %+v", uredovo, svoje)
+	}
+	upisiOvdje(t, laptop, "dezurstva", "d2", `{"tko":"ana"}`) // da svoje nije zadnje u kanalu
+	prenesi(t, laptop, ured)
+	prenesi(t, ured, laptop)
+	for _, s := range []*Service{laptop, ured} {
+		if v := zadnjaU(t, s, "dezurstva", "d1"); v.VersionID != uredovo {
+			t.Fatalf("%s: zadnje nije uredovo brisanje: %+v", s.node.ID, v)
+		}
+		if n, err := s.rec.NepregledaniIspravci(ctxRub); err != nil || len(n) != 0 {
+			t.Errorf("%s: nestalih ispravaka %d, %v", s.node.ID, len(n), err)
+		}
+		if n, err := s.rec.NepregledanihUKanalu(ctxRub, s.db, kanalSpomenika); err != nil || n != 0 {
+			t.Errorf("%s: u kanalu ih je %d, %v", s.node.ID, n, err)
+		}
+		if err := s.rec.DeleteVersion(ctxRub, svoje.VersionID); err != nil {
+			t.Errorf("%s: brisanje iz knjige: %v", s.node.ID, err)
+		}
+	}
+}

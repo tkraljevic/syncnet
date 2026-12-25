@@ -15,7 +15,9 @@ import (
 // (OznaciPregledanim), ne brišu ga Compact ni DeleteVersion; ništa ga ne
 // vraća samo. PurgeChannel briše i njega, a aplikacija prije toga može
 // pitati koliko ih je (NepregledanihUKanalu). Kad zapis dobije noviju
-// verziju ili zamijenjena ode iz knjige, ispravak više nije nestao.
+// verziju ili zamijenjena ode iz knjige, ispravak više nije nestao. Brisanje
+// koje je stalo ispred drugog brisanja istog zapisa nije nestalo, jer je
+// zapis ionako obrisan. Takvo namjerno piše i ArchiveNakon.
 
 // ErrNepregledanIspravak: verzija je nestao ispravak koji nitko nije
 // pregledao, pa se ne briše
@@ -39,7 +41,8 @@ const tablicaPregledanih = `CREATE TABLE IF NOT EXISTS pregledani_ispravci (
 // je zapis u međuvremenu ponovno upisan. Prvi dio uvjeta ima svoj indeks
 // (idx_versions_nestale).
 func nestao(t string) string {
-	return t + `.supersedes > ` + t + `.version_id AND ` + t + `.supersedes = ` + zadnjaZapisa(t)
+	return t + `.supersedes > ` + t + `.version_id AND ` + t + `.supersedes = ` + zadnjaZapisa(t) + `
+		AND NOT (` + t + `.archived = 1 AND EXISTS (SELECT 1 FROM record_versions b WHERE b.version_id = ` + t + `.supersedes AND b.archived = 1))`
 }
 
 // nepregledan je uvjet nestao bez ispravaka koji su označeni pregledanima
