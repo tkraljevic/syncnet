@@ -265,6 +265,8 @@ func razlogZauvijek(zasto error) string {
 		return RazlogKrivPotpis
 	case errors.Is(zasto, ledger.ErrVrijemeIzvan):
 		return RazlogVrijemeIzvan
+	case errors.Is(zasto, ledger.ErrZapisIspredOznake):
+		return RazlogZapisIspred
 	}
 	return ""
 }

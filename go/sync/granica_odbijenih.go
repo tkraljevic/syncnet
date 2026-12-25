@@ -45,7 +45,6 @@ package sync
 
 import (
 	"context"
-	"errors"
 	"maps"
 	"sync"
 	"time"
@@ -261,9 +260,10 @@ func (o *pamcenjeOdbijenih) upisi(kljuc string, ograda stanjeOgrade, sad time.Ti
 // odbaci zapamti verziju koju je odbila ograda prihvata u kanalu koji ovaj
 // čvor prati (zaUpis) ili koja ne ulazi nikad (preskociNeispravne).
 // Neispravna (ledger.Neispravnost) ne ulazi, jer se na njezinu oznaku ne
-// može osloniti; iznimka je ona kojoj ne valja samo vrijeme nastanka.
+// može osloniti; iznimka je ona kojoj je oznaka u redu
+// (ledger.NeispravnaSOznakom).
 func (r *razgovorSCvorom) odbaci(v ledger.Version) {
-	if zasto := ledger.Neispravnost(v); zasto != nil && !errors.Is(zasto, ledger.ErrVrijemeIzvan) {
+	if zasto := ledger.Neispravnost(v); zasto != nil && !ledger.NeispravnaSOznakom(zasto) {
 		return
 	}
 	if r.odbijeno == nil {

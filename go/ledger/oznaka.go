@@ -32,6 +32,7 @@ var (
 	ErrVlastitaUnaprijed = errors.New("nosi ime ovog računala, a vrijeme u oznaci je ispred njegova sata")
 	ErrOblikAutora       = errors.New("ima znak | u imenu autora ili kanala")
 	ErrVrijemeIzvan      = errors.New("ima vrijeme nastanka izvan godina od 1. do 9999.")
+	ErrZapisIspredOznake = errors.New("nosi zapis s vremenom predaleko ispred vremena u oznaci")
 )
 
 // IspravnaOznaka javlja je li oznaka verzije u obliku koji upisuje ovaj
@@ -49,7 +50,10 @@ func IspravnaOznaka(id string) bool {
 // Neispravnost je razlog zbog kojeg knjiga verziju ne prima (Ispravna),
 // ili nil. Znak | dijeli autora od kanala u ključu granice (FrontierKey),
 // pa ga ni ime autora ni kanal ne smiju imati: imena računala i kanali koje
-// program daje ga nemaju.
+// program daje ga nemaju. Zadnja dva razloga su kod verzije kojoj je oznaka u
+// redu (NeispravnaSOznakom): vrijeme nastanka izvan godina i, za vrstu zapisa
+// koja u sadržaju nosi svoje vrijeme, to vrijeme više od NajviseUnaprijed ispred
+// vremena u oznaci (PostaviVrijemeZapisa).
 func Neispravnost(v Version) error {
 	switch {
 	case v.VersionID == "" || v.Entity == "" || v.EntityID == "":
@@ -60,8 +64,17 @@ func Neispravnost(v Version) error {
 		return ErrOblikAutora
 	case !IspravnoVrijeme(v.CreatedAt):
 		return ErrVrijemeIzvan
+	case ispredOznake(v):
+		return ErrZapisIspredOznake
 	}
 	return nil
+}
+
+// NeispravnaSOznakom javlja je li razlog iz Neispravnost ili ProvjeriPrimljenu
+// takav da verzija ne ulazi nikad, a oznaka joj je u redu. Takvu primatelj
+// smije zapamtiti kao odbijenu.
+func NeispravnaSOznakom(zasto error) bool {
+	return errors.Is(zasto, ErrVrijemeIzvan) || errors.Is(zasto, ErrZapisIspredOznake)
 }
 
 // IspravnoVrijeme javlja je li t u UTC-u u godinama od 1. do 9999. Samo
@@ -126,11 +139,11 @@ func Sada() time.Time {
 // (ovajCvor) ne smije biti ni malo ispred sata, jer ju je napisalo samo ovo
 // računalo, svojim satom. Starija takva verzija prolazi: tako se računalo
 // koje je izgubilo bazu vrati na svoje zapise iz mreže ili iz arhive.
-// ErrVrijemeIzvan javlja tek kad je oznaka u redu: takva verzija ne ulazi
-// nikad, pa je primatelj smije zapamtiti kao odbijenu.
+// Razlog iz NeispravnaSOznakom javlja tek kad je oznaka u redu i po satu:
+// takva verzija ne ulazi nikad, pa je primatelj smije zapamtiti kao odbijenu.
 func ProvjeriPrimljenu(v Version, ovajCvor string, sada time.Time) error {
 	zasto := Neispravnost(v)
-	if zasto != nil && !errors.Is(zasto, ErrVrijemeIzvan) {
+	if zasto != nil && !NeispravnaSOznakom(zasto) {
 		return zasto
 	}
 	t, _ := VrijemeOznake(v.VersionID)
@@ -154,8 +167,9 @@ var globOznake = func() string {
 
 // NeispravneUKnjizi su verzije u knjizi ovog računala koje razmjena ne bi
 // primila: oznaka nije ispravnog oblika, vrijeme u njoj je više od
-// najviseIzaPrethodne ispred sada, ime autora ili kanal imaju znak |, ili
-// se vrijeme nastanka ne da pročitati. Takve su mogle ući prije nego što je
+// najviseIzaPrethodne ispred sada, ime autora ili kanal imaju znak |,
+// vrijeme nastanka se ne da pročitati, ili je vrijeme u sadržaju daleko ispred
+// oznake (PostaviVrijemeZapisa). Takve su mogle ući prije nego što je
 // razmjena to provjeravala. Verzija ispred sata do te granice nije
 // neispravna nego čeka svoje vrijeme: može biti i ispravak zapisa napisan
 // iza takve verzije (izaZadnjih). Vraća broj i do najvise primjera, redom
@@ -277,8 +291,8 @@ func neispravneIz(ctx context.Context, db citac, sada time.Time, svaka func(Vers
 	granica := oznakaZa(sada.Add(NajviseUnaprijed))
 	rows, err := db.QueryContext(ctx, `SELECT `+columns+` FROM record_versions
 		WHERE version_id NOT GLOB ? OR version_id > ? OR instr(node_id, '|') > 0 OR instr(channel, '|') > 0
-			OR `+izvanGodina+`
-		ORDER BY version_id`, globOznake, granica)
+			OR `+izvanGodina+` OR entity IN (SELECT value FROM json_each(?))
+		ORDER BY version_id`, globOznake, granica, entitetiSVremenom())
 	if err != nil {
 		return fmt.Errorf("greška pri čitanju verzija: %w", err)
 	}
@@ -321,8 +335,8 @@ func uvjetGranice(sada time.Time) (string, []any) {
 // verzijama granice (uvjetGranice), s argumentima. Sažimanje i
 // prorjeđivanje čuvaju i nju, uz najveću verziju ključa: bez nje bi granica
 // pala, a druga strana bi tu verziju slala natrag svakom razmjenom.
-func najveceUGranici() (string, []any) {
-	uvjet, args := uvjetGranice(Sada())
+func najveceUGranici(ispred string) (string, []any) {
+	uvjet, args := uvjetPrimanja(Sada(), ispred)
 	return `(` + najviseGranice("najvisa", uvjet) + `)`, args
 }
 
@@ -332,8 +346,8 @@ func najveceUGranici() (string, []any) {
 // zadnju: kad je zadnja iz budućnosti, brisanje neispravnih je obriše, pa bez
 // ove zapisa u knjizi više ne bi bilo. Vrijeme je po satu računala, a ne po
 // Sada, jer po njemu mjeri i ObrisiNeispravne, a Sada može biti ispred.
-func zadnjaPrimljiva(redak string) (string, []any) {
-	uvjet, args := uvjetGranice(time.Now())
+func zadnjaPrimljiva(redak, ispred string) (string, []any) {
+	uvjet, args := uvjetPrimanja(time.Now(), ispred)
 	return `(SELECT MAX(z.version_id) FROM record_versions z
 		WHERE z.entity = ` + redak + `.entity AND z.entity_id = ` + redak + `.entity_id AND ` + uvjet + `)`, args
 }

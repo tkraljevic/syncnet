@@ -25,7 +25,9 @@ import (
 // potpis ne pokriva (nepoznata polja, zona vremena, zapis potpisa): po njemu
 // se zna da je zapis već u knjizi.
 //
-// Bez sadržaja zapis ne vrijedi.
+// Bez sadržaja zapis ne vrijedi. Ne vrijedi ni dok mu je vrijeme
+// (ledger.PostaviVrijemeZapisa) predaleko ispred ovog sata: verzija koju bi
+// ovo računalo sad napisalo bila bi neispravna.
 //
 // Smije gledati samo v.EntityID, v.Archived i v.Payload: autor verzije, njezino
 // vrijeme i oznaka nisu provjereni. Koji ključevi vrijede, odlučuje
@@ -128,6 +130,9 @@ func (s *Service) sadrzajSamostalnog(ctx context.Context, v ledger.Version) stri
 	}
 	b, err := json.Marshal(sadrzaj)
 	if err != nil {
+		return ""
+	}
+	if v.Payload = b; ledger.ZapisIspred(v, ledger.Sada()) {
 		return ""
 	}
 	return string(b)

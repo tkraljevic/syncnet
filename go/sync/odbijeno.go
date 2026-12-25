@@ -56,6 +56,7 @@ const (
 	RazlogNovijaShema       = "novija-shema"
 	RazlogKrivPotpis        = "kriv-potpis"
 	RazlogVrijemeIzvan      = "vrijeme-izvan" // vrijeme nastanka se ne da upisati ni pročitati
+	RazlogZapisIspred       = "zapis-ispred"  // vrijeme u sadržaju daleko je ispred vremena u oznaci
 	RazlogPrevelikaPoruka   = "prevelika-poruka"
 	cuvajOdbijenoDana       = 30
 	kvaroviOdbijenogUnatrag = 24 * time.Hour

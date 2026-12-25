@@ -36,6 +36,7 @@ var (
 	bezPrijenosa = map[string]bool{}            // entiteti kojima se polja ne prenose
 	umirovljena  = map[string]map[string]bool{} // entitet → polja koja je program namjerno ukinuo
 	poznatiEnt   = map[string]bool{}            // entiteti koje program zna; prazno znači sve
+	vremena      = map[string]VrijemeZapisa{}   // entiteti koji u sadržaju nose svoje vrijeme
 )
 
 // PostaviShemu zadaje shemu entiteta. Podiže se samo kad stariji program
