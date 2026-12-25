@@ -74,10 +74,10 @@ func jsonPopis(popis []string) string {
 // neispravne po vremenu u sadržaju. Mogle su ući prije nego što je knjiga to
 // provjeravala. Upit ih sam ne prepozna, pa ih sažimanje i brisanje dobiju
 // popisom. Bez vrsta s vremenom knjigu ne čita.
-func (r *Recorder) oznakeIspred(ctx context.Context) (string, error) {
+func (r *Recorder) oznakeIspred(ctx context.Context, db citac) (string, error) {
 	oznake := []string{}
 	if vrste := entitetiSVremenom(); vrste != "[]" {
-		verzije, err := r.query(ctx, `SELECT `+columns+` FROM record_versions
+		verzije, err := r.citajVerzije(ctx, db, `SELECT `+columns+` FROM record_versions
 			WHERE entity IN (SELECT value FROM json_each(?))`, vrste)
 		if err != nil {
 			return "", fmt.Errorf("vrijeme u zapisima: %w", err)

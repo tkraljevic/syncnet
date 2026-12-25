@@ -159,7 +159,11 @@ func TestSazimanjeCuvaNavedeneZapise(t *testing.T) {
 	if _, err := db.Exec(`UPDATE record_versions SET created_at = ?`, time.Now().AddDate(0, 0, -200)); err != nil {
 		t.Fatal(err)
 	}
-	n, err := rec.CompactOsim(ctx, time.Now().AddDate(0, 0, -90), []string{"st-1", "st-3"})
+	rok, cuvaj := time.Now().AddDate(0, 0, -90), []string{"st-1", "st-3"}
+	if n, err := rec.CompactableIn(ctx, db, rok, cuvaj); err != nil || n != 1 {
+		t.Fatalf("pregled: za brisanje %d, %v", n, err)
+	}
+	n, err := rec.CompactOsim(ctx, rok, cuvaj)
 	if err != nil || n != 1 {
 		t.Fatalf("sažimanje: obrisano %d, %v", n, err)
 	}
@@ -171,6 +175,43 @@ func TestSazimanjeCuvaNavedeneZapise(t *testing.T) {
 	db.Close()
 	if _, err := rec.CompactOsim(ctx, time.Now(), nil); err == nil {
 		t.Error("sažimanje zatvorene baze nije javilo grešku")
+	}
+}
+
+// Pregled u transakciji broji i ono što je ona već upisala, i za vrstu koja
+// nosi svoje vrijeme, a poslije odustajanja opet staro stanje
+func TestPregledSazimanjaUTransakciji(t *testing.T) {
+	vrijemeProbe(t)
+	db := openTestDB(t)
+	db.SetMaxOpenConns(1) // čitanje mimo transakcije stalo bi do isteka roka
+	ctx, prekini := context.WithTimeout(t.Context(), 20*time.Second)
+	defer prekini()
+	rec := New(db, "cvor-a")
+	uVremenu(t, rec, "laptop-b", "z", `{}`, false, time.Now().Add(-time.Hour))
+	uVremenu(t, rec, "laptop-b", "z2", `{}`, false, time.Now().Add(-time.Minute))
+	rok := time.Now().Add(time.Hour)
+	tx, err := db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if n, err := rec.CompactableIn(ctx, tx, rok, nil); err != nil || n != 0 {
+		t.Fatalf("prije upisa: %d, %v", n, err)
+	}
+	if _, err := rec.Record(ctx, tx, "proba", "z", map[string]string{}); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := rec.CompactableIn(ctx, tx, rok, nil); err != nil || n != 1 {
+		t.Errorf("u transakciji: %d, %v", n, err)
+	}
+	if n, err := rec.CompactableIn(ctx, tx, rok, []string{"z"}); err != nil || n != 0 {
+		t.Errorf("uz zapis koji se čuva: %d, %v", n, err)
+	}
+	if err := tx.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := rec.Compactable(ctx, rok); err != nil || n != 0 {
+		t.Errorf("nakon odustajanja: %d, %v", n, err)
 	}
 }
 

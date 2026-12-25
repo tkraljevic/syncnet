@@ -48,7 +48,7 @@ func (r *Recorder) ObrisiSVerzijama(ctx context.Context, entity string, ids []st
 	if len(ids) == 0 {
 		return ukupno, nil
 	}
-	ispred, err := r.oznakeIspred(ctx)
+	ispred, err := r.oznakeIspred(ctx, r.db)
 	if err != nil {
 		return ukupno, fmt.Errorf("brisanje verzija (%s): %w", entity, err)
 	}

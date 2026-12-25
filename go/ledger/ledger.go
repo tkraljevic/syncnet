@@ -1012,7 +1012,7 @@ func (r *Recorder) Compact(ctx context.Context, olderThan time.Time, zadrzi ...Z
 // koji drži dva potpisa. Pravila zadrzi čuvaju i druge verzije entiteta
 // (ZadrziPo).
 func (r *Recorder) CompactOsim(ctx context.Context, olderThan time.Time, cuvaj []string, zadrzi ...ZadrziPo) (int64, error) {
-	uvjet, args, err := r.sazimljive(ctx, olderThan, cuvaj, zadrzi)
+	uvjet, args, err := r.sazimljive(ctx, r.db, olderThan, cuvaj, zadrzi)
 	if err != nil {
 		return 0, fmt.Errorf("sažimanje knjige: %w", err)
 	}
@@ -1026,12 +1026,19 @@ func (r *Recorder) CompactOsim(ctx context.Context, olderThan time.Time, cuvaj [
 
 // Compactable broji verzije koje bi Compact obrisao, za pregled prije radnje
 func (r *Recorder) Compactable(ctx context.Context, olderThan time.Time, zadrzi ...ZadrziPo) (int, error) {
+	return r.CompactableIn(ctx, r.db, olderThan, nil, zadrzi...)
+}
+
+// CompactableIn broji verzije koje bi uz isti popis cuvaj obrisao CompactOsim,
+// po stanju u transakciji pozivatelja: pregled tako vidi i ono što će upisati
+// sama radnja
+func (r *Recorder) CompactableIn(ctx context.Context, tx Execer, olderThan time.Time, cuvaj []string, zadrzi ...ZadrziPo) (int, error) {
 	var n int
-	uvjet, args, err := r.sazimljive(ctx, olderThan, nil, zadrzi)
+	uvjet, args, err := r.sazimljive(ctx, tx, olderThan, cuvaj, zadrzi)
 	if err != nil {
 		return 0, err
 	}
-	err = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM record_versions WHERE `+uvjet, args...).Scan(&n)
+	err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM record_versions WHERE `+uvjet, args...).Scan(&n)
 	return n, err
 }
 
@@ -1056,12 +1063,12 @@ type ZadrziPo struct {
 // verzije zapisa koje se čuvaju cijele (cuvaj), ni zadnja verzija koju čuva
 // neko od pravila zadrzi (opet i zadnja koju bi razmjena danas primila), ni
 // nestao ispravak koji nitko nije pregledao
-func (r *Recorder) sazimljive(ctx context.Context, olderThan time.Time, cuvaj []string, zadrzi []ZadrziPo) (string, []any, error) {
-	ceka, err := nepregledan(ctx, r.db, "record_versions")
+func (r *Recorder) sazimljive(ctx context.Context, tx Execer, olderThan time.Time, cuvaj []string, zadrzi []ZadrziPo) (string, []any, error) {
+	ceka, err := nepregledan(ctx, tx, "record_versions")
 	if err != nil {
 		return "", nil, err
 	}
-	ispred, err := r.oznakeIspred(ctx)
+	ispred, err := r.oznakeIspred(ctx, tx)
 	if err != nil {
 		return "", nil, err
 	}
@@ -1197,7 +1204,7 @@ func (r *Recorder) Recent(ctx context.Context, entities []string, prije string, 
 // spomenika zakašnjeli čvor još može obrisani zapis vratiti; zato samo pri
 // čišćenju testnog čvora.
 func (r *Recorder) PurgeArchived(ctx context.Context) (int64, error) {
-	ispred, err := r.oznakeIspred(ctx)
+	ispred, err := r.oznakeIspred(ctx, r.db)
 	if err != nil {
 		return 0, fmt.Errorf("brisanje spomenika: %w", err)
 	}
@@ -1213,7 +1220,7 @@ func (r *Recorder) PurgeArchived(ctx context.Context) (int64, error) {
 // SpomeniciZaBrisanje broji spomenike koje bi PurgeArchived obrisao, za
 // gumb u Održavanju baze
 func (r *Recorder) SpomeniciZaBrisanje(ctx context.Context) (int, error) {
-	ispred, err := r.oznakeIspred(ctx)
+	ispred, err := r.oznakeIspred(ctx, r.db)
 	if err != nil {
 		return 0, err
 	}
@@ -1284,7 +1291,7 @@ func stanjeZaBrisanje(versionID, ispred string) (string, []any) {
 func (r *Recorder) DeleteVersion(ctx context.Context, versionID string) error {
 	var archived, zadnjaZapisa, zadnjaAutora bool
 	var kanal string
-	ispred, err := r.oznakeIspred(ctx)
+	ispred, err := r.oznakeIspred(ctx, r.db)
 	if err != nil {
 		return fmt.Errorf("čitanje verzije za brisanje: %w", err)
 	}
@@ -1337,7 +1344,7 @@ func zadnjaVerzijaSeNeBrise(arhivirana bool) error {
 // svojoj bazi prognoza). Granica razmjene ostaje: zadnja verzija svakog
 // autora u svakom kanalu se ne briše, pa se obrisano ne vraća natrag.
 func (r *Recorder) Prorijedi(ctx context.Context, entity string, olderThan time.Time) (int64, error) {
-	ispred, err := r.oznakeIspred(ctx)
+	ispred, err := r.oznakeIspred(ctx, r.db)
 	if err != nil {
 		return 0, fmt.Errorf("prorjeđivanje knjige (%s): %w", entity, err)
 	}
@@ -1360,7 +1367,7 @@ func (r *Recorder) Prorijedi(ctx context.Context, entity string, olderThan time.
 // povijest ne treba (kazalo arhive: vrijedi samo zadnje izdanje letve). Zadnja
 // verzija svakog autora u svakom kanalu ostaje, pa se granica ne pomiče.
 func (r *Recorder) ProrijediZamijenjene(ctx context.Context, entity string) (int64, error) {
-	ispred, err := r.oznakeIspred(ctx)
+	ispred, err := r.oznakeIspred(ctx, r.db)
 	if err != nil {
 		return 0, fmt.Errorf("prorjeđivanje zamijenjenih (%s): %w", entity, err)
 	}
