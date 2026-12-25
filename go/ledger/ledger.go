@@ -124,6 +124,7 @@ func SplitFrontierKey(key string) (nodeID, channel string) {
 type Execer interface {
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
 }
 
 // Recorder upisuje verzije u ime jednog čvora
@@ -290,18 +291,18 @@ func (r *Recorder) upisi(ctx context.Context, tx Execer, channel, entity, entity
 		return "", fmt.Errorf("sadržaj verzije se ne može zapisati: %w", err)
 	}
 
-	supersedes, prethodna, err := r.prethodnica(ctx, tx, entity, entityID, potpisan)
+	prethodna, err := r.prethodnica(ctx, tx, entity, entityID, potpisan)
 	if err != nil {
 		return "", err
 	}
-	body = spojiNepoznata(entity, prethodna, body, payload)
+	body = spojiNepoznata(entity, prethodna.Payload, body, payload)
 
 	id, err := r.novaOznaka(ctx, tx, channel, entity, entityID, nakon)
 	if err != nil {
 		return "", err
 	}
 
-	v := Version{VersionID: id, Entity: entity, EntityID: entityID, NodeID: r.nodeID, Supersedes: supersedes,
+	v := Version{VersionID: id, Entity: entity, EntityID: entityID, NodeID: r.nodeID, Supersedes: prethodna.VersionID,
 		Archived: archived, Payload: body, CreatedAt: time.Now().UTC(), SchemaVersion: ShemaEntiteta(entity), Channel: channel}
 	if err := r.upisiVlastitu(ctx, tx, v); err != nil {
 		return "", err
@@ -309,32 +310,26 @@ func (r *Recorder) upisi(ctx context.Context, tx Execer, channel, entity, entity
 	return id, nil
 }
 
-// prethodnica je zadnja verzija zapisa u knjizi, bilo čijeg čvora: nova je
-// zamjenjuje i iz nje prepisuje polja koja ovaj program ne poznaje. Zapis
-// koji je zadnji izmijenio noviji program ovaj ne smije prepisati, pa je to
+// prethodnica je verzija na koju se nastavlja nova (prethodnaVerzija): nova je
+// zamjenjuje i iz nje prepisuje polja koja ovaj program ne poznaje. Verziju
+// koju je napisao noviji program ovaj ne smije prepisati, pa je to
 // NovijaShemaError, osim za zapis koji vrijedi po vlastitom potpisu
-// (RecordPotpisan). Verzija čije se vrijeme nastanka ne da pročitati ne broji
-// se (UvjetVremena).
-func (r *Recorder) prethodnica(ctx context.Context, tx Execer, entity, entityID string, potpisan bool) (oznaka string, sadrzaj []byte, err error) {
-	var shema int
-	err = tx.QueryRowContext(ctx, `
-		SELECT version_id, payload, schema_version FROM record_versions
-		WHERE entity = ? AND entity_id = ? AND NOT `+izvanGodina+`
-		ORDER BY version_id DESC LIMIT 1
-	`, entity, entityID).Scan(&oznaka, &sadrzaj, &shema)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return "", nil, fmt.Errorf("greška pri traženju prethodne verzije: %w", err)
+// (RecordPotpisan).
+func (r *Recorder) prethodnica(ctx context.Context, tx Execer, entity, entityID string, potpisan bool) (Version, error) {
+	v, err := r.prethodnaVerzija(ctx, tx, entity, entityID)
+	if err != nil {
+		return Version{}, fmt.Errorf("greška pri traženju prethodne verzije: %w", err)
 	}
-	if lokalna := ShemaEntiteta(entity); !smijeIza(shema, lokalna, potpisan) {
-		return "", nil, &NovijaShemaError{Entity: entity, EntityID: entityID, Shema: shema, Lokalna: lokalna, Program: r.ImeAplikacije()}
+	if lokalna := ShemaEntiteta(entity); !smijeIza(v.SchemaVersion, lokalna, potpisan) {
+		return Version{}, &NovijaShemaError{Entity: entity, EntityID: entityID, Shema: v.SchemaVersion, Lokalna: lokalna, Program: r.ImeAplikacije()}
 	}
-	return oznaka, sadrzaj, nil
+	return v, nil
 }
 
 // SmijePisati vraća grešku zbog koje bi upis nove verzije zapisa pao na
 // prethodnoj: ErrNovijaShema kad ju je napisao noviji program
 func (r *Recorder) SmijePisati(ctx context.Context, tx Execer, entity, entityID string) error {
-	_, _, err := r.prethodnica(ctx, tx, entity, entityID, false)
+	_, err := r.prethodnica(ctx, tx, entity, entityID, false)
 	return err
 }
 
@@ -647,7 +642,13 @@ var errNecitljivoVrijeme = errors.New("vrijeme nastanka verzije ne da se pročit
 // vremenom preskoči i to jednom zapiše u dnevnik: zbog nje se inače ne bi
 // dala pročitati nijedna druga. Svaka druga greška čitanja ide pozivatelju.
 func (r *Recorder) query(ctx context.Context, query string, args ...any) ([]Version, error) {
-	rows, err := r.db.QueryContext(ctx, query, args...)
+	return r.citajVerzije(ctx, r.db, query, args...)
+}
+
+// citajVerzije je query kroz zadanu vezu: *sql.DB ili transakciju pozivatelja,
+// da se vidi i ono što je ona već upisala
+func (r *Recorder) citajVerzije(ctx context.Context, q citac, query string, args ...any) ([]Version, error) {
+	rows, err := q.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("greška pri čitanju verzija: %w", err)
 	}

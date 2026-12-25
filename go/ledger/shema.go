@@ -37,6 +37,7 @@ var (
 	umirovljena  = map[string]map[string]bool{} // entitet → polja koja je program namjerno ukinuo
 	poznatiEnt   = map[string]bool{}            // entiteti koje program zna; prazno znači sve
 	vremena      = map[string]VrijemeZapisa{}   // entiteti koji u sadržaju nose svoje vrijeme
+	prethodne    = map[string]Prethodna{}       // entiteti kojima nova verzija ne nastavlja uvijek zadnju
 )
 
 // PostaviShemu zadaje shemu entiteta. Podiže se samo kad stariji program

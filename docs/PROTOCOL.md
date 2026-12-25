@@ -1128,7 +1128,7 @@ No `payload`. `reason` and `kod` are in the envelope.
 | `entity` | text | record type |
 | `entity_id` | text | record identifier; it does not change (below, "Record identifier") |
 | `node_id` | text | author |
-| `supersedes` | text | the version this one replaced |
+| `supersedes` | text | the version this one replaced: the last one before it, or the one the application's rule picks |
 | `archived` | bool | the record is removed |
 | `payload` | JSON | the whole record as the application sees it |
 | `created_at` | time, RFC 3339 | the author's clock; informational only, not for order |
@@ -1524,6 +1524,12 @@ the clock, the order of receiving or data that only one computer holds.
 The same goes for one's own edit: an application that puts it on the
 surface outside the rule will show it on the author's computer even when
 it is below someone else's edit in the order.
+
+When under such a rule the last version does not count, a new version
+continues from the one that does. It names that one in `supersedes`, carries
+over from it the fields the program does not know, and checks its schema
+before the edit. The identifier of the new version must still come after all
+versions of the record.
 
 A rule does not create new versions: every computer would write its own,
 and they would conflict again. An application that builds the surface

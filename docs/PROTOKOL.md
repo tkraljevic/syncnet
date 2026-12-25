@@ -1029,7 +1029,7 @@ Bez `payload`. `reason` i `kod` su u omotnici.
 | `entity` | tekst | vrsta zapisa |
 | `entity_id` | tekst | oznaka zapisa; ne mijenja se (niže, „Oznaka zapisa”) |
 | `node_id` | tekst | autor |
-| `supersedes` | tekst | verzija koju je ova zamijenila |
+| `supersedes` | tekst | verzija koju je ova zamijenila: zadnja prije nje, ili ona koju izabere pravilo aplikacije |
 | `archived` | bool | zapis je uklonjen |
 | `payload` | JSON | cijeli zapis kako ga vidi aplikacija |
 | `created_at` | vrijeme, RFC 3339 | sat autora; samo obavijest, ne za poredak |
@@ -1397,6 +1397,11 @@ verzije stigle. Smije gledati samo verzije u knjizi, a ne sat, redoslijed
 primanja ni podatke koje drži samo jedno računalo. Isto vrijedi za
 vlastitu izmjenu: aplikacija koja je stavi na površinu mimo pravila
 pokazat će je na računalu autora i kad je u poretku ispod tuđe.
+
+Kad po takvom pravilu ne vrijedi zadnja verzija, nova se nastavlja na onu
+koja vrijedi. Nju upisuje u `supersedes`, iz nje prenosi polja koja program
+ne poznaje i njezinu shemu gleda prije izmjene. Oznaka nove i dalje mora
+doći iza svih verzija zapisa.
 
 Pravilo ne stvara nove verzije: svako računalo napisalo bi svoju, i one
 bi se opet sukobile. Aplikacija koja površinu slaže iz povijesti mora reći
