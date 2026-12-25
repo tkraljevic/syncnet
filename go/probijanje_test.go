@@ -273,6 +273,90 @@ func TestQUICUPokusaju(t *testing.T) {
 	}
 }
 
+// Dok QUIC ide na adresu koja nije potpisani kandidat, prvi potpisani
+// kandidat koji se javi zapamti se i dođe na red u istom pokušaju: odmah
+// kad taj QUIC ne uspije, a najkasnije 2 s od njegova početka.
+func TestKandidatUsredQUICa(t *testing.T) {
+	pocetak := t0.Add(time.Second)
+	tudja := Valjan{Adresa: netip.MustParseAddrPort("203.0.113.9:4713"), Kad: pocetak}
+	kandidat := func(kad time.Time) Dogadjaj {
+		return Valjan{Adresa: javnaProbe, Kandidat: true, Kad: kad}.Dogadjaj()
+	}
+	drugi := Valjan{Adresa: lanProbe, Kandidat: true, Lokalni: true, Kad: pocetak.Add(200 * time.Millisecond)}.Dogadjaj()
+	pao := Dogadjaj{Vrsta: DogadjajQUIC, Sad: pocetak.Add(300 * time.Millisecond)}
+	p := p0(t, odzivProbe(natLak, javniKandidat))
+	kraj := p.Budjenje()
+	uz, _ := korak(t, p, tudja.Dogadjaj(), RadnjaQUIC)
+	if uz.Budjenje() != kraj {
+		t.Errorf("bez kandidata QUIC traje do %s", uz.Budjenje())
+	}
+	tudja.Adresa = netip.MustParseAddrPort("203.0.113.10:4713")
+	if q, _ := korak(t, uz, tudja.Dogadjaj()); q != uz {
+		t.Errorf("još jedna adresa izvan kandidata mijenja stanje: %+v", q)
+	}
+	q, _ := korak(t, uz, kandidat(pocetak.Add(100*time.Millisecond)))
+	if q.Faza != FazaQUIC || q.Budjenje() != pocetak.Add(2*time.Second) {
+		t.Fatalf("kandidat usred QUIC-a: %+v", q)
+	}
+	q, _ = korak(t, q, drugi) // ostaje prvi
+	nakon, r := korak(t, q, pao, RadnjaQUIC)
+	if r[0].Adresa != javnaProbe || nakon.Budjenje() != kraj {
+		t.Errorf("nakon neuspjeha %+v, %+v", r, nakon)
+	}
+	if n, _ := korak(t, nakon, drugi); n != nakon {
+		t.Errorf("QUIC na kandidata prekida drugi kandidat: %+v", n)
+	}
+	if n, _ := korak(t, nakon, pao); n.Faza != FazaUdara {
+		t.Errorf("nakon neuspjeha kandidata %+v", n)
+	}
+	korak(t, q, sat(pocetak.Add(2*time.Second-time.Millisecond)))
+	nakon, r = korak(t, q, sat(pocetak.Add(2*time.Second)), RadnjaPrekiniQUIC, RadnjaQUIC)
+	if r[1].Adresa != javnaProbe || nakon.Pokusaj != 1 || nakon.Budjenje() != kraj {
+		t.Errorf("nakon 2 s %+v, %+v", r, nakon)
+	}
+	// kandidat koji se javi nakon 2 s dolazi na red odmah
+	q, _ = korak(t, uz, kandidat(pocetak.Add(3*time.Second)))
+	korak(t, q, sat(pocetak.Add(3*time.Second)), RadnjaPrekiniQUIC, RadnjaQUIC)
+	// a rok od 2 s ne prelazi kraj pokušaja
+	kasna := tudja
+	kasna.Kad = kraj.Add(-time.Second)
+	kasno, _ := korak(t, p, kasna.Dogadjaj(), RadnjaQUIC)
+	if kasno, _ = korak(t, kasno, kandidat(kraj.Add(-900*time.Millisecond))); kasno.Budjenje() != kraj {
+		t.Errorf("QUIC pred kraj pokušaja traje do %s", kasno.Budjenje())
+	}
+	// na kraju pokušaja ide idući, a zapamćeni kandidat ne prelazi u njega
+	q, r = korak(t, q, sat(kraj), RadnjaPrekiniQUIC, RadnjaSinkro, RadnjaUdaraj)
+	tudja.Kad = r[2].Od
+	q, _ = korak(t, q, tudja.Dogadjaj(), RadnjaQUIC)
+	if q, _ = korak(t, q, Dogadjaj{Vrsta: DogadjajQUIC, Sad: tudja.Kad.Add(time.Second)}); q.Faza != FazaUdara || q.Pokusaj != 2 {
+		t.Errorf("u 2. pokušaju %+v", q)
+	}
+}
+
+// Dok se čeka lokalni, potpisani javni kandidat zamijeni adresu koja nije
+// kandidat, a obrnuto ne.
+func TestKandidatDokSeCekaLokalni(t *testing.T) {
+	kad := t0.Add(time.Second)
+	kandidat := Valjan{Adresa: javnaProbe, Kandidat: true, Kad: kad}.Dogadjaj()
+	tudja := Valjan{Adresa: netip.MustParseAddrPort("203.0.113.9:4713"), Kad: kad}.Dogadjaj()
+	for ime, redom := range map[string][2]Dogadjaj{"kandidat drugi": {tudja, kandidat}, "kandidat prvi": {kandidat, tudja}} {
+		p := p0(t, odzivProbe(natLak, javniKandidat, lokalniKandidat))
+		p, _ = korak(t, p, redom[0])
+		p, _ = korak(t, p, redom[1])
+		p, r := korak(t, p, sat(kad.Add(500*time.Millisecond)), RadnjaQUIC)
+		if r[0].Adresa != javnaProbe {
+			t.Errorf("%s: QUIC na %s", ime, r[0].Adresa)
+		}
+		if n, _ := korak(t, p, Valjan{Adresa: lanProbe, Kandidat: true, Lokalni: true, Kad: kad.Add(time.Second)}.Dogadjaj()); n != p {
+			t.Errorf("%s: drugi kandidat mijenja QUIC na kandidata", ime)
+		}
+	}
+	p, _ := korak(t, p0(t, odzivProbe(natLak, javniKandidat, lokalniKandidat)), tudja)
+	if n, _ := korak(t, p, Valjan{Adresa: netip.MustParseAddrPort("203.0.113.10:4713"), Kad: kad}.Dogadjaj()); n != p {
+		t.Errorf("druga adresa izvan kandidata zamijeni prvu: %+v", n)
+	}
+}
+
 // Sinkro se prima samo za vlastitu sesiju, od druge strane, kod pozvanoga,
 // s pokušajem većim od zadnjeg i u granici: ponovljeni sinkro 1. pokušaja
 // nakon 2. se odbacuje. Sinkro usred QUIC-a prekida ga.

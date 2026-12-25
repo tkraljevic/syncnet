@@ -789,6 +789,13 @@ side offers a `lokalna` candidate and the first valid packet arrives from
 another address, the computer waits up to 500 ms for a packet from the
 local one.
 
+A valid packet may also arrive from an address that is not among the
+candidates. The computer then tries QUIC to it, but a candidate takes
+precedence: if it is heard from before that connection is established, it
+gets its turn in the same attempt, as soon as the connection fails and no
+later than 2 s after it started. At most 16 addresses of the other side are
+remembered, and among them there is room for every candidate.
+
 The rendezvous server forwards the message untouched and drops it when
 `od` is not the key of the connection it arrived on. When `za` is the key
 of the rendezvous server itself, the message is not forwarded: the

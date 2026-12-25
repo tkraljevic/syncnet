@@ -19,6 +19,8 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/quic-go/quic-go/testutils/simnet"
+
 	"github.com/tkraljevic/syncnet/go/nettest/natsim"
 )
 
@@ -640,4 +642,47 @@ func TestClanstvoIzVjerodajnica(t *testing.T) {
 			})
 		})
 	}
+}
+
+// Prvi valjan udarac stigne s adrese koja nije kandidat i na QUIC šuti:
+// kandidat koji se javi odmah nakon nje dođe na red u istom pokušaju, pa
+// sesija uspije u prvom.
+func TestKandidatNakonAdreseKojaSuti(t *testing.T) {
+	uMjehuru(t, func(t *testing.T) {
+		m := internetUdaraca(t)
+		suti := m.Racunalo(vrataX, natsim.PostavkeRacunala{})
+		defer suti.Close()
+		a, b, posta := javniPar(t, m)
+		posta.zadrziAko(func(pp PotpisanaPoruka) bool { // B kreće kasnije, pa ga A prvo čuje kroz odgovor
+			if pp.Vrsta != VrstaSinkro {
+				return false
+			}
+			posta.poruke.Go(func() {
+				time.Sleep(200 * time.Millisecond)
+				b.w.NaPoruku(pp)
+			})
+			return true
+		})
+		krenuo := make(chan struct{})
+		var jednom sync.Once
+		m.Promatraj(func(p simnet.Packet) {
+			if jeUdarac(p.Data) && p.From.String() == vrataA.String() {
+				jednom.Do(func() { close(krenuo) })
+			}
+		})
+		go func() {
+			<-krenuo
+			b.w.mu.Lock()
+			p := b.w.pripreme[PublicKeyString(a.kljuc)]
+			b.w.mu.Unlock()
+			posaljiSirovo(t, suti, p.x.Load().k.sastavi(vrstaUdarac, 40), vrataA)
+		}()
+		pocetak := time.Now()
+		s, err := a.w.Pripremi(t.Context(), b.kljuc)
+		provjeriPripremu(t, s, err, true, 1)
+		if proslo := time.Since(pocetak); proslo < rokNepotpisane || proslo > trajanjePokusaja {
+			t.Errorf("priprema je trajala %s, pa QUIC nije išao prvo na adresu koja šuti", proslo)
+		}
+		provjeriRazgovor(t, t.Context(), s, b.sesijaIz(t))
+	})
 }

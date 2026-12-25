@@ -16,7 +16,9 @@ package syncnet
 // dvostruki NAT). Ta adresa se pamti kao nova adresa druge strane i ulazi u
 // vrata za QUIC (Pusta, za ConnContext). Odgovor druge strane prima se samo
 // s adrese na koju je poslan udarac (po pionu). Bez valjanog udarca s neke
-// adrese na nju ne ide ništa.
+// adrese na nju ne ide ništa. Pamti se najviše 16 adresa druge strane, a
+// među njima za svakog potpisanog kandidata ostaje mjesto, i kad se prije
+// njega jave druge adrese.
 //
 // Prvi valjan paket sa svake adrese javlja se stroju probijanja (Valjani) u
 // svakom pokušaju iznova: tako idući pokušaj vidi i adrese koje su se javile
@@ -67,10 +69,11 @@ var ErrSesijaUdaraca = errors.New("sesija udaraca je već prijavljena na utični
 
 // Valjan je prvi valjan paket druge strane s jedne adrese
 type Valjan struct {
-	Adresa  netip.AddrPort
-	Lokalni bool // adresa je lokalni kandidat druge strane
-	Odgovor bool // stigao je odgovor na udarac ovog računala, a ne udarac
-	Kad     time.Time
+	Adresa   netip.AddrPort
+	Kandidat bool // adresa je potpisani kandidat druge strane
+	Lokalni  bool // adresa je lokalni kandidat druge strane
+	Odgovor  bool // stigao je odgovor na udarac ovog računala, a ne udarac
+	Kad      time.Time
 }
 
 // StanjeUdaraca su brojila jedne sesije
@@ -262,12 +265,28 @@ func (x *Udarci) prihvati(p primljeniUdarac) (byte, string) {
 		return 0, razlogUdarca[err]
 	case vrsta == vrstaOdgovor && !x.udareni[p.od]:
 		return 0, OdbijenAdresa
-	case !poznata && len(x.druge) >= najviseAdresaDruge:
+	case !poznata && !x.imaMjesta(p.od):
 		return 0, OdbijenPrevise
 	case !x.okno.primi(brojac):
 		return 0, OdbijenPonovljen
 	}
 	return vrsta, ""
+}
+
+// imaMjesta javlja stane li nova adresa među adrese druge strane.
+// Potpisani kandidat stane uvijek, a ostale adrese dok među 16 ostaje
+// mjesto za svakog kandidata koji se udara.
+func (x *Udarci) imaMjesta(a netip.AddrPort) bool {
+	if kandidat, _ := x.kandidat(a); kandidat {
+		return true
+	}
+	ostalih := 0
+	for _, d := range x.redom {
+		if kandidat, _ := x.kandidat(d); !kandidat {
+			ostalih++
+		}
+	}
+	return ostalih < najviseAdresaDruge-len(x.ciljevi)
 }
 
 // zapamti valjan paket: adresa ulazi u vrata za QUIC i među adrese druge
@@ -279,7 +298,8 @@ func (x *Udarci) zapamti(p primljeniUdarac, odgovor bool) {
 		x.redom = append(x.redom, p.od)
 	}
 	x.druge[p.od] = p.kad
-	x.javi(Valjan{Adresa: p.od, Lokalni: x.lokalni(p.od), Odgovor: odgovor, Kad: p.kad})
+	kandidat, lokalni := x.kandidat(p.od)
+	x.javi(Valjan{Adresa: p.od, Kandidat: kandidat, Lokalni: lokalni, Odgovor: odgovor, Kad: p.kad})
 	if !odgovor && !slices.Contains(x.naRedu, p.od) {
 		x.naRedu = append(x.naRedu, p.od)
 	}
@@ -300,9 +320,11 @@ func (x *Udarci) javi(v Valjan) {
 	}
 }
 
-// lokalni: adresa je lokalni kandidat druge strane
-func (x *Udarci) lokalni(a netip.AddrPort) bool {
-	return slices.ContainsFunc(x.ciljevi, func(c ciljUdarca) bool { return c.adresa == a && c.lokalni })
+// kandidat javlja je li adresa potpisani kandidat druge strane, i je li
+// lokalni
+func (x *Udarci) kandidat(a netip.AddrPort) (je, lokalni bool) {
+	i := slices.IndexFunc(x.ciljevi, func(c ciljUdarca) bool { return c.adresa == a })
+	return i >= 0, i >= 0 && x.ciljevi[i].lokalni
 }
 
 // posaljiNaRedu pošalje paket koji je na redu, kad granica pušta, i vrati
