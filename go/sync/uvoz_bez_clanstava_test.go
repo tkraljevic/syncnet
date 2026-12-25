@@ -66,6 +66,56 @@ func TestUvozArhiveBezClanstava(t *testing.T) {
 	}
 }
 
+// Knjiga se ne da pročitati baš kad uvoz gleda koje neispravne verzije već ima.
+// Uvoz stane s greškom i ne upiše ništa: inače bi ispravna, novija verzija
+// istog autora prešla preko neispravne, a ova ne bi bila zapisana kao odbijena.
+// Ponovljeni uvoz upiše ispravnu i zapiše odbijenu. Računalo je izvan mreže, jer
+// u mreži uvoz knjigu čita već zbog članstava i stane prije.
+func TestUvozArhiveKadSeKnjigaNeCita(t *testing.T) {
+	const kanal, autor = "ocitanja/16/2026", "staro-racunalo"
+	a := rubnaMreza(t, "ured-a")
+	b := rubniCvor(t, "laptop-novi")
+	kriva := potpisanaU(t, a.node.key, autor, kanal, "kriva")
+	kriva.Payload = []byte(`{"cm":2}`)
+	ispravna := potpisanaU(t, nil, autor, kanal, "ispravna")
+	if n, err := a.rec.Apply(ctxRub, []ledger.Version{kriva, ispravna}); n != 2 || err != nil {
+		t.Fatal(n, err)
+	}
+	put := filepath.Join(t.TempDir(), "arhiva.db")
+	if _, err := a.ExportFile(ctxRub, put, []string{kanal}); err != nil {
+		t.Fatal(err)
+	}
+	preimenuj := func(staro, novo string) {
+		t.Helper()
+		if _, err := b.db.Exec(`ALTER TABLE ` + staro + ` RENAME TO ` + novo); err != nil {
+			t.Fatal(err)
+		}
+	}
+	vrati := sync.OnceFunc(func() { preimenuj("sklonjena", "record_versions") })
+	// stanje ograde čita se odmah poslije te provjere: uvoz koji bi grešku
+	// prešutio odavde bi opet imao knjigu i upisao ispravnu verziju
+	b.PostaviStanjePrihvata(func() (uint64, time.Time) { vrati(); return 1, stalnoVrijeme })
+
+	preimenuj("record_versions", "sklonjena")
+	if rep, err := b.ImportFile(ctxRub, put); err == nil || rep.Applied != 0 {
+		t.Errorf("uvoz bez knjige: %d novih, %v", rep.Applied, err)
+	}
+	vrati()
+	if tragovi := tragoviUvoza(t, b); tragovi["record_versions"] != 0 || tragovi["rupe_knjige"] != 0 {
+		t.Errorf("uvoz koji je stao ostavio je trag: %v", tragovi)
+	}
+
+	if rep, err := b.ImportFile(ctxRub, put); err != nil || rep.Applied != 1 {
+		t.Errorf("ponovljeni uvoz: %d novih, %v", rep.Applied, err)
+	}
+	if procitaniRedak(t, b, ispravna.VersionID) == nil || procitaniRedak(t, b, kriva.VersionID) != nil {
+		t.Error("u knjizi mora biti samo ispravna verzija")
+	}
+	if k := rupeCvora(t, b)[ledger.FrontierKey(autor, kanal)]; !k.odbijeno.drziVerziju(kriva.VersionID) {
+		t.Errorf("neispravna verzija nije zapisana kao odbijena: %v", k)
+	}
+}
+
 // clanstvaNecitljiva sakrije tablicu članstava, pa čitanje padne; vrati je opet
 // pokaže
 func clanstvaNecitljiva(t *testing.T, s *Service) (vrati func()) {
