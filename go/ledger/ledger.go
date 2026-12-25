@@ -1321,7 +1321,7 @@ func (r *Recorder) DeleteVersion(ctx context.Context, versionID string) error {
 	if err != nil {
 		return fmt.Errorf("čitanje verzije za brisanje: %w", err)
 	}
-	ceka, err := jeNepregledan(ctx, r.db, versionID)
+	ceka, err := r.jeNepregledan(ctx, r.db, versionID)
 	if err != nil {
 		return fmt.Errorf("čitanje verzije za brisanje: %w", err)
 	}

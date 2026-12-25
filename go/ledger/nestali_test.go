@@ -148,10 +148,15 @@ func TestNepregledanihUKanalu(t *testing.T) {
 // Traženje nestalih ispravaka ide svojim indeksom, a ne kroz cijelu knjigu
 func TestNestaliIdeSvojimIndeksom(t *testing.T) {
 	r, _, _, _ := nestaoSat(t)
+	mozda, _, err := mozdaNepregledan(context.Background(), r.db, "record_versions")
+	if err != nil {
+		t.Fatal(err)
+	}
 	// prolazak ovog indeksa čita samo nestale ispravke, jer je djelomičan
 	for korak, upit := range map[string]string{
-		"SEARCH v USING":                   `SELECT v.entity_id FROM record_versions v WHERE v.entity = 'proba' AND ` + nestao("v"),
-		"SCAN record_versions USING INDEX": upitNepregledanih(nestao("record_versions")),
+		"SEARCH v USING":                                        `SELECT v.entity_id FROM record_versions v WHERE v.entity = 'proba' AND ` + nestao("v"),
+		"SCAN record_versions USING INDEX":                      upitNepregledanih(nestao("record_versions")),
+		"SCAN record_versions USING INDEX idx_versions_nestale": upitNepregledanih(strings.ReplaceAll(mozda, "?", "'[]'")),
 	} {
 		if plan := planUpita(t, r, upit); !strings.Contains(plan, korak) || !strings.Contains(plan, "idx_versions_nestale") {
 			t.Errorf("plan upita:\n%s", plan)
@@ -230,7 +235,7 @@ func TestBrisanjeUzNecitljiveOznakePregledanih(t *testing.T) {
 	if err := r.db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := jeNepregledan(ctx, r.db, ispravak); err == nil {
+	if _, err := r.jeNepregledan(ctx, r.db, ispravak); err == nil {
 		t.Error("zatvorena baza ne javlja grešku")
 	}
 }
@@ -248,7 +253,7 @@ func TestBrisanjeIspredBrisanjaNijeNestalo(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if ceka, err := jeNepregledan(ctx, r.db, ispravak); err != nil || ceka != x.nestalo {
+		if ceka, err := r.jeNepregledan(ctx, r.db, ispravak); err != nil || ceka != x.nestalo {
 			t.Errorf("%+v: nestao %v, %v", x, ceka, err)
 		}
 	}

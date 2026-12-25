@@ -38,6 +38,7 @@ var (
 	poznatiEnt   = map[string]bool{}            // entiteti koje program zna; prazno znači sve
 	vremena      = map[string]VrijemeZapisa{}   // entiteti koji u sadržaju nose svoje vrijeme
 	prethodne    = map[string]Prethodna{}       // entiteti kojima nova verzija ne nastavlja uvijek zadnju
+	nestali      = map[string]Nestao{}          // entiteti s vlastitim pravilom za nestao ispravak
 )
 
 // PostaviShemu zadaje shemu entiteta. Podiže se samo kad stariji program
