@@ -709,3 +709,53 @@ func TestVlastitoBrisanjeNijeNestaoIspravak(t *testing.T) {
 		}
 	}
 }
+
+// vlastitaUz upiše vlastitu potpisanu verziju prijave p1 kojoj je oznaka
+// pomaknuta naprijed, kao da ju je program napisao uz takav sat
+func vlastitaUz(t *testing.T, s *Service, pomak time.Duration, sadrzaj string) string {
+	t.Helper()
+	oznaka := uuid.Must(uuid.NewV7())
+	ms := time.Now().Add(pomak).UnixMilli()
+	for i := range 6 {
+		oznaka[i] = byte(ms >> (40 - 8*i))
+	}
+	v := ledger.Version{VersionID: oznaka.String(), Entity: "prijave", EntityID: "p1", NodeID: s.node.ID,
+		Payload: json.RawMessage(sadrzaj), CreatedAt: time.Now().Add(pomak).UTC(), SchemaVersion: 1, Channel: kanalSpomenika}
+	var err error
+	if v.Potpis, v.KljucAutora, err = s.node.PotpisnikVerzija(Protocol)(v); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.rec.Apply(ctxRub, []ledger.Version{v}); err != nil || n != 1 {
+		t.Fatalf("upis: %d, %v", n, err)
+	}
+	return v.VersionID
+}
+
+// Zapis koji je ured obrisao ovdje je vraćen, i dok je sat išao naprijed.
+// Kad se sat popravi i kanal obriše, zapis ostaje živ, a s njim i njegova
+// slika; pregled prije brisanja kaže isto. Vlastito brisanje se ne upisuje.
+func TestBrisanjeKanalaOstavljaSlikuVracenogZapisa(t *testing.T) {
+	for _, pomak := range []time.Duration{0, 2 * time.Minute, 2 * time.Hour} {
+		s := potpisaniCvor(t, "laptop-a")
+		sp, err := blobs.Otvori("")
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.SetSpremiste(sp)
+		slika, err := sp.Upisi(ctxRub, "image/jpeg", []byte("fotografija iz ureda"), "cvor:cvor-ured", blobs.Veza{Entitet: "prijave", EntitetID: "p1", Uloga: "slika:1", Kanal: kanalSpomenika})
+		if err != nil {
+			t.Fatal(err)
+		}
+		upisiOvdje(t, s, "prijave", "p1", fmt.Sprintf(`{"tekst":"prvi","slika":%q}`, slika))
+		stiglaVerzija(t, s, "cvor-ured", nil, "prijave", "p1", `{"tko":"ured"}`, true)
+		time.Sleep(3 * time.Millisecond)
+		vraceno := vlastitaUz(t, s, pomak, fmt.Sprintf(`{"tekst":"vraćen","slika":%q}`, slika))
+		b := obrisiKanal(t, s, kanalSpomenika)
+		if b.VracaSeZapisa != 0 || b.OstajeVerzija != 2 || b.Dokumenata != 0 || b.OstajeDokumenata != 1 {
+			t.Errorf("sat %v naprijed: %+v", pomak, b)
+		}
+		if v := zadnjaU(t, s, "prijave", "p1"); v.VersionID != vraceno || !sp.Ima(ctxRub, slika) {
+			t.Errorf("sat %v naprijed: zadnja %+v, slika na računalu %v", pomak, v, sp.Ima(ctxRub, slika))
+		}
+	}
+}

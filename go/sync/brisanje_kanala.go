@@ -240,8 +240,9 @@ func (s *Service) vlastitoUKnjizi(ctx context.Context, tx *sql.Tx, kanal string,
 }
 
 // ostaviObrisano odluči što biva sa zapisom z koji je obrisao drugi čvor:
-// ostaje obrisan jer je zadnja verzija koja ostaje već brisanje, dobije
-// vlastiti spomenik, ili se vraća (vracaSe). Uz obrisi spomenik i upiše.
+// ostaje obrisan jer je zadnja verzija koja ostaje već brisanje, ostaje živ
+// jer je ovdje poslije vraćen, dobije vlastiti spomenik, ili se vraća
+// (vracaSe). Uz obrisi spomenik i upiše.
 func (s *Service) ostaviObrisano(ctx context.Context, tx *sql.Tx, v *vlastitoKanala, z zapisVerzija, kanal string, uGranicama []any, drugiKljuc, obrisi bool) error {
 	var nakon string
 	var obrisana bool
@@ -255,55 +256,83 @@ func (s *Service) ostaviObrisano(ctx context.Context, tx *sql.Tx, v *vlastitoKan
 	case obrisana:
 		return nil
 	}
-	sadrzaj, stara, err := s.spomenikZa(ctx, tx, z, drugiKljuc)
-	if err != nil {
+	sp, err := s.spomenikZa(ctx, tx, z, drugiKljuc)
+	if pisi := v.trebaSpomenik(z.zapisKnjige, sp, err) && obrisi; !pisi {
 		return err
 	}
-	if len(sadrzaj) == 0 {
-		v.vracaSe++
-		return nil
+	_, err = s.rec.ArchiveNakon(ctx, tx, kanal, z.entitet, z.id, sp.sadrzaj, nakon)
+	if err == nil {
+		v.zapamtiStari(z.zapisKnjige, sp.stara)
 	}
-	v.spomenici[z.zapisKnjige] = true
-	if !obrisi {
-		return nil
-	}
-	v.zapamtiStari(z.zapisKnjige, stara)
-	_, err = s.rec.ArchiveNakon(ctx, tx, kanal, z.entitet, z.id, sadrzaj, nakon)
 	return err
+}
+
+// trebaSpomenik zabilježi što biva sa zapisom z i javlja dobiva li vlastiti
+// spomenik. Kad se spomenik nije dao složiti (err), ne bilježi ništa.
+func (v *vlastitoKanala) trebaSpomenik(z zapisKnjige, sp vlastitiSpomenik, err error) bool {
+	switch {
+	case err != nil || sp.vracen:
+		return false
+	case len(sp.sadrzaj) == 0:
+		v.vracaSe++
+		return false
+	}
+	v.spomenici[z] = true
+	return true
+}
+
+// vlastitiSpomenik je ono što spomenikZa kaže o zapisu koji je obrisao drugi
+// čvor. Uz prazan sadržaj spomenik se ne piše. stara: verzija iz koje je
+// sadržaj nema potpis. vracen: zapis je nakon tuđeg brisanja ovdje vraćen, pa
+// ostaje živ.
+type vlastitiSpomenik struct {
+	sadrzaj       json.RawMessage
+	stara, vracen bool
 }
 
 // spomenikZa vraća sadržaj vlastitog spomenika za zapis koji je obrisao
 // drugi čvor (tudji je njegov spomenik), a prazno kad se spomenik ne piše.
 // Sadržaj daje aplikacija (SpomenikZapisa) iz zadnje verzije koja je
-// nastala ovdje (nastalaOvdje). stara kaže da ta verzija nema potpis.
-// Spomenik se ne piše kad:
+// nastala ovdje (nastalaOvdje). Spomenik se ne piše kad:
+//   - je ta verzija živa i iza tuđeg brisanja: zapis je ovdje vraćen, a
+//     tuđe brisanje je zadnje samo među verzijama koje bi razmjena danas
+//     primila, jer je sat pri vraćanju išao naprijed;
 //   - nijedna verzija pod imenom ovog računala nije nastala ovdje;
 //   - zapis nosi prava ili mrežu (PostaviStrogePotpise): takvi zapisi nisu
 //     u kanalima koji se brišu;
 //   - zapis je obrisao ili zadnji mijenjao noviji program: ovaj ga ne smije
 //     prepisati ni tumačiti njegovo brisanje (poznatoBrisanje);
 //   - aplikacija kaže da tuđe brisanje ne obuhvaća ono što je napisano ovdje.
-func (s *Service) spomenikZa(ctx context.Context, tx *sql.Tx, tudji zapisVerzija, drugiKljuc bool) (sadrzaj json.RawMessage, stara bool, err error) {
+func (s *Service) spomenikZa(ctx context.Context, tx *sql.Tx, tudji zapisVerzija, drugiKljuc bool) (sp vlastitiSpomenik, err error) {
 	if s.strogiEntiteti[tudji.entitet] {
-		return nil, false, nil
+		return sp, nil
 	}
 	vlastite, err := s.rec.VlastiteZapisa(ctx, tx, tudji.entitet, tudji.id)
 	if err != nil {
-		return nil, false, err
+		return sp, err
 	}
 	i := slices.IndexFunc(vlastite, func(v ledger.Vlastita) bool { return s.nastalaOvdje(v, drugiKljuc) })
 	if i < 0 {
-		return nil, false, nil
-	}
-	tudje, smije, err := s.poznatoBrisanje(ctx, tx, tudji)
-	if err != nil || !smije {
-		return nil, false, err
+		return sp, nil
 	}
 	nasa := vlastite[i].Version
-	if sadrzaj, err = s.prijavaBrisanja().spomenik(tudji.entitet)(ctx, tx, tudje, nasa); err != nil {
-		return nil, false, fmt.Errorf("spomenik zapisa %.80q/%.80q: %w", tudji.entitet, tudji.id, err)
+	if sp.vracen = !nasa.Archived && nasa.VersionID > tudji.verzija; sp.vracen {
+		return sp, nil
 	}
-	return sadrzaj, syncnet.Nepotpisana(nasa.Potpis, nasa.KljucAutora), nil
+	return s.spomenikIz(ctx, tx, tudji, nasa)
+}
+
+// spomenikIz je spomenik sa sadržajem iz zadnje verzije nastale ovdje (nasa)
+func (s *Service) spomenikIz(ctx context.Context, tx *sql.Tx, tudji zapisVerzija, nasa ledger.Version) (sp vlastitiSpomenik, err error) {
+	tudje, smije, err := s.poznatoBrisanje(ctx, tx, tudji)
+	if err != nil || !smije {
+		return sp, err
+	}
+	if sp.sadrzaj, err = s.prijavaBrisanja().spomenik(tudji.entitet)(ctx, tx, tudje, nasa); err != nil {
+		return vlastitiSpomenik{}, fmt.Errorf("spomenik zapisa %.80q/%.80q: %w", tudji.entitet, tudji.id, err)
+	}
+	sp.stara = syncnet.Nepotpisana(nasa.Potpis, nasa.KljucAutora)
+	return sp, nil
 }
 
 // poznatoBrisanje vraća tuđi spomenik i smije li ga ovaj program tumačiti i
