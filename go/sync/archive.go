@@ -186,12 +186,14 @@ func (s *Service) ImportFile(ctx context.Context, path string) (ImportReport, er
 
 // primiArhivu primi verzije iz arhive in i vraća koliko ih je novih u knjizi
 func (s *Service) primiArhivu(ctx context.Context, in *sql.DB, stiglo []ledger.Version) (int, error) {
-	versions, krive, cekaju := s.preskociNeispravne(ctx, prijem{put: "uvoz"}, stiglo)
+	versions, krive, cekaju, err := s.preskociPriUvozu(ctx, stiglo)
+	if err != nil {
+		return 0, err
+	}
 	if err := s.upisiPotvrdeIzPoruke(ctx, stiglo, versions, s.uzmiBravu); err != nil {
 		return 0, err
 	}
-	krive, err := s.kojihNema(ctx, krive)
-	if err != nil {
+	if krive, err = s.kojihNema(ctx, krive); err != nil {
 		return 0, err
 	}
 	odluke := odlukeUvoza{ograda: s.ogradaSada(), cekaju: cekaju}.uzKrive(krive, nil)

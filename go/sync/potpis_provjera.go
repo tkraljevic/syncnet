@@ -87,8 +87,10 @@ type provjeraPotpisa struct {
 	ctx     context.Context
 	verzije []ledger.Version
 	// strogo: pošiljatelj je javio potpis-verzije/1 (errNepotpisanaOdPotpisnika)
-	strogo    bool
-	clanstva  *poznataClanstva
+	strogo   bool
+	clanstva *poznataClanstva
+	// kvar je greška čitanja članstava, kad su trebala, a nisu se dala pročitati
+	kvar      error
 	vezano    map[string]bool
 	potpisuje map[string]bool
 }
@@ -143,7 +145,7 @@ func (p *provjeraPotpisa) vezan(autor, kljuc string) bool {
 
 // poznata su članstva iz knjige i tablice i ona iz iste poruke. Bez mreže
 // ili kad se ne daju pročitati nema nijednog, pa potpisana verzija tuđeg
-// autora čeka.
+// autora čeka, a zašto kaže kvar.
 func (p *provjeraPotpisa) poznata() *poznataClanstva {
 	if p.clanstva != nil {
 		return p.clanstva
@@ -153,7 +155,7 @@ func (p *provjeraPotpisa) poznata() *poznataClanstva {
 	case errors.Is(err, errNijeClan):
 		c = &poznataClanstva{s: p.s}
 	case err != nil:
-		log.Printf("razmjena: članstva za provjeru potpisa ne daju se pročitati, potpisane verzije čekaju: %v", err)
+		p.kvar = err
 		c = &poznataClanstva{s: p.s}
 	}
 	c.sva = append(c.sva, clanstvaIzPoruke(p.verzije)...)

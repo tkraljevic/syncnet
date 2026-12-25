@@ -235,9 +235,38 @@ func (s *Service) zaKnjigu(v ledger.Version) (ledger.Version, bool) {
 // ih pozivatelj, kad to zaCekanje pusti, trajno upiše u trazi (rupe.go), a
 // sljedeće razmjene ih traže popunom.
 func (s *Service) preskociNeispravne(ctx context.Context, pr prijem, verzije []ledger.Version) (ispravne, krive, cekaju []ledger.Version) {
+	r, kvar := s.razvrstaj(ctx, pr, verzije)
+	if kvar != nil {
+		log.Printf("razmjena: članstva za provjeru potpisa ne daju se pročitati, potpisane verzije čekaju: %v", kvar)
+	}
+	s.zabiljeziRazvrstano(ctx, pr, r)
+	return r.ispravne, r.krive, r.zaRupe
+}
+
+// errPodaciMreze: potpisi u datoteci ne daju se provjeriti, jer se članstva ne
+// daju pročitati iz baze
+var errPodaciMreze = errors.New("uvoz nije dovršen: podaci mreže trenutačno se ne daju pročitati, pokušaj ponovno")
+
+// preskociPriUvozu je preskociNeispravne za uvoz datoteke. Kad se članstva ne
+// daju pročitati, uvoz stane: datoteka neće sama stići opet kao razmjena, a
+// korisnik bi inače vidio da u njoj nema ništa novo.
+func (s *Service) preskociPriUvozu(ctx context.Context, verzije []ledger.Version) (ispravne, krive, cekaju []ledger.Version, err error) {
+	pr := prijem{put: "uvoz"}
+	r, kvar := s.razvrstaj(ctx, pr, verzije)
+	if kvar != nil {
+		log.Printf("uvoz: članstva za provjeru potpisa ne daju se pročitati: %v", kvar)
+		return nil, nil, nil, errPodaciMreze
+	}
+	s.zabiljeziRazvrstano(ctx, pr, r)
+	return r.ispravne, r.krive, r.zaRupe, nil
+}
+
+// razvrstaj provjeri verzije jednu po jednu. kvar je greška čitanja članstava:
+// potpisane verzije tuđih autora tada su među onima koje čekaju.
+func (s *Service) razvrstaj(ctx context.Context, pr prijem, verzije []ledger.Version) (r razvrstano, kvar error) {
 	sada := ledger.Sada()
 	potpisi := s.novaProvjeraPotpisa(ctx, verzije, pr.strogo)
-	r := razvrstano{s: s, put: pr.put, ispravne: make([]ledger.Version, 0, len(verzije))}
+	r = razvrstano{s: s, put: pr.put, ispravne: make([]ledger.Version, 0, len(verzije))}
 	for _, stigla := range verzije {
 		v, popravljena := s.zaKnjigu(stigla)
 		zasto := ledger.ProvjeriPrimljenu(v, s.node.ID, sada)
@@ -249,12 +278,17 @@ func (s *Service) preskociNeispravne(ctx context.Context, pr prijem, verzije []l
 		}
 		r.dodaj(v, zasto)
 	}
+	return r, potpisi.kvar
+}
+
+// zabiljeziRazvrstano zapiše u dnevnik verzije koje čekaju, a krive pribroji
+// zapisu odbijenog
+func (s *Service) zabiljeziRazvrstano(ctx context.Context, pr prijem, r razvrstano) {
 	s.zabiljeziKasne(pr.put, r.kasne)
 	s.zabiljeziCekaju(pr.put, r.cekaju)
 	for razlog, broj := range r.brojKrivih {
 		s.zabiljeziOdbijenoBroj(ctx, VrstaVerzija, "", razlog, s.imeKljuca(pr.od), broj)
 	}
-	return r.ispravne, r.krive, r.zaRupe
 }
 
 // razvrstano su primljene verzije po tome zašto ne ulaze u knjigu
