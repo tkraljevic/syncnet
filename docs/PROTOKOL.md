@@ -1347,6 +1347,16 @@ vrijeme dvije milisekunde veće: tako stoji i iza brisanja koje drugo
 računalo ponovi milisekundu iza izvornog. Ostatak oznake je slučajan.
 Pomaknuta oznaka ne pomiče sat po kojem autor provjerava primljene verzije.
 
+Popis koji nosi sam program upiše svako novo računalo, i kad je mreža te
+zapise već promijenila ili obrisala. Da ih ne vrati na zadano, takva verzija
+ne dobiva oznaku po satu, nego iz davnine. Aplikacija zada dan raniji od
+svega što je u njoj ikad upisano, isti u svim svojim izdanjima. Vrijeme u
+oznaci je onoliko prije tog dana koliko je upis poslije njega. Zato je
+zadani zapis ispod svake izmjene i svakog brisanja, a od dva zadana vrijedi
+onaj koji je upisan prije. Računalo ih upiše dok od njega još ništa nije
+otišlo: poslije bi bili ispod njegove granice i druga ih računala ne bi
+tražila. Zapis koji knjiga već ima ne upisuje se kao zadani.
+
 Pobjeđuje, dakle, izmjena čiji sat kaže da je kasnija, a ne ona koja je
 stvarno nastala kasnije:
 

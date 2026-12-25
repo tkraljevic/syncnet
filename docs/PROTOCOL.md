@@ -1467,6 +1467,17 @@ repeats one millisecond after the original one. The rest of the identifier
 is random. A moved identifier does not move the clock by which the author
 checks received versions.
 
+A list that comes with the program itself is written by every new computer,
+even when the network has already changed or deleted those records. So that
+they do not go back to the default, such a version does not get an identifier
+by the clock but one from long ago. The application sets a day earlier than
+anything ever written in it, the same in all its releases. The time in the
+identifier is as far before that day as the write is after it. So a default
+record is below every edit and every deletion, and of two default records the
+one written earlier wins. A computer writes them before anything has left it:
+later they would be below its frontier and other computers would not ask for
+them. A record that the ledger already has is not written as a default.
+
 So the edit whose clock says it is later wins, not the edit that was
 actually made later:
 
