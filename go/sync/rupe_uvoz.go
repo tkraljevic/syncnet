@@ -307,8 +307,13 @@ func (s *Service) granicaZaRupe(ctx context.Context) map[string]string {
 }
 
 // uveziSRupama upiše uvezene verzije kao razmjena: najprije pod bravom
-// rupe (prosiri), pa verzije u serijama od 2000, članstva prva
-// (clanstvaNaPocetak). Kad se rupe ne daju zapisati prije prve serije, ne
+// rupe (prosiri), pa verzije u serijama od 2000, redom nastanka
+// (redomNastanka). Zato i kad uvoz stane ili se program ugasi između dviju
+// serija, ono što nije upisano ostaje iznad granice knjige, pa ga razmjena
+// donese redovno, bez zapisa rupa. Članstva iz uvoza svakoj seriji služe samo
+// za provjeru potpisa (clanstvaZaSerije), a upisuju se svojim redom.
+//
+// Kad se prije prve serije članstva ne daju pročitati ili rupe zapisati, ne
 // upisuje ništa. Kad se u kasnijoj seriji članstva ne daju pročitati ili padne
 // zapis rupa za verzije koje tek tu čekaju (primijeniPodBravom), uvoz staje s
 // greškom, a ranije serije ostaju upisane i broje se u vraćenom broju.
@@ -317,17 +322,20 @@ func (s *Service) granicaZaRupe(ctx context.Context) map[string]string {
 // upisano se i tu broji sve što je prošlo prvu provjeru (wanted; vidi
 // promjenaUvoza).
 func (s *Service) uveziSRupama(ctx context.Context, wanted []ledger.Version, p promjenaRupa) (int, error) {
-	if err := s.rupePodBravom(ctx, p, promjenaKljuca.prosiri); err != nil {
+	clanstva, err := s.clanstvaZaSerije(ctx, wanted)
+	if err == nil {
+		err = s.rupePodBravom(ctx, p, promjenaKljuca.prosiri)
+	}
+	if err != nil {
 		return 0, err
 	}
 	u := uvjetCekanja{granica: s.granicaZaRupe(ctx)}
 	slozi := func(serija, cekaju []ledger.Version) promjenaRupa {
 		return promjenaCekanja(serija, s.zaCekanje(ctx, cekaju, wanted, u), u.granica, s.ogradaSada())
 	}
-	wanted = clanstvaNaPocetak(wanted)
 	ukupno := 0
-	for start := 0; start < len(wanted); start += 2000 {
-		applied, err := s.primijeniPodBravom(ctx, wanted[start:min(start+2000, len(wanted))], slozi)
+	for serija := range slices.Chunk(redomNastanka(wanted), 2000) {
+		applied, err := s.primijeniPodBravom(ctx, serija, slozi, clanstva...)
 		ukupno += applied
 		if ukupno > 0 && errors.Is(err, errPodaciMreze) {
 			err = errDioUvezen
@@ -436,22 +444,30 @@ func inacicaCopa(rupe map[string]raspon) int {
 	return CopInacica
 }
 
-// clanstvaNaPocetak su iste verzije, članstva prva, a ostale istim redom.
-// Svaka serija uvoza ponovno provjerava potpise (primijeniPodBravom), a
-// ključ autora vezan je uz ime tek kad je njegovo članstvo u knjizi ili u
-// istoj seriji. Računalo potpisuje i prije ulaska u mrežu, pa njegovo
-// članstvo može biti novije od njegovih verzija.
-func clanstvaNaPocetak(verzije []ledger.Version) []ledger.Version {
-	out := make([]ledger.Version, 0, len(verzije))
+// redomNastanka su iste verzije poredane po oznaci (version_id), istom
+// usporedbom bajtova kojom knjiga računa granicu. Granica ključa tako poslije
+// svake serije uvoza završava ispod svega što još nije upisano.
+func redomNastanka(verzije []ledger.Version) []ledger.Version {
+	return slices.SortedStableFunc(slices.Values(verzije), func(a, b ledger.Version) int { return strings.Compare(a.VersionID, b.VersionID) })
+}
+
+// clanstvaZaSerije su članstva među verzijama uvoza koje su prošle prvu
+// provjeru, a u knjizi ih još nema. Svaka serija ponovno provjerava potpise
+// (primijeniPodBravom), a ključ autora vezan je uz ime tek kad se zna njegovo
+// članstvo. Računalo potpisuje i prije ulaska u mrežu, pa mu članstvo može
+// biti u kasnijoj seriji od njegovih verzija. Članstvo čija je oznaka u knjizi
+// ne daje se: ili se čita iz knjige, ili pod tom oznakom stoji drugi zapis, pa
+// u knjigu neće ni ući.
+func (s *Service) clanstvaZaSerije(ctx context.Context, verzije []ledger.Version) ([]ledger.Version, error) {
+	var out []ledger.Version
 	for _, v := range verzije {
 		if v.Entity == EntityMemberships {
 			out = append(out, v)
 		}
 	}
-	for _, v := range verzije {
-		if v.Entity != EntityMemberships {
-			out = append(out, v)
-		}
+	ima, err := s.uKnjizi(ctx, out)
+	if err != nil {
+		return nil, podaciMrezeNecitljivi(err)
 	}
-	return out
+	return slices.DeleteFunc(out, func(v ledger.Version) bool { return ima[v.VersionID] }), nil
 }

@@ -25,6 +25,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"sync"
 	"time"
 
@@ -101,16 +102,17 @@ func (s *Service) primijeni(ctx context.Context, verzije []ledger.Version) (appl
 // dnevniku. Kad se članstva ne daju pročitati, od serije ne upiše ništa i
 // javi grešku (preskociPriUvozu). Uvezeno može biti ispod granice odbijenih
 // drugih računala, pa se uvoz broji (zabiljeziUvoz, granica_nakon_uvoza.go). Serija ponovno
-// provjerava potpise, a članstvo koje je u prvoj provjeri bilo u paketu
-// sad možda nije ni u seriji ni u knjizi. Za verzije koje zato čekaju
-// slozi (nil: nikad) složi promjenu rupa, koja se trajno zapiše prije
-// upisa serije, jer bi ih novija verzija istog ključa inače prešla.
-func (s *Service) primijeniPodBravom(ctx context.Context, verzije []ledger.Version, slozi func(serija, cekaju []ledger.Version) promjenaRupa) (int, error) {
+// provjerava potpise, i s članstvima iz ostalih serija (clanstva), koja sama
+// ne upisuje. Članstvo koje prvu provjeru nije prošlo nije među njima, a
+// možda ga nema ni u knjizi. Za verzije koje zato čekaju slozi (nil: nikad)
+// složi promjenu rupa, koja se trajno zapiše prije upisa serije, jer bi ih
+// novija verzija istog ključa inače prešla.
+func (s *Service) primijeniPodBravom(ctx context.Context, verzije []ledger.Version, slozi func(serija, cekaju []ledger.Version) promjenaRupa, clanstva ...ledger.Version) (int, error) {
 	if err := s.uzmiBravu(ctx); err != nil {
 		return 0, err
 	}
 	defer s.pustiBravu()
-	ispravne, _, cekaju, err := s.preskociPriUvozu(ctx, verzije)
+	ispravne, _, cekaju, err := s.preskociPriUvozu(ctx, verzije, clanstva...)
 	if err != nil {
 		return 0, err
 	}
@@ -259,10 +261,11 @@ var errDioUvezen = errors.New("podaci mreže usred uvoza više se nisu dali pro�
 // daju pročitati, uvoz stane: datoteka neće sama stići opet kao razmjena, a
 // korisnik bi inače vidio da u njoj nema ništa novo. Zato ih čita odmah, a ne
 // tek kad naiđe na potpisanu verziju. Računalo izvan mreže članstava nema, i to
-// nije greška.
-func (s *Service) preskociPriUvozu(ctx context.Context, verzije []ledger.Version) (ispravne, krive, cekaju []ledger.Version, err error) {
+// nije greška. clanstva su članstva iz drugih serija istog uvoza, samo za
+// provjeru potpisa.
+func (s *Service) preskociPriUvozu(ctx context.Context, verzije []ledger.Version, clanstva ...ledger.Version) (ispravne, krive, cekaju []ledger.Version, err error) {
 	pr := prijem{put: "uvoz"}
-	potpisi := s.novaProvjeraPotpisa(ctx, verzije, pr.strogo)
+	potpisi := s.novaProvjeraPotpisa(ctx, slices.Concat(verzije, clanstva), pr.strogo)
 	if potpisi.poznata(); potpisi.kvar != nil {
 		return nil, nil, nil, podaciMrezeNecitljivi(potpisi.kvar)
 	}

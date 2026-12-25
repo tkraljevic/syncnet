@@ -306,16 +306,3 @@ func TestDopunaKrozStarogPosrednika(t *testing.T) {
 		vrijediPotpis(t, a, Protocol, *v)
 	}
 }
-
-// Uvoz u serijama: članstva idu prva, ostale verzije istim redom
-func TestClanstvaNaPocetak(t *testing.T) {
-	v := func(entitet, id string) ledger.Version { return ledger.Version{Entity: entitet, EntityID: id} }
-	got := clanstvaNaPocetak([]ledger.Version{v(entitetProbe, "z1"), v(EntityMemberships, "m1"), v(entitetProbe, "z2"), v(EntityMemberships, "m2")})
-	ids := ""
-	for _, x := range got {
-		ids += x.EntityID + " "
-	}
-	if ids != "m1 m2 z1 z2 " {
-		t.Errorf("redoslijed: %q", ids)
-	}
-}
