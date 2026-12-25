@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
 	"testing"
 	"time"
@@ -166,6 +167,10 @@ func TestSazimanjeUzVrijemeUZapisu(t *testing.T) {
 		}
 		if h := povijestZapisa(t, r, "z"); !slices.Equal(h, []string{losa, ispravna}) {
 			t.Errorf("%s: ostale su %v, a ne %v", ime, h, []string{losa, ispravna})
+		}
+		// granica sadržaj ne gleda, pa je pomiče i neispravna
+		if g, err := r.Frontier(t.Context()); err != nil || len(g) != 1 || !slices.Contains(slices.Collect(maps.Values(g)), losa) {
+			t.Errorf("%s: granica %v, %v", ime, g, err)
 		}
 		if err := r.DeleteVersion(t.Context(), ispravna); !errors.Is(err, ErrVazecaVerzija) {
 			t.Errorf("%s: brisanje zadnje ispravne: %v", ime, err)

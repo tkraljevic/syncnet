@@ -1056,17 +1056,17 @@ Neispravna verzija se preskoči, a razgovor ide dalje. Pošiljatelj istim
 pravilima ne šalje ono što primatelj ne bi primio.
 
 Verzija kojoj ne valja samo `created_at` ili vrijeme u sadržaju ima oznaku
-na koju se primatelj može osloniti. Zato je odbija kao i verziju s krivim potpisom: ide u
-granicu odbijenih (odjeljak 14.2) i u ono što je računalo samo odbilo
-(odjeljak 14.3), i kad je u kanalu koji računalo ne prati.
+na koju se primatelj može osloniti. Zato je odbija kao i verziju s krivim
+potpisom: ide u granicu odbijenih (odjeljak 14.2) i u ono što je računalo
+samo odbilo (odjeljak 14.3), i kad je u kanalu koji računalo ne prati.
 
-Knjiga može imati takvu verziju od prije tih provjera. Računalo se prema
-njoj ponaša kao da ju je odbilo: ne šalje je, ne broji je u granicu knjige
-i ne uzima je kao zadnju verziju zapisa, a za nju ne jamči. Redak ne
-briše i ne mijenja mu vrijeme, jer ga potpis autora pokriva. Opoziv,
-članstvo i ovlast iz takvog retka i dalje vrijede na tom računalu po svojem
-potpisu. Opoziv ili članstvo koji stignu ponovno računalo tada upiše kao
-svoju verziju (odjeljak 7), da idu dalje.
+Knjiga može imati verziju s neispravnim `created_at` od prije ove provjere.
+Računalo se prema njoj ponaša kao da ju je odbilo: ne šalje je, ne broji je
+u granicu knjige i ne uzima je kao zadnju verziju zapisa, a za nju ne jamči.
+Redak ne briše i ne mijenja mu vrijeme, jer ga potpis autora pokriva.
+Opoziv, članstvo i ovlast iz takvog retka i dalje vrijede na tom računalu po
+svojem potpisu. Opoziv ili članstvo koji stignu ponovno računalo tada upiše
+kao svoju verziju (odjeljak 7), da idu dalje.
 
 Verzija je zatvorena: polje koje starije izdanje ne poznaje ono odbaci i
 verziju dalje šalje bez njega. Novi podatak o zapisu zato ide u `payload`.
@@ -1094,8 +1094,13 @@ vrijedi i za verziju koja briše zapis.
 - Svako izdanje aplikacije koje vrstu poznaje mora joj zadati isto vrijeme.
   Inače dva računala ne odluče isto.
 
-Računalo ni samo ne upiše takvu verziju. Kad mu sat za
-vremenom u sadržaju kasni više od 5 minuta, upis ne uspije.
+Računalo ni samo ne upiše takvu verziju. Kad mu sat za vremenom u sadržaju
+kasni više od 5 minuta, upis ne uspije.
+
+Takva verzija može biti u knjizi od prije pravila. Računalo je ne šalje, ali
+je ne briše samo. Granicu knjige i dalje pomiče, kao i druge verzije koje se
+zbog sadržaja ne šalju (odjeljak 14.1). Čišćenje povijesti uz nju ostavi i
+zadnju verziju zapisa koju bi druga računala primila.
 
 Računalo koje pravilo nema takvu verziju primi i šalje dalje. Tko pravilo
 ima, preskoči samo nju, a ostalo iz iste poruke upiše. Razgovor se zbog
@@ -1484,12 +1489,11 @@ Certifikat s drugim imenom protokola nema kod: veza se zatvara bez poruke.
 Granica je, za svaki par autora i kanala, najveća oznaka verzije koju
 računalo ima. U nju ulaze samo verzije s oznakom ispravnog oblika i
 vremenom najviše pet minuta ispred sata, bez znaka `|` u autoru i kanalu i
-s vremenom nastanka u godinama od 1. do 9999. (odjeljak 11). Ne ulazi ni
-verzija kojoj je vrijeme u sadržaju predaleko ispred oznake (odjeljak 11,
-„Vrijeme u zapisu”). Inače se vrsta zapisa i sadržaj ne gledaju: i verzija
-koja se zbog njih ne šalje pomiče granicu.
+s vremenom nastanka u godinama od 1. do 9999. (odjeljak 11).
+Vrsta zapisa i sadržaj se ne gledaju: i verzija koja se zbog njih ne šalje
+pomiče granicu.
 
-Granica ne traži da računalo vrstu zapisa poznaje. Zato verzija zapisa koji ovo računalo ne
+Granica ne gleda vrstu zapisa. Zato verzija zapisa koji ovo računalo ne
 razumije putuje dalje i čeka noviju aplikaciju.
 
 Pošiljatelj za svaki ključ šalje neprekinut niz iznad granice primatelja, a

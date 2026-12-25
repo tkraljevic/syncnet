@@ -332,7 +332,7 @@ func uvjetGranice(sada time.Time) (string, []any) {
 }
 
 // najveceUGranici je podupit s najvećom verzijom po autoru i kanalu među
-// verzijama granice (uvjetGranice), s argumentima. Sažimanje i
+// verzijama koje bi razmjena danas primila (uvjetPrimanja), s argumentima. Sažimanje i
 // prorjeđivanje čuvaju i nju, uz najveću verziju ključa: bez nje bi granica
 // pala, a druga strana bi tu verziju slala natrag svakom razmjenom.
 func najveceUGranici(ispred string) (string, []any) {
