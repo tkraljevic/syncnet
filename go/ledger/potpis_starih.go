@@ -113,7 +113,9 @@ func (r *Recorder) potpisiSeriju(ctx context.Context, entiteti []string, prijePr
 // ne dira: one iz izdanja 0.0.70–0.0.92 (primljeno = created_at) i one koje
 // razmjena ne bi primila. Ne broji primljene od drugih ni obrisane zapise:
 // obrisani se ne može ponovno spremiti. Zapis se prestane brojati kad dobije
-// noviju verziju. Bez potpisnika vraća nulu.
+// noviju verziju. Verzija čije se vrijeme nastanka ne da pročitati ne broji
+// se, jer je ni naknadni potpis ne bi popravio, i nije zadnja (UvjetVremena).
+// Bez potpisnika vraća nulu.
 func (r *Recorder) BrojStarihBezPotpisa(ctx context.Context, entiteti []string) (n int, err error) {
 	if r.potpisnik.Load() == nil || len(entiteti) == 0 {
 		return 0, nil
@@ -128,7 +130,8 @@ func (r *Recorder) BrojStarihBezPotpisa(ctx context.Context, entiteti []string) 
 		AND v.entity IN (?`+strings.Repeat(",?", len(entiteti)-1)+`)
 		AND NOT EXISTS (SELECT 1 FROM record_versions n
 			WHERE n.entity = v.entity AND n.entity_id = v.entity_id AND n.version_id > v.version_id
-			AND `+UvjetVremena("n.created_at")+`)`, args...).Scan(&n); err != nil {
+			AND `+UvjetVremena("n.created_at")+`)
+		AND `+UvjetVremena("v.created_at"), args...).Scan(&n); err != nil {
 		return 0, fmt.Errorf("brojanje vlastitih zapisa bez potpisa: %w", err)
 	}
 	return n, nil

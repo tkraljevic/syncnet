@@ -349,7 +349,8 @@ func TestVrijemeNastankaIzvanGodina(t *testing.T) {
 	tudja := verzija(sati(6), daleko)
 	tudja.EntityID, tudja.NodeID = "z-"+sati(4), "cvor-b"
 	ubaciMimoProvjere(t, db, tudja)
-	if n, err := a.BrojStarihBezPotpisa(ctx, []string{"readings"}); err != nil || n != 5 {
+	// broje se samo 4 i 5; tri s nemogućim vremenom ne
+	if n, err := a.BrojStarihBezPotpisa(ctx, []string{"readings"}); err != nil || n != 2 {
 		t.Errorf("starih bez potpisa: %d %v", n, err)
 	}
 	if _, err := db.Exec(`DELETE FROM record_versions WHERE version_id = ?`, tudja.VersionID); err != nil {
