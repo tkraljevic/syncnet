@@ -16,6 +16,7 @@
 //! A receiver leaves such a version out, takes the rest of the message and goes on. The id
 //! is in order, so the version may go into the frontier of refused versions, and its sender
 //! does not send it again. A computer does not write such a version either.
+//! [`crate::wire::received::check`] makes this check together with the others.
 //!
 //! Checked against `vektori/vektori-vremena-zapisa.json`, which Go reads too.
 

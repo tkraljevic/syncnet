@@ -24,6 +24,13 @@ Fuzz ciljevi su u mapi [fuzz](fuzz/README.md).
 Ovdje pišu promjene zbog kojih aplikacija mora mijenjati svoj kod. Izdanja još
 nema, pa uz njih piše datum.
 
+25. 12. 2026.:
+
+- Novo je `wire::received::check`: smije li primljena verzija u knjigu.
+  Aplikacija koja prima verzije zove ga za svaku prije upisa, a neispravnu
+  izostavi i nastavi razgovor. Koje vrste zapisa nose svoje vrijeme kaže u
+  `wire::record_time::RecordTimes`. Potpis autora provjerava se zasebno.
+
 23. 12. 2026.:
 
 - `PairingSessionSlot::take_pending` prima kod koji je čovjek usporedio i vraća

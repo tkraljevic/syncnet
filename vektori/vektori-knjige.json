@@ -1,7 +1,9 @@
 {
   "ulaz": {
     "ovajCvor": "racunalo-a",
-    "sada": "2025-10-09T08:53:20Z"
+    "sada": "2025-10-09T08:53:20Z",
+    "vrstaSVremenom": "odluke",
+    "poljeVremena": "kad"
   },
   "shema": {
     "tablica": "record_versions",
@@ -476,6 +478,26 @@
       "created_at": "0001-01-01T00:00:00Z"
     },
     {
+      "opis": "nastala prve sekunde godine 10000 u UTC-u",
+      "version_id": "0199c82c-c000-7000-8000-000000000001",
+      "entity": "stavke",
+      "entity_id": "s-1",
+      "node_id": "racunalo-b",
+      "channel": "primjer/7/2026",
+      "ishod": "vrijeme-izvan",
+      "created_at": "9999-12-31T19:00:00-05:00"
+    },
+    {
+      "opis": "nastala zadnje sekunde godine 0 u UTC-u",
+      "version_id": "0199c82c-c000-7000-8000-000000000001",
+      "entity": "stavke",
+      "entity_id": "s-1",
+      "node_id": "racunalo-b",
+      "channel": "primjer/7/2026",
+      "ishod": "vrijeme-izvan",
+      "created_at": "0000-12-31T23:59:59Z"
+    },
+    {
       "opis": "znak | u autoru i nastala izvan godina",
       "version_id": "0199c82c-c000-7000-8000-000000000001",
       "entity": "stavke",
@@ -504,6 +526,125 @@
       "channel": "primjer/7/2026",
       "ishod": "iz-buducnosti",
       "created_at": "0000-06-01T00:00:00Z"
+    },
+    {
+      "opis": "vlastita, sat unatrag",
+      "version_id": "0199c7f5-d180-7000-8000-000000000001",
+      "entity": "stavke",
+      "entity_id": "s-1",
+      "node_id": "racunalo-a",
+      "channel": "primjer/7/2026",
+      "ishod": "prima"
+    },
+    {
+      "opis": "najkasnije vrijeme koje stane u oznaku",
+      "version_id": "ffffffff-ffff-7000-8000-000000000001",
+      "entity": "stavke",
+      "entity_id": "s-1",
+      "node_id": "racunalo-b",
+      "channel": "primjer/7/2026",
+      "ishod": "iz-buducnosti"
+    },
+    {
+      "opis": "zapis točno pet minuta ispred oznake",
+      "version_id": "0199c82c-c000-7000-8000-000000000001",
+      "entity": "odluke",
+      "entity_id": "s-1",
+      "node_id": "racunalo-b",
+      "channel": "primjer/7/2026",
+      "ishod": "prima",
+      "payload": "{\"kad\":\"2025-10-09T08:58:20Z\"}"
+    },
+    {
+      "opis": "zapis daleko ispred oznake",
+      "version_id": "0199c82c-c000-7000-8000-000000000001",
+      "entity": "odluke",
+      "entity_id": "s-1",
+      "node_id": "racunalo-b",
+      "channel": "primjer/7/2026",
+      "ishod": "zapis-ispred",
+      "payload": "{\"kad\":\"2125-01-01T00:00:00Z\"}"
+    },
+    {
+      "opis": "zapis daleko ispred oznake, vrsta bez zadanog vremena",
+      "version_id": "0199c82c-c000-7000-8000-000000000001",
+      "entity": "stavke",
+      "entity_id": "s-1",
+      "node_id": "racunalo-b",
+      "channel": "primjer/7/2026",
+      "ishod": "prima",
+      "payload": "{\"kad\":\"2125-01-01T00:00:00Z\"}"
+    },
+    {
+      "opis": "vlastita, zapis daleko ispred oznake",
+      "version_id": "0199c82c-c000-7000-8000-000000000001",
+      "entity": "odluke",
+      "entity_id": "s-1",
+      "node_id": "racunalo-a",
+      "channel": "primjer/7/2026",
+      "ishod": "zapis-ispred",
+      "payload": "{\"kad\":\"2125-01-01T00:00:00Z\"}"
+    },
+    {
+      "opis": "bez oznake zapisa i zapis daleko ispred oznake",
+      "version_id": "0199c82c-c000-7000-8000-000000000001",
+      "entity": "odluke",
+      "entity_id": "",
+      "node_id": "racunalo-b",
+      "channel": "primjer/7/2026",
+      "ishod": "bez-oznake",
+      "payload": "{\"kad\":\"2125-01-01T00:00:00Z\"}"
+    },
+    {
+      "opis": "kriva oznaka i zapis daleko ispred oznake",
+      "version_id": "0199C82C-C000-7000-8000-000000000ABC",
+      "entity": "odluke",
+      "entity_id": "s-1",
+      "node_id": "racunalo-b",
+      "channel": "primjer/7/2026",
+      "ishod": "oblik-oznake",
+      "payload": "{\"kad\":\"2125-01-01T00:00:00Z\"}"
+    },
+    {
+      "opis": "znak | u kanalu i zapis daleko ispred oznake",
+      "version_id": "0199c82c-c000-7000-8000-000000000001",
+      "entity": "odluke",
+      "entity_id": "s-1",
+      "node_id": "racunalo-b",
+      "channel": "primjer|7",
+      "ishod": "oblik-autora",
+      "payload": "{\"kad\":\"2125-01-01T00:00:00Z\"}"
+    },
+    {
+      "opis": "vlastita, unaprijed i zapis daleko ispred oznake",
+      "version_id": "0199c863-ae80-7000-8000-000000000001",
+      "entity": "odluke",
+      "entity_id": "s-1",
+      "node_id": "racunalo-a",
+      "channel": "primjer/7/2026",
+      "ishod": "vlastita-unaprijed",
+      "payload": "{\"kad\":\"2125-01-01T00:00:00Z\"}"
+    },
+    {
+      "opis": "iz budućnosti i zapis daleko ispred oznake",
+      "version_id": "0199c863-ae80-7000-8000-000000000001",
+      "entity": "odluke",
+      "entity_id": "s-1",
+      "node_id": "racunalo-b",
+      "channel": "primjer/7/2026",
+      "ishod": "iz-buducnosti",
+      "payload": "{\"kad\":\"2125-01-01T00:00:00Z\"}"
+    },
+    {
+      "opis": "nastala izvan godina i zapis daleko ispred oznake",
+      "version_id": "0199c82c-c000-7000-8000-000000000001",
+      "entity": "odluke",
+      "entity_id": "s-1",
+      "node_id": "racunalo-b",
+      "channel": "primjer/7/2026",
+      "ishod": "vrijeme-izvan",
+      "created_at": "0000-06-01T00:00:00Z",
+      "payload": "{\"kad\":\"2125-01-01T00:00:00Z\"}"
     }
   ],
   "knjiga": [

@@ -79,6 +79,8 @@ type vektorProvjere struct {
 	Ishod    string `json:"ishod"`
 	// Nastala je vrijeme nastanka verzije, samo u redovima u kojima odlučuje
 	Nastala string `json:"created_at,omitempty"`
+	// Sadrzaj je sadržaj verzije, samo u redovima s vremenom u zapisu
+	Sadrzaj string `json:"payload,omitempty"`
 }
 
 type vektorDelte struct {
@@ -193,6 +195,10 @@ type vektoriKnjige struct {
 	Ulaz struct {
 		OvajCvor string `json:"ovajCvor"`
 		Sada     string `json:"sada"` // sat za provjeraPrimljene
+		// Vrsta je jedina vrsta zapisa u provjeraPrimljene koja u sadržaju
+		// nosi svoje vrijeme, u polju Polje (RFC 3339)
+		Vrsta string `json:"vrstaSVremenom"`
+		Polje string `json:"poljeVremena"`
 	} `json:"ulaz"`
 	Shema struct {
 		Tablica string          `json:"tablica"`
@@ -450,10 +456,16 @@ func ishodProvjere(t *testing.T, err error) string {
 		return "vlastita-unaprijed"
 	case errors.Is(err, ledger.ErrIzBuducnosti):
 		return "iz-buducnosti"
+	case errors.Is(err, ledger.ErrZapisIspredOznake):
+		return "zapis-ispred"
 	}
 	t.Fatalf("ishod provjere koji vektori ne poznaju: %v", err)
 	return ""
 }
+
+// vrstaSVremenom je u vektorima vrsta zapisa koja u polju kad nosi svoje
+// vrijeme
+const vrstaSVremenom = "odluke"
 
 // provjereVektora je tablica rubova provjere primljene verzije. Uz svaki red
 // stoji ishod koji se očekuje, da kriva provjera ne uđe u zapis neopaženo.
@@ -463,33 +475,33 @@ func provjereVektora(t *testing.T, ovajCvor string, sada time.Time) []vektorProv
 	dobra := oznakaU(0, 1)
 	drugi, ovaj := "racunalo-b", ovajCvor
 	redovi := []vektorProvjere{
-		{"obična", dobra, "stavke", "s-1", drugi, kanal7, "prima", ""},
-		{"zajednički kanal", dobra, "stavke", "s-1", drugi, "", "prima", ""},
-		{"bez autora", dobra, "stavke", "s-1", "", kanal7, "prima", ""},
-		{"bez oznake", "", "stavke", "s-1", drugi, kanal7, "bez-oznake", ""},
-		{"bez vrste zapisa", dobra, "", "s-1", drugi, kanal7, "bez-oznake", ""},
-		{"bez oznake zapisa", dobra, "stavke", "", drugi, kanal7, "bez-oznake", ""},
-		{"bez vrste zapisa i s krivom oznakom", "x", "", "s-1", drugi, kanal7, "bez-oznake", ""},
-		{"velika slova", strings.ToUpper(oznakaU(0, 0xabc)), "stavke", "s-1", drugi, kanal7, "oblik-oznake", ""},
-		{"bez crtica", strings.ReplaceAll(dobra, "-", ""), "stavke", "s-1", drugi, kanal7, "oblik-oznake", ""},
-		{"u vitičastim zagradama", "{" + dobra + "}", "stavke", "s-1", drugi, kanal7, "oblik-oznake", ""},
-		{"s oznakom urn:uuid", "urn:uuid:" + dobra, "stavke", "s-1", drugi, kanal7, "oblik-oznake", ""},
-		{"razmak na kraju", dobra + " ", "stavke", "s-1", drugi, kanal7, "oblik-oznake", ""},
-		{"znak koji nije heksadekadski", dobra[:35] + "g", "stavke", "s-1", drugi, kanal7, "oblik-oznake", ""},
-		{"inačica 4", dobra[:14] + "4" + dobra[15:], "stavke", "s-1", drugi, kanal7, "oblik-oznake", ""},
-		{"varijanta 7", dobra[:19] + "7" + dobra[20:], "stavke", "s-1", drugi, kanal7, "oblik-oznake", ""},
-		{"varijanta b", dobra[:19] + "b" + dobra[20:], "stavke", "s-1", drugi, kanal7, "prima", ""},
-		{"varijanta c", dobra[:19] + "c" + dobra[20:], "stavke", "s-1", drugi, kanal7, "oblik-oznake", ""},
-		{"znak | u autoru", dobra, "stavke", "s-1", "racunalo|b", kanal7, "oblik-autora", ""},
-		{"znak | u kanalu", dobra, "stavke", "s-1", drugi, "primjer|7", "oblik-autora", ""},
-		{"kriva oznaka i znak | u autoru", "x", "stavke", "s-1", "racunalo|b", kanal7, "oblik-oznake", ""},
-		{"znak | u oznaci zapisa", dobra, "stavke", "s|1", drugi, kanal7, "prima", ""},
-		{"točno pet minuta unaprijed", oznakaNa(sada.Add(rub), 1), "stavke", "s-1", drugi, kanal7, "prima", ""},
-		{"pet minuta i milisekunda unaprijed", oznakaNa(sada.Add(rub+time.Millisecond), 1), "stavke", "s-1", drugi, kanal7, "iz-buducnosti", ""},
-		{"vlastita, sada", oznakaNa(sada, 1), "stavke", "s-1", ovaj, kanal7, "prima", ""},
-		{"vlastita, milisekundu unaprijed", oznakaNa(sada.Add(time.Millisecond), 1), "stavke", "s-1", ovaj, kanal7, "vlastita-unaprijed", ""},
-		{"vlastita, sat unaprijed", oznakaNa(sada.Add(time.Hour), 1), "stavke", "s-1", ovaj, kanal7, "vlastita-unaprijed", ""},
-		{"ime kao vlastito, drugo veliko slovo", oznakaNa(sada.Add(time.Minute), 1), "stavke", "s-1", "Racunalo-a", kanal7, "prima", ""},
+		{"obična", dobra, "stavke", "s-1", drugi, kanal7, "prima", "", ""},
+		{"zajednički kanal", dobra, "stavke", "s-1", drugi, "", "prima", "", ""},
+		{"bez autora", dobra, "stavke", "s-1", "", kanal7, "prima", "", ""},
+		{"bez oznake", "", "stavke", "s-1", drugi, kanal7, "bez-oznake", "", ""},
+		{"bez vrste zapisa", dobra, "", "s-1", drugi, kanal7, "bez-oznake", "", ""},
+		{"bez oznake zapisa", dobra, "stavke", "", drugi, kanal7, "bez-oznake", "", ""},
+		{"bez vrste zapisa i s krivom oznakom", "x", "", "s-1", drugi, kanal7, "bez-oznake", "", ""},
+		{"velika slova", strings.ToUpper(oznakaU(0, 0xabc)), "stavke", "s-1", drugi, kanal7, "oblik-oznake", "", ""},
+		{"bez crtica", strings.ReplaceAll(dobra, "-", ""), "stavke", "s-1", drugi, kanal7, "oblik-oznake", "", ""},
+		{"u vitičastim zagradama", "{" + dobra + "}", "stavke", "s-1", drugi, kanal7, "oblik-oznake", "", ""},
+		{"s oznakom urn:uuid", "urn:uuid:" + dobra, "stavke", "s-1", drugi, kanal7, "oblik-oznake", "", ""},
+		{"razmak na kraju", dobra + " ", "stavke", "s-1", drugi, kanal7, "oblik-oznake", "", ""},
+		{"znak koji nije heksadekadski", dobra[:35] + "g", "stavke", "s-1", drugi, kanal7, "oblik-oznake", "", ""},
+		{"inačica 4", dobra[:14] + "4" + dobra[15:], "stavke", "s-1", drugi, kanal7, "oblik-oznake", "", ""},
+		{"varijanta 7", dobra[:19] + "7" + dobra[20:], "stavke", "s-1", drugi, kanal7, "oblik-oznake", "", ""},
+		{"varijanta b", dobra[:19] + "b" + dobra[20:], "stavke", "s-1", drugi, kanal7, "prima", "", ""},
+		{"varijanta c", dobra[:19] + "c" + dobra[20:], "stavke", "s-1", drugi, kanal7, "oblik-oznake", "", ""},
+		{"znak | u autoru", dobra, "stavke", "s-1", "racunalo|b", kanal7, "oblik-autora", "", ""},
+		{"znak | u kanalu", dobra, "stavke", "s-1", drugi, "primjer|7", "oblik-autora", "", ""},
+		{"kriva oznaka i znak | u autoru", "x", "stavke", "s-1", "racunalo|b", kanal7, "oblik-oznake", "", ""},
+		{"znak | u oznaci zapisa", dobra, "stavke", "s|1", drugi, kanal7, "prima", "", ""},
+		{"točno pet minuta unaprijed", oznakaNa(sada.Add(rub), 1), "stavke", "s-1", drugi, kanal7, "prima", "", ""},
+		{"pet minuta i milisekunda unaprijed", oznakaNa(sada.Add(rub+time.Millisecond), 1), "stavke", "s-1", drugi, kanal7, "iz-buducnosti", "", ""},
+		{"vlastita, sada", oznakaNa(sada, 1), "stavke", "s-1", ovaj, kanal7, "prima", "", ""},
+		{"vlastita, milisekundu unaprijed", oznakaNa(sada.Add(time.Millisecond), 1), "stavke", "s-1", ovaj, kanal7, "vlastita-unaprijed", "", ""},
+		{"vlastita, sat unaprijed", oznakaNa(sada.Add(time.Hour), 1), "stavke", "s-1", ovaj, kanal7, "vlastita-unaprijed", "", ""},
+		{"ime kao vlastito, drugo veliko slovo", oznakaNa(sada.Add(time.Minute), 1), "stavke", "s-1", "Racunalo-a", kanal7, "prima", "", ""},
 	}
 	for _, r := range []struct{ opis, nastala, autor, ishod string }{
 		{"nastala u godini 9999 u svojoj zoni, 10000 u UTC-u", "9999-12-31T23:30:00-05:00", drugi, "vrijeme-izvan"},
@@ -497,14 +509,37 @@ func provjereVektora(t *testing.T, ovajCvor string, sada time.Time) []vektorProv
 		{"nastala u godini 1 u svojoj zoni, 0 u UTC-u", "0001-01-01T00:10:00+05:00", drugi, "vrijeme-izvan"},
 		{"nastala u godini 0", "0000-06-01T00:00:00Z", drugi, "vrijeme-izvan"},
 		{"nastala prve sekunde godine 1 u UTC-u", "0001-01-01T00:00:00Z", drugi, "prima"},
+		{"nastala prve sekunde godine 10000 u UTC-u", "9999-12-31T19:00:00-05:00", drugi, "vrijeme-izvan"},
+		{"nastala zadnje sekunde godine 0 u UTC-u", "0000-12-31T23:59:59Z", drugi, "vrijeme-izvan"},
 		{"znak | u autoru i nastala izvan godina", "0000-06-01T00:00:00Z", "racunalo|b", "oblik-autora"},
 	} {
 		redovi = append(redovi, vektorProvjere{Opis: r.opis, Oznaka: dobra, Entity: "stavke", EntityID: "s-1", NodeID: r.autor, Channel: kanal7, Ishod: r.ishod, Nastala: r.nastala})
 	}
-	redovi = append(redovi, vektorProvjere{"vlastita, unaprijed i nastala izvan godina", oznakaNa(sada.Add(time.Hour), 1), "stavke", "s-1", ovaj, kanal7, "vlastita-unaprijed", "0000-06-01T00:00:00Z"},
-		vektorProvjere{"iz budućnosti i nastala izvan godina", oznakaNa(sada.Add(time.Hour), 1), "stavke", "s-1", drugi, kanal7, "iz-buducnosti", "0000-06-01T00:00:00Z"})
+	redovi = append(redovi, vektorProvjere{"vlastita, unaprijed i nastala izvan godina", oznakaNa(sada.Add(time.Hour), 1), "stavke", "s-1", ovaj, kanal7, "vlastita-unaprijed", "0000-06-01T00:00:00Z", ""},
+		vektorProvjere{"iz budućnosti i nastala izvan godina", oznakaNa(sada.Add(time.Hour), 1), "stavke", "s-1", drugi, kanal7, "iz-buducnosti", "0000-06-01T00:00:00Z", ""})
+	// vrijeme u zapisu gleda se zadnje: svaki drugi razlog ide ispred njega
+	ledger.PostaviVrijemeZapisa(vrstaSVremenom, func(v ledger.Version) time.Time {
+		var z struct{ Kad time.Time }
+		_ = json.Unmarshal(v.Payload, &z)
+		return z.Kad
+	})
+	defer ledger.PostaviVrijemeZapisa(vrstaSVremenom, nil)
+	daleko := `{"kad":"2125-01-01T00:00:00Z"}`
+	redovi = append(redovi,
+		vektorProvjere{"vlastita, sat unatrag", oznakaNa(sada.Add(-time.Hour), 1), "stavke", "s-1", ovaj, kanal7, "prima", "", ""},
+		vektorProvjere{"najkasnije vrijeme koje stane u oznaku", "ffffffff-ffff-7000-8000-000000000001", "stavke", "s-1", drugi, kanal7, "iz-buducnosti", "", ""},
+		vektorProvjere{"zapis točno pet minuta ispred oznake", dobra, vrstaSVremenom, "s-1", drugi, kanal7, "prima", "", `{"kad":"` + sada.Add(rub).Format(time.RFC3339Nano) + `"}`},
+		vektorProvjere{"zapis daleko ispred oznake", dobra, vrstaSVremenom, "s-1", drugi, kanal7, "zapis-ispred", "", daleko},
+		vektorProvjere{"zapis daleko ispred oznake, vrsta bez zadanog vremena", dobra, "stavke", "s-1", drugi, kanal7, "prima", "", daleko},
+		vektorProvjere{"vlastita, zapis daleko ispred oznake", dobra, vrstaSVremenom, "s-1", ovaj, kanal7, "zapis-ispred", "", daleko},
+		vektorProvjere{"bez oznake zapisa i zapis daleko ispred oznake", dobra, vrstaSVremenom, "", drugi, kanal7, "bez-oznake", "", daleko},
+		vektorProvjere{"kriva oznaka i zapis daleko ispred oznake", strings.ToUpper(oznakaU(0, 0xabc)), vrstaSVremenom, "s-1", drugi, kanal7, "oblik-oznake", "", daleko},
+		vektorProvjere{"znak | u kanalu i zapis daleko ispred oznake", dobra, vrstaSVremenom, "s-1", drugi, "primjer|7", "oblik-autora", "", daleko},
+		vektorProvjere{"vlastita, unaprijed i zapis daleko ispred oznake", oznakaNa(sada.Add(time.Hour), 1), vrstaSVremenom, "s-1", ovaj, kanal7, "vlastita-unaprijed", "", daleko},
+		vektorProvjere{"iz budućnosti i zapis daleko ispred oznake", oznakaNa(sada.Add(time.Hour), 1), vrstaSVremenom, "s-1", drugi, kanal7, "iz-buducnosti", "", daleko},
+		vektorProvjere{"nastala izvan godina i zapis daleko ispred oznake", dobra, vrstaSVremenom, "s-1", drugi, kanal7, "vrijeme-izvan", "0000-06-01T00:00:00Z", daleko})
 	for i, r := range redovi {
-		v := ledger.Version{VersionID: r.Oznaka, Entity: r.Entity, EntityID: r.EntityID, NodeID: r.NodeID, Channel: r.Channel}
+		v := ledger.Version{VersionID: r.Oznaka, Entity: r.Entity, EntityID: r.EntityID, NodeID: r.NodeID, Channel: r.Channel, Payload: json.RawMessage(r.Sadrzaj)}
 		if r.Nastala != "" {
 			var err error
 			if v.CreatedAt, err = time.Parse(time.RFC3339, r.Nastala); err != nil {
@@ -1053,6 +1088,7 @@ func izradiVektoreKnjige(t *testing.T) []byte {
 	var k vektoriKnjige
 	k.Ulaz.OvajCvor = "racunalo-a"
 	k.Ulaz.Sada = vrijemeVektora.Format(time.RFC3339Nano)
+	k.Ulaz.Vrsta, k.Ulaz.Polje = vrstaSVremenom, "kad"
 	shemaVektora(t, &k)
 	for _, x := range []vektorKljuca{
 		{"racunalo-a", "", ""}, {"racunalo-a", kanal7, ""}, {"", "", ""}, {"", kanal7, ""},

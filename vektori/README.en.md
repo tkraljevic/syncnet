@@ -151,7 +151,7 @@ years, so it reads the same as `frontier`.
 ## vektori-knjige.json
 
 What the version ledger answers for given rows. The Go module in this
-repository produced these vectors on 22 Dec 2026. The time `ulaz.sada` is
+repository produced these vectors, last on 25 Dec 2026. The time `ulaz.sada` is
 the same as in the other vectors, and this computer is `racunalo-a`. The
 names and payloads are made up. Results refer to versions by their id
 (`version_id`).
@@ -168,11 +168,14 @@ names and payloads are made up. Results refer to versions by their id
   `bez-oznake` (version id, entity or entity id is missing),
   `oblik-oznake` (malformed id), `oblik-autora` (the character `|` in the
   author or the channel), `vlastita-unaprijed` (own version ahead of the
-  clock), `iz-buducnosti` (from the future) or `vrijeme-izvan` (created at a
-  time outside the years 1 to 9999 in UTC). When more than one reason
-  applies, they are checked in exactly this order: only a version whose id
-  is in order may enter the rejected frontier. A row without `created_at`
-  has a valid time;
+  clock), `iz-buducnosti` (from the future), `vrijeme-izvan` (created at a
+  time outside the years 1 to 9999 in UTC) or `zapis-ispred` (the time in the
+  record is far ahead of the id). When more than one reason applies, they are
+  checked in exactly this order: only a version whose id is in order, so one
+  with either of the last two reasons, may enter the rejected frontier. A row
+  without `created_at` has a valid time. Only the type `ulaz.vrstaSVremenom`
+  carries a time in the record, in the payload field `ulaz.poljeVremena`. A
+  row without `payload` has no payload;
 - `knjiga`: the rows for the next three parts. The time is RFC 3339, and it
   is written to the database as described below. The payload is text. Some
   rows are invalid. A malformed id, the character `|` or an empty entity
@@ -298,8 +301,9 @@ not read, so such a version passes.
 ## The Rust implementation
 
 Rust checks all the vectors from `vektori-zice.json` and
-`vektori-razgovora.json`. It has no ledger yet, so it does not read
-`vektori-knjige.json` for now. It checks `vektori-vremena-zapisa.json` in
+`vektori-razgovora.json`. It has no ledger yet, so from `vektori-knjige.json`
+it reads only `provjeraPrimljene`, in `rust/src/wire/received.rs`. It checks
+`vektori-vremena-zapisa.json` in
 `rust/src/wire/record_time.rs`. `rust/src/wire/vectors.rs` says for each
 vector which test checks it. The same file holds the list of what Rust
 cannot produce, by name and with a reason, and today that list is empty.

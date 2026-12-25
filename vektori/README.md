@@ -137,7 +137,7 @@ izvan mogućih godina, pa se čita isto kao `frontier`.
 ## vektori-knjige.json
 
 Što knjiga verzija odgovori na zadane retke. Ove je vektore izradio Go
-modul iz ovog repozitorija, 22. 12. 2026. Vrijeme `ulaz.sada` je isto kao
+modul iz ovog repozitorija, zadnji put 25. 12. 2026. Vrijeme `ulaz.sada` je isto kao
 u ostalim vektorima, a ovo računalo je `racunalo-a`. Imena i sadržaj su
 izmišljeni. Verzije se u ishodima navode oznakom (`version_id`).
 
@@ -150,11 +150,13 @@ izmišljeni. Verzije se u ishodima navode oznakom (`version_id`).
 - `provjeraPrimljene`: tablica rubova provjere primljene verzije uz sat
   `ulaz.sada`. Ishod je `prima`, `bez-oznake` (nema oznake, vrste ili
   oznake zapisa), `oblik-oznake`, `oblik-autora` (znak `|` u autoru ili
-  kanalu), `vlastita-unaprijed`, `iz-buducnosti` ili `vrijeme-izvan`
-  (vrijeme nastanka izvan godina od 1. do 9999. u UTC-u). Kad vrijedi više
-  razloga, redoslijed provjere je baš ovaj: samo verzija kojoj je oznaka u
-  redu smije ući u granicu odbijenih. Red bez `created_at` ima ispravno
-  vrijeme nastanka;
+  kanalu), `vlastita-unaprijed`, `iz-buducnosti`, `vrijeme-izvan` (vrijeme
+  nastanka izvan godina od 1. do 9999. u UTC-u) ili `zapis-ispred` (vrijeme u
+  zapisu daleko ispred oznake). Kad vrijedi više razloga, redoslijed provjere
+  je baš ovaj: samo verzija kojoj je oznaka u redu, dakle uz zadnja dva
+  razloga, smije ući u granicu odbijenih. Red bez `created_at` ima ispravno
+  vrijeme nastanka. Vrijeme u zapisu nosi samo vrsta `ulaz.vrstaSVremenom`, u
+  polju sadržaja `ulaz.poljeVremena`. Red bez `payload` nema sadržaja;
 - `knjiga`: retci za sljedeća tri dijela. Vrijeme je RFC 3339, a u bazu se
   upisuje kako piše niže. Sadržaj (`payload`) je tekst. Neki su retci
   neispravni. Kriva oznaka, znak `|` ili prazna vrsta zapisa mogli su ući
@@ -267,9 +269,9 @@ ne čita se, pa takva verzija prolazi.
 ## Izvedba u Rustu
 
 Rust provjerava sve vektore iz datoteka `vektori-zice.json` i
-`vektori-razgovora.json`. Knjigu još nema, pa `vektori-knjige.json` zasad
-ne čita. `vektori-vremena-zapisa.json` provjerava u
-`rust/src/wire/record_time.rs`. U `rust/src/wire/vectors.rs` za svaki vektor piše koji ga test
+`vektori-razgovora.json`. Knjigu još nema, pa iz `vektori-knjige.json` čita
+samo `provjeraPrimljene`, u `rust/src/wire/received.rs`.
+`vektori-vremena-zapisa.json` provjerava u `rust/src/wire/record_time.rs`. U `rust/src/wire/vectors.rs` za svaki vektor piše koji ga test
 provjerava. Ondje je i popis onoga što Rust ne može dobiti, poimence i s
 razlogom, a danas je prazan. Test pada ako se u `vektori-zice.json`
 ili `vektori-razgovora.json` pojavi vektor kojeg nema ni na jednom popisu.
