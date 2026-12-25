@@ -184,13 +184,41 @@ type prijem struct {
 	strogo bool
 }
 
+// PostaviPopravakNastanka zadaje vrste zapisa čija se primljena verzija s
+// vremenom nastanka izvan godina od 1. do 9999. ne odbija, nego ulazi s
+// vremenom iz oznake i bez potpisa (ledger.SNastankomIzOznake). Bez poziva se
+// svaka takva odbija. Zove se prije prve razmjene. Aplikacija iste vrste
+// popravi i u knjizi (ledger.Recorder.PopraviNastanak), a zadaje ih svako
+// izdanje koje vrstu poznaje: inače računala nemaju isto. Kad vrstu doda
+// poslije, mora i proširiti pravilo čuvanja (StanjePravila.ProsirenoOd), da se
+// traži i ono što je računalo dotad odbilo.
+func (s *Service) PostaviPopravakNastanka(entiteti ...string) {
+	m := make(map[string]bool, len(entiteti))
+	for _, e := range entiteti {
+		m[e] = true
+	}
+	s.popravljivNastanak = m
+}
+
+// zaKnjigu je primljena verzija onakva kakva ide u knjigu, i je li joj zato
+// popravljeno vrijeme nastanka (PostaviPopravakNastanka)
+func (s *Service) zaKnjigu(v ledger.Version) (ledger.Version, bool) {
+	if !s.popravljivNastanak[v.Entity] {
+		return v, false
+	}
+	return ledger.SNastankomIzOznake(v)
+}
+
 // preskociNeispravne izostavi primljene verzije koje knjiga ovog računala
 // ne prima (ledger.ProvjeriPrimljenu): bez oznake, entiteta ili
 // identifikatora zapisa, s oznakom koja nije ispravnog oblika, sa znakom |
 // u imenu autora ili kanala, s vremenom nastanka izvan godina od 1. do
-// 9999., s oznakom predaleko u budućnosti, ili s imenom ovog računala i
-// oznakom ispred njegova sata. Zatim izostavi one
-// čiji potpis autora ne prolazi (provjeraPotpisa). Ostale prođu, a
+// 9999. (osim kad se ono popravlja, zaKnjigu), s oznakom predaleko u
+// budućnosti, ili s imenom ovog računala i oznakom ispred njegova sata. Zatim
+// izostavi one čiji potpis autora ne prolazi (provjeraPotpisa). Potpis se
+// gleda nad verzijom kakva je stigla, a popravljena uz to mora proći i kao
+// verzija bez potpisa: isto kao kad je već popravljena stigne preko drugog
+// računala. Ostale prođu, a
 // razgovor zbog njih ne staje. Neispravnu zapiše u dnevnik jednom po
 // verziji, s putem kojim je stigla i razlogom; verzije preskočene samo
 // zbog vremena zapiše jednim retkom po autoru (zabiljeziKasne), jer ih uz
@@ -210,9 +238,13 @@ func (s *Service) preskociNeispravne(ctx context.Context, pr prijem, verzije []l
 	sada := ledger.Sada()
 	potpisi := s.novaProvjeraPotpisa(ctx, verzije, pr.strogo)
 	r := razvrstano{s: s, put: pr.put, ispravne: make([]ledger.Version, 0, len(verzije))}
-	for _, v := range verzije {
+	for _, stigla := range verzije {
+		v, popravljena := s.zaKnjigu(stigla)
 		zasto := ledger.ProvjeriPrimljenu(v, s.node.ID, sada)
 		if zasto == nil {
+			zasto = potpisi.provjeri(stigla)
+		}
+		if zasto == nil && popravljena {
 			zasto = potpisi.provjeri(v)
 		}
 		r.dodaj(v, zasto)

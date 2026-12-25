@@ -24,6 +24,7 @@ import (
 	"log"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -751,6 +752,23 @@ type VrijemeIzBaze struct {
 // IzvanGodina: vrijeme je nečitljivo zato što mu je godina prije 1. ili
 // nakon 9999., a ne zato što u stupcu stoji nešto drugo
 func (v VrijemeIzBaze) IzvanGodina() bool { return jeIzvanGodina(v.Necitljivo) }
+
+// Nemoguce je vrijeme izvan godina (IzvanGodina) kakvo stoji u stupcu, u
+// obliku u kojem ga knjiga upisuje; false kad se ni tako ne da pročitati.
+// Treba samo za provjeru potpisa, jer potpis pokriva i takvo vrijeme.
+func (v VrijemeIzBaze) Nemoguce() (time.Time, bool) {
+	crtica := strings.LastIndex(v.Necitljivo[:max(0, strings.IndexByte(v.Necitljivo, ' '))], "-")
+	if crtica < 3 || !v.IzvanGodina() {
+		return time.Time{}, false
+	}
+	godina, err := strconv.Atoi(v.Necitljivo[:crtica-3])
+	if err != nil {
+		return time.Time{}, false
+	}
+	// 2000. je prijestupna, kao i 0. i 10000.
+	t, err := time.Parse("2006-01-02 15:04:05.999999999 -0700 MST", "2000"+v.Necitljivo[crtica-3:])
+	return t.AddDate(godina-2000, 0, 0), err == nil
+}
 
 // Scan je sql.Scanner
 func (v *VrijemeIzBaze) Scan(vrijednost any) error {

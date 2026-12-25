@@ -118,7 +118,7 @@ func (s *Service) ispravneZaPregled(versions []ledger.Version) ([]ledger.Version
 	sada := ledger.Sada()
 	ispravne := make([]ledger.Version, 0, len(versions))
 	for _, v := range versions {
-		if ledger.ProvjeriPrimljenu(v, s.node.ID, sada) == nil {
+		if v, _ = s.zaKnjigu(v); ledger.ProvjeriPrimljenu(v, s.node.ID, sada) == nil {
 			ispravne = append(ispravne, v)
 		}
 	}

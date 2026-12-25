@@ -23,8 +23,9 @@ const serijaStarih = 500
 // prazni (uvjet na prazan potpis u UPDATE). Zapis se ne dira.
 //
 // Potpisuju se samo verzije bez vremena primanja (primljeno IS NULL): one
-// otprije 0.0.70, kad stupca nije bilo, i one koje je ovo računalo poslije
-// upisalo bez potpisa (upisiVlastitu). Verzija s vremenom primanja ostaje
+// otprije 0.0.70, kad stupca nije bilo, one koje je ovo računalo poslije
+// upisalo bez potpisa (upisiVlastitu) i vlastite kojima je popravljeno
+// vrijeme nastanka (PopraviNastanak). Verzija s vremenom primanja ostaje
 // kakva jest: ili je već potpisana, ili je stigla od drugih (Apply). Tako
 // bez potpisa ostaje i vlastita verzija koja se vratila razmjenom nakon
 // gubitka baze, i kad je ključ isti. Izdanja 0.0.70–0.0.92 vlastitoj su

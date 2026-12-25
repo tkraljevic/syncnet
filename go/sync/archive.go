@@ -115,8 +115,8 @@ type ImportReport struct {
 	From     string         `json:"from"`     // čvor koji je izvezao
 }
 
-// nemoguceVrijeme stoji umjesto vremena iz arhive koje se ne da pročitati
-// jer mu je godina izvan onih koje knjiga prima (ledger.IspravnoVrijeme)
+// nemoguceVrijeme stoji umjesto vremena iz arhive kojem je godina izvan onih
+// koje knjiga prima (ledger.IspravnoVrijeme), a ne da se pročitati ni tako
 var nemoguceVrijeme = time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)
 
 // ImportFile čita arhivu i primjenjuje verzije kao da su stigle razmjenom,
@@ -152,7 +152,11 @@ func (s *Service) ImportFile(ctx context.Context, path string) (ImportReport, er
 			return rep, err
 		}
 		if nastala.IzvanGodina() {
-			v.CreatedAt = nemoguceVrijeme // odbije je provjera, kao i razmjenom
+			// odbije je ili popravi primanje, kao i razmjenom
+			var ima bool
+			if v.CreatedAt, ima = nastala.Nemoguce(); !ima {
+				v.CreatedAt = nemoguceVrijeme
+			}
 		} else if nastala.Necitljivo != "" {
 			rows.Close()
 			return rep, fmt.Errorf("verzija %.80q ima vrijeme nastanka %.80q", v.VersionID, nastala.Necitljivo)

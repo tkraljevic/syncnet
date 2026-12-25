@@ -1045,7 +1045,8 @@ Primatelj ne prima verziju:
   crtice na mjestu, inačica 7 i varijanta RFC 9562 (prvi znak četvrte
   skupine je 8, 9, a ili b);
 - sa znakom `|` u `node_id` ili `channel`;
-- kojoj je `created_at`, preračunat u UTC, izvan godina od 1. do 9999.;
+- kojoj je `created_at`, preračunat u UTC, izvan godina od 1. do 9999., osim
+  kad se on popravlja (niže, „Popravak vremena nastanka”);
 - čije je vrijeme u oznaci više od 5 minuta ispred sata primatelja;
 - kojoj je vrijeme u sadržaju više od 5 minuta ispred vremena u oznaci, kad
   je vrsti zapisa zadano takvo vrijeme (niže, „Vrijeme u zapisu”);
@@ -1063,7 +1064,8 @@ samo odbilo (odjeljak 14.3), i kad je u kanalu koji računalo ne prati.
 Knjiga može imati verziju s neispravnim `created_at` od prije ove provjere.
 Računalo se prema njoj ponaša kao da ju je odbilo: ne šalje je, ne broji je
 u granicu knjige i ne uzima je kao zadnju verziju zapisa, a za nju ne jamči.
-Redak ne briše i ne mijenja mu vrijeme, jer ga potpis autora pokriva.
+Redak ne briše i ne mijenja mu vrijeme, jer ga potpis autora pokriva; iznimka
+su vrste koje aplikacija zada (niže, „Popravak vremena nastanka”).
 Opoziv, članstvo i ovlast iz takvog retka i dalje vrijede na tom računalu po
 svojem potpisu. Opoziv ili članstvo koji stignu ponovno računalo tada upiše
 kao svoju verziju (odjeljak 7), da idu dalje.
@@ -1110,6 +1112,42 @@ je ponovno.
 
 Vektori su u `vektori-vremena-zapisa.json`.
 
+### Popravak vremena nastanka
+
+Verzija kojoj je `created_at` izvan godina od 1. do 9999. ne prima se, pa
+zapis ostane kakav je bio prije nje. Kad je ona brisanje ili oduzimanje
+prava, vrati se ono što je autor maknuo. Aplikacija zato smije zadati vrste
+zapisa kojima se to vrijeme popravlja. Bez toga se svaka takva verzija
+odbija.
+
+Popravak zamijeni `created_at` vremenom iz oznake verzije i ukloni `potpis`
+i `kljuc_autora`. Sve ostalo ostaje isto, i nova verzija ne nastaje. Verzija
+iz čije se oznake vrijeme ne da uzeti ne popravlja se.
+
+- Novo vrijeme ovisi samo o oznaci, ne o satu. Verzija je zato ista na
+  svakom računalu i svakim putem: razmjenom, arhivom i paketom, i kad stigne
+  drugi put.
+- Popravlja se i redak koji je u knjizi od prije. Redak se inače
+  ne mijenja, osim što mu se dopiše potpis koji nedostaje. Ovdje se mijenja
+  jer bi računalo koje ga već ima inače imalo drukčiju verziju od onoga koje
+  je tek primi. Radi se pri pokretanju, prije čitanja knjige.
+- Potpis autora pokriva staro vrijeme, pa nad popravljenom verzijom ne
+  vrijedi. Potpis se najprije provjeri nad verzijom kakva je stigla: s krivim
+  se odbija. Popravljena je zatim verzija bez potpisa i mora proći kao svaka
+  takva. Kad se od autora koji potpisuje ta vrsta bez potpisa ne prima, ona
+  čeka.
+- Autor svoju verziju u knjizi popravi i ponovno potpiše. Taj potpis vrijedi i
+  nad verzijom popravljenom drugdje, pa se ondje samo dopiše, a verzija koja
+  čeka tada uđe. Dok je autor ne popravi, ima je samo računalo koje ju je
+  držalo od prije ili dobilo putem na kojem se potpis ne traži.
+- Svako izdanje aplikacije koje vrstu poznaje mora je zadati, i za primanje i
+  za knjigu. Kad je doda poslije, računalo mora ponovno tražiti ono što je
+  dotad samo odbilo (odjeljak 14.3).
+
+Računalo koje vrstu nema zadanu izvornu verziju odbije, a popravljenu primi
+kao svaku drugu. Razgovor se ne mijenja, pa oznaka mogućnosti ne treba.
+Izvedba u Rustu popravka još nema.
+
 ### Oznaka zapisa
 
 `entity_id` se daje jednom, kad zapis nastane, i više se ne mijenja ni na
@@ -1118,7 +1156,8 @@ izvodi iz tog ključa u trenutku nastanka. Dva računala koja svako za sebe
 otvore istu stvar tako dobiju istu oznaku, a ne dva zapisa koja se sudare
 na istoj šifri. Kad se ključ poslije promijeni, oznaka ostaje ista.
 
-Verzija se nikad ne prepisuje, ni na računalu koje ju je napisalo.
+Verzija se nikad ne prepisuje, ni na računalu koje ju je napisalo, osim
+vremena nastanka kad se popravlja (gore).
 Promijenjena oznaka u knjizi jednog računala ne stiže na ostala, a potpis
 autora takvu izmjenu ionako ne dopušta. Zapis bi tada na dva računala
 imao dvije oznake.

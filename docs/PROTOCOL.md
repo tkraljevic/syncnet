@@ -1144,7 +1144,8 @@ The receiver does not accept a version:
   lowercase, hyphens in place, UUID version 7 and the RFC 9562 variant (the
   first character of the fourth group is 8, 9, a or b);
 - with the character `|` in `node_id` or `channel`;
-- whose `created_at`, converted to UTC, is outside the years 1 to 9999;
+- whose `created_at`, converted to UTC, is outside the years 1 to 9999, unless
+  it is repaired (below, "Repairing the creation time");
 - whose time in the identifier is more than 5 minutes ahead of the
   receiver's clock;
 - whose time in the payload is more than 5 minutes ahead of the time in the
@@ -1166,7 +1167,9 @@ The ledger may hold a version with an invalid `created_at` from before this
 check. The computer treats it as if it had rejected it: it does not send it,
 does not count it in the ledger frontier, does not take it as the last
 version of a record, and does not vouch for it. It does not delete the row
-or change its time, because the author's signature covers it. A revocation,
+or change its time, because the author's signature covers it; the exception is
+the record types that the application sets (below, "Repairing the creation
+time"). A revocation,
 a membership and an authorization from such a row still hold on that
 computer by their own signature. When a revocation or a membership arrives
 again, the computer then writes it as its own version (section 7), so that
@@ -1217,6 +1220,45 @@ does not send it again.
 
 The vectors are in `vektori-vremena-zapisa.json`.
 
+### Repairing the creation time
+
+A version whose `created_at` is outside the years 1 to 9999 is not accepted, so
+the record stays as it was before it. When that version is a deletion or takes
+a right away, what the author removed comes back. So the application may set
+the record types for which that time is repaired. Without this, every such
+version is rejected.
+
+The repair replaces `created_at` with the time from the version identifier and
+removes `potpis` and `kljuc_autora`. Everything else stays the same, and no new
+version is made. A version whose identifier gives no usable time is not
+repaired.
+
+- The new time depends only on the identifier, not on a clock. So the version
+  is the same on every computer and by every path: an exchange, an archive and
+  a package, and also when it arrives a second time.
+- A row already in the ledger is repaired too. A row does not change otherwise,
+  except that a missing signature is added to it. It changes here because a
+  computer that already holds it would else have a different version than one
+  that receives it now. It is done at startup, before the ledger is read.
+- The author's signature covers the old time, so it does not hold over the
+  repaired version. The signature is first checked over the version as it
+  arrived: with an invalid one it is rejected. The repaired version is then a
+  version without a signature and must pass as any such version does. When that
+  type is not accepted without a signature from an author who signs, it waits.
+- The author repairs its own version in the ledger and signs it again. That
+  signature also holds over the version repaired elsewhere, so there it is only
+  added, and a version that waits is then accepted. Until the author repairs
+  it, only a computer that held it from before, or got it by a path that does
+  not require a signature, has it.
+- Every release of the application that knows the type must set it, both for
+  receiving and for the ledger. When it adds the type later, the computer
+  must ask again for what it rejected itself until then (section 14.3).
+
+A computer on which the type is not set rejects the original version and
+accepts the repaired one like any other. The conversation does not change, so
+it needs no capability tag. The Rust implementation does not have the repair
+yet.
+
 ### Record identifier
 
 `entity_id` is given once, when the record is created, and never changes
@@ -1226,7 +1268,8 @@ computers that each create the same thing on their own then get the same
 identifier instead of two records that clash on the same code. If the key
 changes later, the identifier stays the same.
 
-A version is never rewritten, not even on the computer that wrote it. A
+A version is never rewritten, not even on the computer that wrote it, except
+for a creation time that is repaired (above). A
 changed identifier in one computer's ledger does not reach the others,
 and the author signature does not allow such an edit anyway. The record
 would then have two identifiers on two computers.

@@ -257,6 +257,9 @@ type Service struct {
 	brojPreskocenih atomic.Int64
 	// strogiEntiteti su entiteti prava i mreže (PostaviStrogePotpise)
 	strogiEntiteti map[string]bool
+	// popravljivNastanak su vrste zapisa kojima se nemoguće vrijeme nastanka
+	// pri primanju popravlja (PostaviPopravakNastanka)
+	popravljivNastanak map[string]bool
 	// samostalni su provjere zapisa aplikacije koji vrijede sami za sebe, po
 	// entitetu (PrijaviSamostalne)
 	samostalni map[string]ProvjeraZapisa
