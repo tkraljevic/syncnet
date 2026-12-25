@@ -151,10 +151,13 @@ type Service struct {
 	// korakTece: razgovori u kojima je dodatni korak javio da ima još
 	// (korak_razgovora.go); josKoraka isto po čvoru, iz zadnjeg SyncWith
 	korakTece sync.Map // *razmjena.Conn → bool
-	// uRazmjeni: čvorovi s kojima syncPeers još razmjenjuje ili im čeka red;
+	// uRazmjeni: čvorovi koje ovaj čvor upravo zove ili im čeka red;
 	// automatski krug ih ne zove ponovno (SyncDue)
-	uRazmjeni sync.Map // nodeID → bool
-	josKoraka sync.Map // nodeID → bool
+	uRazmjeni zauzeti
+	// mjestaKruga su mjesta za razgovore koje automatski krugovi vode
+	// zajedno (najviseOdlaznih): krug ne čeka prethodni, pa se preklapaju
+	mjestaKruga chan struct{}
+	josKoraka   sync.Map // nodeID → bool
 	// korak je prijavljeni dodatni korak razgovora (PrijaviKorak); nil bez
 	// prijave
 	korak atomic.Pointer[PrijavaKoraka]
@@ -391,7 +394,7 @@ func (s *Service) autoSync() bool {
 }
 
 func NewService(db *sql.DB, rec *ledger.Recorder, node *Node, ports Ports) (*Service, error) {
-	s := &Service{db: db, rec: rec, node: node, ports: ports, tunel: syncnet.NoviTunel(), ogradaPorta: syncnet.NovaOgrada()}
+	s := &Service{db: db, rec: rec, node: node, ports: ports, mjestaKruga: make(chan struct{}, najviseOdlaznih), tunel: syncnet.NoviTunel(), ogradaPorta: syncnet.NovaOgrada()}
 	s.ogradaTunela = syncnet.NovaOgradaTunela(s.ogradaPorta)
 	s.ogradaWeb = syncnet.NovaOgradaTunela(s.ogradaPorta) // WEB sync rukovanja ne broji u ogradi, a mjesta za razmjene dijeli
 	s.ogradaPorta.KadOdbije(s.naVratima(PutVrataPort))
@@ -1609,6 +1612,8 @@ func (s *Service) SyncWith(ctx context.Context, nodeID string) (applied, sent in
 	if err != nil {
 		return 0, 0, err
 	}
+	s.uRazmjeni.dodaj(nodeID)
+	defer s.uRazmjeni.pusti(nodeID)
 	spajanje, otkazi := context.WithTimeout(ctx, rokSpajanja)
 	defer otkazi()
 	k := s.noviKrug(spajanje, peer, expect)

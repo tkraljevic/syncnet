@@ -519,7 +519,7 @@ func TestKorakImaJosSamoPozivatelj(t *testing.T) {
 	ba, bl := &biljeznik{imaJos: true}, &biljeznik{imaJos: true}
 	sProbnimKorakom(t, a, ba)
 	sProbnimKorakom(t, l, bl)
-	_, _, krugova, err := l.razgovoriZaRedom(ctxRub, a.node.ID)
+	_, _, krugova, err := l.razgovoriZaRedom(ctxRub, a.node.ID, make(chan struct{}, 1))
 	if err != nil || krugova != 1+3 {
 		t.Fatalf("krug: %d razgovora, %v", krugova, err)
 	}
@@ -541,7 +541,7 @@ func TestKorakImaJosSamoPozivatelj(t *testing.T) {
 	}
 
 	l.korak.Store(nil)
-	if _, _, krugova, err = l.razgovoriZaRedom(ctxRub, a.node.ID); err != nil || krugova != 1 {
+	if _, _, krugova, err = l.razgovoriZaRedom(ctxRub, a.node.ID, make(chan struct{}, 1)); err != nil || krugova != 1 {
 		t.Errorf("bez prijave: %d razgovora, %v", krugova, err)
 	}
 	l.josKoraka.Store(a.node.ID, true)

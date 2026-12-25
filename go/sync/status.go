@@ -262,27 +262,29 @@ func due(p Peer, st SyncState, every time.Duration, now time.Time) bool {
 	return now.Sub(*st.LastAttempt) >= time.Duration(backoff)*every
 }
 
+// najviseOdlaznih je broj razgovora koje automatski krugovi zajedno, ili jedna
+// ručna razmjena sa svima, vode odjednom
+const najviseOdlaznih = 4
+
 // syncPeers razmjenjuje s popisom čvorova istodobno, po četiri odjednom:
 // što je više dostupnih računala, to brže svi dobiju sve
 func (s *Service) syncPeers(ctx context.Context, list []Peer) map[string]IshodRazmjene {
-	out := map[string]IshodRazmjene{}
-	if len(list) == 0 {
-		return out
+	for _, p := range list {
+		s.uRazmjeni.dodaj(p.NodeID)
 	}
+	return s.razmijeniSa(ctx, list, make(chan struct{}, najviseOdlaznih))
+}
+
+// razmijeniSa razmjenjuje s čvorovima koje je pozivatelj označio u uRazmjeni,
+// svaki razgovor na jednom od mjesta, i svakom na kraju skine oznaku
+func (s *Service) razmijeniSa(ctx context.Context, list []Peer, mjesta chan struct{}) map[string]IshodRazmjene {
+	out := map[string]IshodRazmjene{}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
-	slots := make(chan struct{}, 4)
 	for _, p := range list {
-		wg.Add(1)
-		_, vec := s.uRazmjeni.LoadOrStore(p.NodeID, true)
-		go func(p Peer) {
-			defer wg.Done()
-			if !vec {
-				defer s.uRazmjeni.Delete(p.NodeID)
-			}
-			slots <- struct{}{}
-			defer func() { <-slots }()
-			applied, sent, krugova, err := s.razgovoriZaRedom(ctx, p.NodeID)
+		wg.Go(func() {
+			defer s.uRazmjeni.pusti(p.NodeID)
+			applied, sent, krugova, err := s.razgovoriZaRedom(ctx, p.NodeID, mjesta)
 			mu.Lock()
 			defer mu.Unlock()
 			if err != nil {
@@ -290,7 +292,7 @@ func (s *Service) syncPeers(ctx context.Context, list []Peer) map[string]IshodRa
 				return
 			}
 			out[p.NodeID] = IshodRazmjene{Primljeno: applied, Poslano: sent, Krugova: krugova}
-		}(p)
+		})
 	}
 	wg.Wait()
 	return out
@@ -307,11 +309,50 @@ func (s *Service) SyncDue(ctx context.Context) map[string]IshodRazmjene {
 	now := time.Now().UTC()
 	var pick []Peer
 	for _, p := range list {
-		if _, traje := s.uRazmjeni.Load(p.NodeID); !traje && due(p, states[p.NodeID], s.interval(), now) {
+		if due(p, states[p.NodeID], s.interval(), now) && s.uRazmjeni.zauzmi(p.NodeID) {
 			pick = append(pick, p)
 		}
 	}
-	return s.syncPeers(ctx, pick)
+	return s.razmijeniSa(ctx, pick, s.mjestaKruga)
+}
+
+// zauzeti broji, po čvoru, razmjene koje traju ili čekaju red
+type zauzeti struct {
+	mu   sync.Mutex
+	broj map[string]int
+}
+
+func (z *zauzeti) dodaj(nodeID string) {
+	z.mu.Lock()
+	defer z.mu.Unlock()
+	z.uvecaj(nodeID)
+}
+
+// uvecaj traži zaključan mu
+func (z *zauzeti) uvecaj(nodeID string) {
+	if z.broj == nil {
+		z.broj = map[string]int{}
+	}
+	z.broj[nodeID]++
+}
+
+// zauzmi doda razmjenu samo kad s čvorom nijedna ne traje
+func (z *zauzeti) zauzmi(nodeID string) bool {
+	z.mu.Lock()
+	defer z.mu.Unlock()
+	if z.broj[nodeID] > 0 {
+		return false
+	}
+	z.uvecaj(nodeID)
+	return true
+}
+
+func (z *zauzeti) pusti(nodeID string) {
+	z.mu.Lock()
+	defer z.mu.Unlock()
+	if z.broj[nodeID]--; z.broj[nodeID] <= 0 {
+		delete(z.broj, nodeID)
+	}
 }
 
 // ---------- nadzorna ploča ----------
@@ -576,18 +617,30 @@ func label(p Peer) string {
 // razgovoriZaRedom razmjenjuje s čvorom dok god ima još: pun razgovor
 // znači da ima još, pa se nastavlja odmah, ne za pet minuta. Zbog
 // dodatnog koraka koji javi da ima još ide najviše NajviseDodatnih
-// dodatnih razgovora (dalje).
-func (s *Service) razgovoriZaRedom(ctx context.Context, nodeID string) (applied, sent, krugova int, err error) {
+// dodatnih razgovora (dalje). Mjesto pušta nakon svakog razgovora, da spor
+// čvor s puno podataka ne zadrži ostale do kraja.
+func (s *Service) razgovoriZaRedom(ctx context.Context, nodeID string, mjesta chan struct{}) (applied, sent, krugova int, err error) {
 	zbogKoraka := 0
 	var napredak napredakKruga
 	for krugova < najviseKrugovaZaRedom && ctx.Err() == nil {
-		a, sn, e := s.SyncWith(ctx, nodeID)
+		a, sn, e := s.naMjestu(ctx, nodeID, mjesta)
 		applied, sent, krugova, err = applied+a, sent+sn, krugova+1, e
 		if !s.dalje(nodeID, a, sn, e, &zbogKoraka, &napredak) {
 			break
 		}
 	}
 	return applied, sent, krugova, err
+}
+
+// naMjestu obavi jedan razgovor s čvorom čim se oslobodi mjesto
+func (s *Service) naMjestu(ctx context.Context, nodeID string, mjesta chan struct{}) (applied, sent int, err error) {
+	select {
+	case mjesta <- struct{}{}:
+	case <-ctx.Done():
+		return 0, 0, ctx.Err()
+	}
+	defer func() { <-mjesta }()
+	return s.SyncWith(ctx, nodeID)
 }
 
 // dalje javlja treba li odmah još jedan razgovor: razgovor je bio pun ili

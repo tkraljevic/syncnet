@@ -165,7 +165,7 @@ func TestPonavljanjeZbogKarteImaGranicu(t *testing.T) {
 	if s.dalje("cvor-a", NajviseVerzijaPoRazmjeni, 0, context.Canceled, &zbogKarte, new(napredakKruga)) || s.dalje("cvor-a", 0, 0, nil, new(int), new(napredakKruga)) {
 		t.Error("greška ili prazan razgovor ne ponavljaju se")
 	}
-	if _, _, krugova, err := s.razgovoriZaRedom(ctxRub, "nepoznat"); krugova != 1 || err == nil {
+	if _, _, krugova, err := s.razgovoriZaRedom(ctxRub, "nepoznat", make(chan struct{}, 1)); krugova != 1 || err == nil {
 		t.Errorf("nepoznat čvor: %d razgovora, %v", krugova, err)
 	}
 }

@@ -348,8 +348,8 @@ scope, and when their memberships were issued and when they expire.
 14. **Nothing is encrypted at rest**, except the copy of the network key
     (point 3).
 15. **Limits against overload** (section 18): 32 handshakes at once, 4 from
-    one address and 8 from one public network; 4 incoming and 4 outgoing
-    exchanges; deadline 60 s for sending and 120 s for receiving while no
+    one address and 8 from one public network; 4 incoming and 4 automatic
+    outgoing exchanges; deadline 60 s for sending and 120 s for receiving while no
     data moves, and at most 1 h for a whole conversation; signal frame
     64 KiB. An attacker without a membership can hold handshake
     slots, and a member can send large messages up to the limits in section

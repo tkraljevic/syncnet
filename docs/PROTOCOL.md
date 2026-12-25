@@ -948,7 +948,12 @@ most 1 h.
 Each computer measures the deadline on its own and does not announce it.
 Implementations up to December 2026 measured the whole message, 60 s for
 sending and 120 s for receiving. A message that takes longer therefore gets
-through only when both sides measure the deadline this way.
+through only when both sides measure the deadline this way. When only the
+sender does, a message of up to 120 s gets through to an older receiver.
+
+The receiving deadline also runs while the last bytes of a computer's own
+message are still leaving the buffer of the operating system. On a very
+slow link, part of the 120 s is therefore spent on its own sending.
 
 The largest received message depends on the message kind the
 conversation is waiting for:
@@ -2037,7 +2042,7 @@ when unpacked, at most 262 144 ZIP items.
 | signal frame | 64 KiB |
 | protocol name | 32 characters |
 | incoming exchanges at once | 4 |
-| outgoing exchanges at once | 4 |
+| outgoing exchanges at once | 4 for all automatic rounds together, 4 for each exchange with everyone started by a person |
 | handshakes at once | 32; 4 from one address, 8 from one public network |
 | message deadline, while no data moves | sending 60 s, receiving 120 s |
 | whole conversation | 1 h |

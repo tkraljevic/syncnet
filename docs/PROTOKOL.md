@@ -861,7 +861,12 @@ sporom vezom smije putovati i dulje. Cijeli razgovor traje najviše 1 h.
 
 Rok svako računalo mjeri samo i ne javlja ga drugom. Izvedbe do prosinca
 2026. mjerile su cijelu poruku, 60 s slanje i 120 s primanje. Poruka koja
-putuje dulje zato prolazi tek kad rok ovako mjere obje strane.
+putuje dulje zato prolazi tek kad rok ovako mjere obje strane. Kad ga
+ovako mjeri samo pošiljatelj, starijem primatelju prolazi poruka do 120 s.
+
+Rok primanja teče i dok zadnji bajtovi vlastite poruke još izlaze iz
+međuspremnika operacijskog sustava. Na vrlo sporoj vezi zato dio od 120 s
+otpadne na vlastito slanje.
 
 Najveća primljena poruka ovisi o vrsti koju razgovor čeka:
 
@@ -1870,7 +1875,7 @@ zajedno 2 GiB kad se raspakiraju, najviše 262 144 stavke ZIP-a.
 | okvir signala | 64 KiB |
 | ime protokola | 32 znaka |
 | dolazne razmjene odjednom | 4 |
-| odlazne razmjene odjednom | 4 |
+| odlazne razmjene odjednom | 4 za sve automatske krugove zajedno, 4 za svaku razmjenu sa svima koju pokrene čovjek |
 | rukovanja odjednom | 32; 4 s jedne adrese, 8 s jedne javne mreže |
 | rok poruke, dok podaci stoje | slanje 60 s, primanje 120 s |
 | cijeli razgovor | 1 h |
