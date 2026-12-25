@@ -98,8 +98,9 @@ func (s *Service) primijeni(ctx context.Context, verzije []ledger.Version) (appl
 // primijeniPodBravom upisuje verzije iz arhive ili COP paketa. Mreže tu
 // nema, pa bravu čeka koliko treba. Neispravne verzije preskoči kao i
 // razmjena (ranije je uvoz s njima padao), a vide se samo u
-// dnevniku. Uvezeno može biti ispod granice odbijenih drugih računala, pa
-// se uvoz broji (zabiljeziUvoz, granica_nakon_uvoza.go). Serija ponovno
+// dnevniku. Kad se članstva ne daju pročitati, od serije ne upiše ništa i
+// javi grešku (preskociPriUvozu). Uvezeno može biti ispod granice odbijenih
+// drugih računala, pa se uvoz broji (zabiljeziUvoz, granica_nakon_uvoza.go). Serija ponovno
 // provjerava potpise, a članstvo koje je u prvoj provjeri bilo u paketu
 // sad možda nije ni u seriji ni u knjizi. Za verzije koje zato čekaju
 // slozi (nil: nikad) složi promjenu rupa, koja se trajno zapiše prije
@@ -109,7 +110,10 @@ func (s *Service) primijeniPodBravom(ctx context.Context, verzije []ledger.Versi
 		return 0, err
 	}
 	defer s.pustiBravu()
-	ispravne, _, cekaju := s.preskociNeispravne(ctx, prijem{put: "uvoz"}, verzije)
+	ispravne, _, cekaju, err := s.preskociPriUvozu(ctx, verzije)
+	if err != nil {
+		return 0, err
+	}
 	if slozi != nil && len(cekaju) > 0 {
 		p := slozi(ispravne, cekaju)
 		if err := s.promijeniRupe(ctx, &p, promjenaKljuca.prosiri); err != nil {
@@ -235,9 +239,10 @@ func (s *Service) zaKnjigu(v ledger.Version) (ledger.Version, bool) {
 // ih pozivatelj, kad to zaCekanje pusti, trajno upiše u trazi (rupe.go), a
 // sljedeće razmjene ih traže popunom.
 func (s *Service) preskociNeispravne(ctx context.Context, pr prijem, verzije []ledger.Version) (ispravne, krive, cekaju []ledger.Version) {
-	r, kvar := s.razvrstaj(ctx, pr, verzije)
-	if kvar != nil {
-		log.Printf("razmjena: članstva za provjeru potpisa ne daju se pročitati, potpisane verzije čekaju: %v", kvar)
+	potpisi := s.novaProvjeraPotpisa(ctx, verzije, pr.strogo)
+	r := s.razvrstaj(pr, potpisi, verzije)
+	if potpisi.kvar != nil {
+		log.Printf("razmjena: članstva za provjeru potpisa ne daju se pročitati, potpisane verzije čekaju: %v", potpisi.kvar)
 	}
 	s.zabiljeziRazvrstano(ctx, pr, r)
 	return r.ispravne, r.krive, r.zaRupe
@@ -249,24 +254,32 @@ var errPodaciMreze = errors.New("uvoz nije dovršen: podaci mreže trenutačno s
 
 // preskociPriUvozu je preskociNeispravne za uvoz datoteke. Kad se članstva ne
 // daju pročitati, uvoz stane: datoteka neće sama stići opet kao razmjena, a
-// korisnik bi inače vidio da u njoj nema ništa novo.
+// korisnik bi inače vidio da u njoj nema ništa novo. Zato ih čita odmah, a ne
+// tek kad naiđe na potpisanu verziju. Računalo izvan mreže članstava nema, i to
+// nije greška.
 func (s *Service) preskociPriUvozu(ctx context.Context, verzije []ledger.Version) (ispravne, krive, cekaju []ledger.Version, err error) {
 	pr := prijem{put: "uvoz"}
-	r, kvar := s.razvrstaj(ctx, pr, verzije)
-	if kvar != nil {
-		log.Printf("uvoz: članstva za provjeru potpisa ne daju se pročitati: %v", kvar)
-		return nil, nil, nil, errPodaciMreze
+	potpisi := s.novaProvjeraPotpisa(ctx, verzije, pr.strogo)
+	if potpisi.poznata(); potpisi.kvar != nil {
+		return nil, nil, nil, podaciMrezeNecitljivi(potpisi.kvar)
 	}
+	r := s.razvrstaj(pr, potpisi, verzije)
 	s.zabiljeziRazvrstano(ctx, pr, r)
 	return r.ispravne, r.krive, r.zaRupe, nil
 }
 
-// razvrstaj provjeri verzije jednu po jednu. kvar je greška čitanja članstava:
-// potpisane verzije tuđih autora tada su među onima koje čekaju.
-func (s *Service) razvrstaj(ctx context.Context, pr prijem, verzije []ledger.Version) (r razvrstano, kvar error) {
+// podaciMrezeNecitljivi zapiše uzrok u dnevnik, a korisniku vrati poruku bez njega
+func podaciMrezeNecitljivi(uzrok error) error {
+	log.Printf("uvoz: članstva se ne daju pročitati: %v", uzrok)
+	return errPodaciMreze
+}
+
+// razvrstaj provjeri verzije jednu po jednu. Kad se članstva ne daju
+// pročitati (potpisi.kvar), potpisane verzije tuđih autora su među onima koje
+// čekaju.
+func (s *Service) razvrstaj(pr prijem, potpisi *provjeraPotpisa, verzije []ledger.Version) razvrstano {
 	sada := ledger.Sada()
-	potpisi := s.novaProvjeraPotpisa(ctx, verzije, pr.strogo)
-	r = razvrstano{s: s, put: pr.put, ispravne: make([]ledger.Version, 0, len(verzije))}
+	r := razvrstano{s: s, put: pr.put, ispravne: make([]ledger.Version, 0, len(verzije))}
 	for _, stigla := range verzije {
 		v, popravljena := s.zaKnjigu(stigla)
 		zasto := ledger.ProvjeriPrimljenu(v, s.node.ID, sada)
@@ -278,7 +291,7 @@ func (s *Service) razvrstaj(ctx context.Context, pr prijem, verzije []ledger.Ver
 		}
 		r.dodaj(v, zasto)
 	}
-	return r, potpisi.kvar
+	return r
 }
 
 // zabiljeziRazvrstano zapiše u dnevnik verzije koje čekaju, a krive pribroji

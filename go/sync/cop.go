@@ -28,6 +28,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"hash"
 	"io"
@@ -37,6 +38,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tkraljevic/syncnet/go"
 	"github.com/tkraljevic/syncnet/go/blobs"
 	"github.com/tkraljevic/syncnet/go/ledger"
 )
@@ -433,24 +435,8 @@ func (s *Service) UveziCop(ctx context.Context, put string) (CopIzvjestaj, error
 			return rep, fmt.Errorf("izdanje %d od čvora %s već je primljeno s drugim otiskom; paket se ne ugrađuje", m.Izdanje, m.Izdao)
 		}
 	}
-	// zapise čvor uzima po svojoj pretplati i ogradi, kao razmjenom
-	myWants, err := s.CurrentWants(ctx)
-	if err != nil {
-		return rep, err
-	}
-	filter := s.wantsFunc(ctx, &myWants)
-	ispravne, krive, cekaju := s.preskociNeispravne(ctx, prijem{put: "uvoz"}, versions)
-	wanted, odluke := s.zaUvoz(ispravne, filter)
-	odluke.cekaju = cekaju
-	if krive, err = s.kojihNema(ctx, krive); err != nil {
-		return rep, err
-	}
-	odluke = odluke.uzKrive(krive, filter)
-	if err := s.upisiPotvrdeIzPoruke(ctx, versions, wanted, s.uzmiBravu); err != nil {
-		return rep, err
-	}
-	rep.Novih, err = s.uveziSRupama(ctx, wanted, s.promjenaUvoza(ctx, wanted, odluke, rupeIzPaketa(m, ispravne)))
-	if err != nil {
+	var wanted []ledger.Version
+	if wanted, rep.Novih, err = s.primiCop(ctx, m, versions); err != nil {
 		return rep, err
 	}
 	s.sadrzajiCopa(ctx, p, sadrzaji, wanted, &rep)
@@ -460,6 +446,31 @@ func (s *Service) UveziCop(ctx context.Context, put string) (CopIzvjestaj, error
 		return rep, err
 	}
 	return rep, nil
+}
+
+// primiCop upiše zapise paketa koje čvor uzima po svojoj pretplati i ogradi,
+// kao razmjenom, i vraća njih i koliko ih je novih u knjizi
+func (s *Service) primiCop(ctx context.Context, m CopManifest, versions []ledger.Version) (wanted []ledger.Version, novih int, err error) {
+	myWants, err := s.CurrentWants(ctx)
+	if err != nil {
+		return nil, 0, err
+	}
+	filter := s.wantsFunc(ctx, &myWants)
+	ispravne, krive, cekaju, err := s.preskociPriUvozu(ctx, versions)
+	if err != nil {
+		return nil, 0, err
+	}
+	wanted, odluke := s.zaUvoz(ispravne, filter)
+	odluke.cekaju = cekaju
+	if krive, err = s.kojihNema(ctx, krive); err != nil {
+		return nil, 0, err
+	}
+	odluke = odluke.uzKrive(krive, filter)
+	if err := s.upisiPotvrdeIzPoruke(ctx, versions, wanted, s.uzmiBravu); err != nil {
+		return nil, 0, err
+	}
+	novih, err = s.uveziSRupama(ctx, wanted, s.promjenaUvoza(ctx, wanted, odluke, rupeIzPaketa(m, ispravne)))
+	return wanted, novih, err
 }
 
 // sadrzajiCopa upisuje uključene sadržaje paketa (paket je namjerno donesen),
@@ -528,18 +539,20 @@ func (s *Service) vlastitiKljuc(javni ed25519.PublicKey) bool {
 // izdanjem inače bi zauzeo mjesto tog čvora, pa bi se njegovi pravi paketi
 // odbijali kao starija izdanja. Članstvo se bira kao na vratima razmjene
 // (kljucClana), a ne iz reda u tablici. Dok čvor nema mrežu, članstvo se ne može
-// provjeriti; tada vraća false bez greške.
+// provjeriti; tada vraća false bez greške. Članstva koja se ne daju pročitati
+// ne znače da izdavač nije član (errPodaciMreze).
 func (s *Service) izdavacClan(ctx context.Context, izdao string, javni ed25519.PublicKey) (bool, error) {
-	s.mu.Lock()
-	network := s.network
-	s.mu.Unlock()
-	if network == nil {
+	p, err := s.ucitajClanstva(ctx)
+	if errors.Is(err, errNijeClan) {
 		return false, nil
 	}
-	if !s.trusted(javni, nil) {
+	if err != nil {
+		return false, podaciMrezeNecitljivi(err)
+	}
+	if p.oznakaKljuca(ctx, javni) == "" {
 		return false, fmt.Errorf("paket je potpisao čvor %s koji nije član naše mreže", izdao)
 	}
-	if kljuc, err := s.kljucClana(ctx, izdao); err != nil || !kljuc.Equal(javni) {
+	if m := p.izabrano(ctx, izdao); m == nil || m.DeviceKey != syncnet.PublicKeyString(javni) {
 		return false, fmt.Errorf("paket kaže da ga je izdao čvor %s, a potpisao ga je drugi član mreže, pa se ne ugrađuje", izdao)
 	}
 	return true, nil

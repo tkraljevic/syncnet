@@ -309,9 +309,9 @@ func (s *Service) granicaZaRupe(ctx context.Context) map[string]string {
 // uveziSRupama upiše uvezene verzije kao razmjena: najprije pod bravom
 // rupe (prosiri), pa verzije u serijama od 2000, članstva prva
 // (clanstvaNaPocetak). Kad se rupe ne daju zapisati prije prve serije, ne
-// upisuje ništa. Kad u kasnijoj seriji padne zapis rupa za verzije koje
-// tek tu čekaju (primijeniPodBravom), uvoz staje s greškom, a ranije
-// serije ostaju upisane i broje se u vraćenom broju.
+// upisuje ništa. Kad se u kasnijoj seriji članstva ne daju pročitati ili padne
+// zapis rupa za verzije koje tek tu čekaju (primijeniPodBravom), uvoz staje s
+// greškom, a ranije serije ostaju upisane i broje se u vraćenom broju.
 // Verzije koje čekaju tek u provjeri serije bilježe se po istom uvjetu kao
 // prije uvoza (zaCekanje), uz granicu knjige prije prve serije, a kao
 // upisano se i tu broji sve što je prošlo prvu provjeru (wanted; vidi
