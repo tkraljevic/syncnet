@@ -112,14 +112,15 @@ func TestUvozKadClanstvaPrestanuSeCitati(t *testing.T) {
 	trenuci := []struct {
 		ime      string
 		upisano  int
+		greska   error
 		pripremi func(b *Service, sakrij func())
 	}{
-		{"prije uvoza", 0, func(_ *Service, sakrij func()) { sakrij() }},
-		{"u prvoj seriji", 0, func(b *Service, sakrij func()) {
+		{"prije uvoza", 0, errPodaciMreze, func(_ *Service, sakrij func()) { sakrij() }},
+		{"u prvoj seriji", 0, errPodaciMreze, func(b *Service, sakrij func()) {
 			// stanje ograde čita se poslije prve provjere, a prije prve serije
 			b.PostaviStanjePrihvata(func() (uint64, time.Time) { sakrij(); return 1, stalnoVrijeme })
 		}},
-		{"u drugoj seriji", 2000, func(b *Service, sakrij func()) {
+		{"u drugoj seriji", 2000, errDioUvezen, func(b *Service, sakrij func()) {
 			b.OnApplied(func(context.Context, []ledger.Version) error { sakrij(); return nil })
 		}},
 	}
@@ -133,7 +134,7 @@ func TestUvozKadClanstvaPrestanuSeCitati(t *testing.T) {
 				kad.pripremi(b, jednom)
 
 				n, err := put.uvezi(b, a, kanal, t.TempDir())
-				if n != kad.upisano || !errors.Is(err, errPodaciMreze) {
+				if n != kad.upisano || !errors.Is(err, kad.greska) {
 					t.Errorf("uvoz: %d novih, %v", n, err)
 				}
 				prije["record_versions"] += kad.upisano

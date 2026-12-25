@@ -249,8 +249,11 @@ func (s *Service) preskociNeispravne(ctx context.Context, pr prijem, verzije []l
 }
 
 // errPodaciMreze: potpisi u datoteci ne daju se provjeriti, jer se članstva ne
-// daju pročitati iz baze
-var errPodaciMreze = errors.New("uvoz nije dovršen: podaci mreže trenutačno se ne daju pročitati, pokušaj ponovno")
+// daju pročitati iz baze, a iz datoteke još ništa nije uvezeno
+var errPodaciMreze = errors.New("podaci mreže trenutačno se ne daju pročitati, pa ništa nije uvezeno. Pokušaj ponovno")
+
+// errDioUvezen: isto, ali usred uvoza, kad je dio zapisa već u knjizi
+var errDioUvezen = errors.New("podaci mreže usred uvoza više se nisu dali pročitati, pa je upisan samo dio. Uvezi istu datoteku ponovno da se upiše i ostatak")
 
 // preskociPriUvozu je preskociNeispravne za uvoz datoteke. Kad se članstva ne
 // daju pročitati, uvoz stane: datoteka neće sama stići opet kao razmjena, a

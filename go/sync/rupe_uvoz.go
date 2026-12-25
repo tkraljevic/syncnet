@@ -329,6 +329,9 @@ func (s *Service) uveziSRupama(ctx context.Context, wanted []ledger.Version, p p
 	for start := 0; start < len(wanted); start += 2000 {
 		applied, err := s.primijeniPodBravom(ctx, wanted[start:min(start+2000, len(wanted))], slozi)
 		ukupno += applied
+		if ukupno > 0 && errors.Is(err, errPodaciMreze) {
+			err = errDioUvezen
+		}
 		if err != nil {
 			return ukupno, err
 		}
