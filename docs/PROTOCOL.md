@@ -1433,10 +1433,11 @@ wants, application acceptance and the largest allowed version (section
   version whose key is not bound at that point is pending. A membership
   from versions that go into the second check binds the key even when
   its own version is pending there and is not applied. Go applies a
-  bundle in batches of at most 2000 versions, memberships first, and
-  does the second check for each batch separately. A membership that is
-  pending in one batch therefore does not bind the key for versions in
-  later batches.
+  bundle in batches of at most 2000 versions, ordered by `version_id`,
+  and does the second check for each batch separately. A membership from
+  any batch binds the key in all of them. When applying stops between
+  batches, what was not applied stays above the receiver's frontier, so
+  the next exchange brings it.
 - When the key is not yet bound to the name, the version is pending. It
   is not applied and does not go into the rejected frontier, so the
   sender sends it again as long as the receiver's frontier for that

@@ -1321,9 +1321,10 @@ najveće verzije (odjeljak 10, korak 5).
   ključ. Verzija čiji ključ tada nije vezan čeka. Članstvo iz verzija
   koje idu u drugu provjeru veže ključ i kad njegova verzija tu i sama
   čeka, pa se ne upiše. Go paket upisuje u serijama od najviše 2000
-  verzija, članstva prva, i drugu provjeru radi za svaku seriju zasebno.
-  Članstvo koje u jednoj seriji čeka zato ne veže ključ verzijama iz
-  kasnijih serija.
+  verzija, poredane po `version_id`, i drugu provjeru radi za svaku seriju
+  zasebno. Članstvo iz bilo koje serije pritom veže ključ u svima. Kad
+  upis stane između serija, ono što nije upisano ostaje iznad granice
+  primatelja, pa ga donese sljedeća razmjena.
 - Kad ključ još nije vezan uz ime, verzija čeka. Ne upisuje se i ne ide u
   granicu odbijenih, pa je pošiljatelj šalje ponovno sve dok je granica
   primatelja za taj ključ granice ispod nje. Zato primatelj za taj ključ
