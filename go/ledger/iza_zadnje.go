@@ -16,13 +16,13 @@ import (
 // kanalu, mora imati veću oznaku: poredak oznaka odlučuje koja je verzija
 // zapisa zadnja i što druga strana još nema.
 
-const (
-	// najviseIzaPrethodne je koliko prethodna verzija zapisa smije biti
-	// ispred sata, a da nova ipak stane iza nje. Pokriva krivu vremensku
-	// zonu. Iza verzije iz daljeg vremena nova dobije današnju oznaku: inače
-	// je druga računala ne bi primila dok to vrijeme ne dođe.
-	najviseIzaPrethodne = 24 * time.Hour
+// NajviseIzaPrethodne je koliko prethodna verzija zapisa smije biti ispred
+// sata, a da nova ipak stane iza nje. Pokriva krivu vremensku zonu. Iza
+// verzije iz daljeg vremena nova dobije današnju oznaku: inače je druga
+// računala ne bi primila dok to vrijeme ne dođe.
+const NajviseIzaPrethodne = 24 * time.Hour
 
+const (
 	// najviseIzaVlastite je isto za zadnju vlastitu verziju u kanalu. Drugo
 	// računalo primi oznaku do NajviseUnaprijed ispred svog sata, a taj sat
 	// smije ići naprijed još toliko.
@@ -33,6 +33,14 @@ const (
 	// (ArchiveNakon), a zapis koji je ovdje vraćen mora ostati i iza toga.
 	razmakOdPrethodne = 2 * time.Millisecond
 )
+
+// StaneIza javlja da nova verzija istog zapisa upisana sada dolazi iza ove
+// oznake. Iza verzije iz daljeg vremena ne dolazi, pa ponovljen upis takvog
+// zapisa ne bi ništa promijenio.
+func StaneIza(oznaka string) bool {
+	t, ok := VrijemeOznake(oznaka)
+	return ok && !t.After(Sada().Add(NajviseIzaPrethodne))
+}
 
 // novaOznaka je oznaka nove vlastite verzije zapisa u kanalu
 // (oznakaVerzije). Bez zadane verzije nakon stoji i iza prethodnih verzija
@@ -48,7 +56,7 @@ func (r *Recorder) novaOznaka(ctx context.Context, tx Execer, kanal, entity, ent
 // izaZadnjih je oznaka id, a kad nije veća od najveće vlastite verzije u
 // kanalu ili najveće verzije istog zapisa, veća od ovih dviju: prva iza
 // vlastite i ona razmakOdPrethodne iza verzije zapisa. Verzija dalje ispred
-// sata od najviseIzaPrethodne, odnosno najviseIzaVlastite, ne broji se, ali
+// sata od NajviseIzaPrethodne, odnosno najviseIzaVlastite, ne broji se, ali
 // se broji ona ispod nje: računala koja dalju nemaju vide baš tu. Čita se
 // kroz tx, da se vide i verzije koje je ista transakcija već upisala.
 // Granice idu po satu Sada, kao i ono što se šalje drugima. Pomaknuta
@@ -60,7 +68,7 @@ func (r *Recorder) izaZadnjih(ctx context.Context, tx Execer, id, kanal, entity,
 	if err != nil {
 		return "", err
 	}
-	prethodna, err := najvecaDo(ctx, tx, "entity = ? AND entity_id = ?", entity, entityID, sada.Add(najviseIzaPrethodne))
+	prethodna, err := najvecaDo(ctx, tx, "entity = ? AND entity_id = ?", entity, entityID, sada.Add(NajviseIzaPrethodne))
 	if err != nil {
 		return "", err
 	}

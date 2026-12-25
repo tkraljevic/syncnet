@@ -167,7 +167,7 @@ var globOznake = func() string {
 
 // NeispravneUKnjizi su verzije u knjizi ovog računala koje razmjena ne bi
 // primila: oznaka nije ispravnog oblika, vrijeme u njoj je više od
-// najviseIzaPrethodne ispred sada, ime autora ili kanal imaju znak |,
+// NajviseIzaPrethodne ispred sada, ime autora ili kanal imaju znak |,
 // vrijeme nastanka se ne da pročitati, ili je vrijeme u sadržaju daleko ispred
 // oznake (PostaviVrijemeZapisa). Takve su mogle ući prije nego što je
 // razmjena to provjeravala. Verzija ispred sata do te granice nije
@@ -240,7 +240,7 @@ func (r *Recorder) satMozdaKasni(ctx context.Context, db Execer, sada time.Time)
 	var sumnjivih int
 	err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM record_versions
 		WHERE version_id GLOB ? AND version_id > ? AND (primljeno > ? OR primljeno IS NULL OR node_id = ?)`,
-		globOznake, oznakaZa(sada.Add(najviseIzaPrethodne)), sada.UTC(), r.nodeID).Scan(&sumnjivih)
+		globOznake, oznakaZa(sada.Add(NajviseIzaPrethodne)), sada.UTC(), r.nodeID).Scan(&sumnjivih)
 	if err != nil {
 		return fmt.Errorf("provjera sata: %w", err)
 	}
@@ -265,7 +265,7 @@ func (r *Recorder) VerzijeIzBuducnosti(ctx context.Context, sada time.Time) (Bud
 	var b Buducnost
 	err := neispravneIz(ctx, r.db, sada, func(v Version) {
 		t, ok := VrijemeOznake(v.VersionID)
-		if !ok || !t.After(sada.Add(najviseIzaPrethodne)) {
+		if !ok || !t.After(sada.Add(NajviseIzaPrethodne)) {
 			return
 		}
 		if b.Broj == 0 {
@@ -287,7 +287,7 @@ type citac interface {
 // neispravneIz za svaku neispravnu verziju (NeispravneUKnjizi) zove svaka,
 // redom oznake
 func neispravneIz(ctx context.Context, db citac, sada time.Time, svaka func(Version)) error {
-	sada = sada.Add(najviseIzaPrethodne - NajviseUnaprijed) // ProvjeriPrimljenu dodaje NajviseUnaprijed
+	sada = sada.Add(NajviseIzaPrethodne - NajviseUnaprijed) // ProvjeriPrimljenu dodaje NajviseUnaprijed
 	granica := oznakaZa(sada.Add(NajviseUnaprijed))
 	rows, err := db.QueryContext(ctx, `SELECT `+columns+` FROM record_versions
 		WHERE version_id NOT GLOB ? OR version_id > ? OR instr(node_id, '|') > 0 OR instr(channel, '|') > 0

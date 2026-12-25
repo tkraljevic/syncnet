@@ -305,3 +305,22 @@ func TestVrijemeNastankaJeSatRacunala(t *testing.T) {
 		t.Errorf("vrijeme nastanka odstupa od sata %v", razlika)
 	}
 }
+
+// Nova verzija staje iza one do dana ispred sata, a iza dalje ne; oznaka
+// koja nije ispravna nema vrijeme
+func TestStaneIza(t *testing.T) {
+	sad := Sada()
+	for _, x := range []struct {
+		oznaka string
+		stane  bool
+	}{
+		{oznakaU(sad.Add(-time.Hour), "000000000001"), true},
+		{oznakaU(sad.Add(23*time.Hour), "000000000001"), true},
+		{oznakaU(sad.Add(25*time.Hour), "000000000001"), false},
+		{"~", false},
+	} {
+		if StaneIza(x.oznaka) != x.stane {
+			t.Errorf("%s: %v, očekivano %v", x.oznaka, !x.stane, x.stane)
+		}
+	}
+}
