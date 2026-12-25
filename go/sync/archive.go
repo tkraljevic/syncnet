@@ -163,6 +163,9 @@ func (s *Service) ImportFile(ctx context.Context, path string) (ImportReport, er
 		rep.Channels[v.Channel]++
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil { // čitanje je stalo prije zadnjeg retka
+		return rep, fmt.Errorf("arhiva nije uvezena: datoteka se ne da pročitati do kraja i vjerojatno nije cijela; kopiraj je ili izvezi ponovno (%w)", err)
+	}
 	rep.Versions = len(versions)
 	if len(versions) == 0 {
 		return rep, fmt.Errorf("arhiva je prazna")
