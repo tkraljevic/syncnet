@@ -19,10 +19,10 @@ import (
 )
 
 // odlukeUvoza su odluke accepta pri uvozu: po ključu najmanja i najveća
-// odbijena verzija (bacio) i stanje ograde pročitano prije prve odluke, po
-// kojem se pod bravom vidi je li ograda u međuvremenu popustila
-// (podOgradom). cekaju su verzije koje čekaju članstvo ili potpisanu
-// inačicu (zaCekanje).
+// odbijena verzija (bacio; i ona koja ne ulazi nikad, uzKrive) i stanje
+// ograde pročitano prije prve odluke, po kojem se pod bravom vidi je li
+// ograda u međuvremenu popustila (podOgradom). cekaju su verzije koje čekaju
+// članstvo ili potpisanu inačicu (zaCekanje).
 type odlukeUvoza struct {
 	bacio  map[string]baceno
 	ograda stanjeOgrade
@@ -45,6 +45,18 @@ func (s *Service) zaUvoz(versions []ledger.Version, filter func(string) bool) ([
 		}
 	}
 	return wanted, odluke
+}
+
+// uzKrive doda odlukama verzije paketa koje ne ulaze nikad
+// (preskociNeispravne), a knjiga ih nema (kojihNema), u kanalima koje ovaj
+// čvor uzima, kao u razgovoru
+func (o odlukeUvoza) uzKrive(krive []ledger.Version, filter func(string) bool) odlukeUvoza {
+	for _, v := range krive {
+		if filter == nil || filter(v.Channel) {
+			o.bacio = uzBaceno(o.bacio, ledger.FrontierKey(v.NodeID, v.Channel), v.VersionID)
+		}
+	}
+	return o
 }
 
 // uvjetCekanja je ono po čemu verzija koja čeka ide u zapis rupa
@@ -181,8 +193,9 @@ func (s *Service) uzmiZaCekanje(v ledger.Version, upis map[string]string, u uvje
 }
 
 // ispodCekanjaSQL je najveća verzija ključa (autor, kanal) u knjizi ispod
-// zadane
-const ispodCekanjaSQL = `SELECT coalesce(max(version_id), '') FROM record_versions WHERE node_id = ? AND channel = ? AND version_id < ?`
+// zadane, bez onih s nečitljivim vremenom (ledger.UvjetVremena)
+var ispodCekanjaSQL = `SELECT coalesce(max(version_id), '') FROM record_versions WHERE node_id = ? AND channel = ? AND version_id < ?
+	AND ` + ledger.UvjetVremena("created_at")
 
 // ispodUKnjizi je po ključu najveća verzija u knjizi ispod najmanje koja
 // čeka (c). Kad se knjiga ne da pročitati, prazno, pa traženje počinje

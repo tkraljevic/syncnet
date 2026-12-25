@@ -30,7 +30,7 @@ type IzvorAdrese string
 const (
 	IzvorLokalnaMreza IzvorAdrese = "lokalna-mreza" // javio se u lokalnoj mreži, sad ili nedavno
 	IzvorZapis        IzvorAdrese = "zapis"         // adresa iz zapisa računala u mreži
-	IzvorNaucena      IzvorAdrese = "naucena"       // ovo računalo je tamo uspješno razmijenilo
+	IzvorNaucena      IzvorAdrese = "naucena"       // zapamćena samo ovdje: iz razmjene ili uparivanja
 	IzvorDolazna      IzvorAdrese = "dolazna"       // s nje je stigla razmjena
 	IzvorTailscale    IzvorAdrese = "tailscale"     // Tailscale adresa koju je računalo samo javilo
 	IzvorTunel        IzvorAdrese = "tunel"         // tunel iz zapisa računala

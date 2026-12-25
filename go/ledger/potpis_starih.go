@@ -127,21 +127,24 @@ func (r *Recorder) BrojStarihBezPotpisa(ctx context.Context, entiteti []string) 
 		AND (v.primljeno IS NULL OR v.primljeno = v.created_at)
 		AND v.entity IN (?`+strings.Repeat(",?", len(entiteti)-1)+`)
 		AND NOT EXISTS (SELECT 1 FROM record_versions n
-			WHERE n.entity = v.entity AND n.entity_id = v.entity_id AND n.version_id > v.version_id)`, args...).Scan(&n); err != nil {
+			WHERE n.entity = v.entity AND n.entity_id = v.entity_id AND n.version_id > v.version_id
+			AND `+UvjetVremena("n.created_at")+`)`, args...).Scan(&n); err != nil {
 		return 0, fmt.Errorf("brojanje vlastitih zapisa bez potpisa: %w", err)
 	}
 	return n, nil
 }
 
 // uvjetStarih je SQL uvjet s argumentima za nepotpisane vlastite verzije
-// zadanih entiteta bez vremena primanja; entiteta mora biti barem jedan
+// zadanih entiteta bez vremena primanja; entiteta mora biti barem jedan.
+// Verziju čije se vrijeme nastanka ne da pročitati izostavi: razmjena je ne
+// prima ni potpisanu.
 func (r *Recorder) uvjetStarih(entiteti []string) (string, []any) {
 	args := []any{r.nodeID}
 	for _, e := range entiteti {
 		args = append(args, e)
 	}
 	return `node_id = ? AND potpis = '' AND kljuc_autora = '' AND primljeno IS NULL
-		AND entity IN (?` + strings.Repeat(",?", len(entiteti)-1) + `)`, args
+		AND entity IN (?` + strings.Repeat(",?", len(entiteti)-1) + `) AND NOT ` + izvanGodina, args
 }
 
 // citajStare pročita jednu seriju nepotpisanih vlastitih verzija zadanih

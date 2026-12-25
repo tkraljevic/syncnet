@@ -196,6 +196,43 @@ JSON objects, one after another.
    `Confirm`: `{"approved": true|false, "payload": …}`. Nothing is stored
    until both sides confirm.
 
+   The side that admits the other one to the network sends its `Confirm`
+   only after the other side's `Confirm` with `approved` true has arrived.
+   Only then does it issue the membership, record it and send it. If the
+   other side is already a member or is in another network, no membership
+   is issued. It is a member when its `mine` field shows a membership
+   that is valid and not revoked, for its name and for the key it proved
+   in the handshake. If the computer has lost the right to admit in the
+   meantime, it confirms without `for_you`. When the other side refuses, or
+   recording fails, the answer is `approved` false. A recorded membership
+   stays even if the connection breaks after that, and pairing again hands
+   over the same one as long as its expiry is not near.
+
+   The time limit for confirming is 120 s from the decision of the person
+   on that side. Within it, the side that does not wait sends its
+   `Confirm` and receives the other's. The side that admits receives the
+   other's within it, and has a new 120 s to send its own. The side that
+   does not wait sends nothing more after its `Confirm`, and closes the
+   connection as soon as it has read the other's. The side that admits
+   therefore checks, before issuing, whether the connection is still open.
+   If it is not, nothing is issued. After sending, it waits at most 5 s for
+   the connection to be closed properly; if that does not happen, it does
+   not know whether the membership arrived.
+
+   A computer that is already in that network and gets a newer membership
+   in `for_you` records it when it is valid for its name and key.
+
+   So that the two sides do not wait for each other, a caller that may
+   admit members announces this in its `Hello`: `meta` has the key `prima`
+   with the value `1`. Any non-empty value counts as the announcement.
+   That name in `meta` belongs to the protocol, so the
+   application must not use it for its own data. The caller waits only if
+   it announced this. The callee waits only if the caller did not announce
+   it. The side that does not wait sends `Confirm` as soon as its person
+   decides, and without `for_you`. The callee announces nothing, because
+   anyone who connects gets its `Hello`. The announcement is a claim and
+   grants no right. A program that does not know it always sends first.
+
 `payload` in `Confirm` carries what pairing hands over. It is a JSON
 object, and empty fields are omitted:
 
@@ -204,7 +241,7 @@ object, and empty fields are omitted:
 | `network_name` | text | network name |
 | `network_key` | text | network public key (section 4) |
 | `mine` | membership (section 7) | the sender's membership |
-| `for_you` | membership (section 7) | new membership for the other side; only when the sender may admit members and the application allows it |
+| `for_you` | membership (section 7) | membership for the other side; only when the sender may admit members, the application allows it and the other side has already confirmed |
 
 When `approved` is false, `payload` is omitted. When the sender has
 confirmed but is not in any network, goCOP sends `"payload":null`. The
@@ -350,6 +387,33 @@ and the same key. The rest of the identifier and the `id` field are then
 ignored. A revocation under an identifier that does not start this way
 revokes nothing. A revocation is valid when `potpisnik` is a key that may
 revoke and the signature is valid for that key.
+
+A revocation and a membership are valid by their own signature, not by the
+author of the version that carries them. When that version does not enter
+the ledger, the computer writes a valid revocation or membership from it
+as its own version, so it takes effect at once and travels on. A
+membership is written this way only if the ledger has neither the same one
+nor one for the same name and key that was issued at the same time or
+later and is still valid. Memberships that differ only in how they are
+written are the same one: times are compared to the second and the
+signature by its bytes. A membership whose expiry is before its issue time
+is not written, and neither is a membership or a revocation with a time
+outside the years 1 to 9999 in UTC. A record already in the ledger does
+not change.
+
+The computer writes a revocation, a membership or a grant to admit members
+even when the ledger record under the same id has a newer schema. The
+record with the newer schema stays in the ledger, and the signature decides
+what is valid. An older program does not change any other record with a
+newer schema.
+
+The same holds for application records that the application has registered
+as standing on their own (`PrijaviSamostalne`), for example a decision signed
+with the network key. The application says whether such a record is valid.
+The computer writes it as its own version in the shared channel only if the
+ledger does not have the same one, and also when the record under the same
+id has a newer schema. For such records, compaction must compare the whole
+payload, not only the signature in it.
 
 ### Renewal
 
@@ -1062,6 +1126,7 @@ The receiver does not accept a version:
   lowercase, hyphens in place, UUID version 7 and the RFC 9562 variant (the
   first character of the fourth group is 8, 9, a or b);
 - with the character `|` in `node_id` or `channel`;
+- whose `created_at`, converted to UTC, is outside the years 1 to 9999;
 - whose time in the identifier is more than 5 minutes ahead of the
   receiver's clock;
 - that carries the receiver's name as author while its time is ahead of
@@ -1069,6 +1134,21 @@ The receiver does not accept a version:
 
 An invalid version is skipped, and the conversation continues. By the
 same rules, the sender does not send what the receiver would not accept.
+
+A version in which only `created_at` is wrong has an identifier that the
+receiver can rely on. So the receiver rejects it like a version with an
+invalid signature: it goes into the rejected frontier (section 14.2) and into
+what the computer rejected itself (section 14.3), also when it is in a channel
+that the computer does not follow.
+
+The ledger may hold such a version from before this check. The computer
+treats it as if it had rejected it: it does not send it, does not count it in
+the ledger frontier, does not take it as the last version of a record, and
+does not vouch for it. It does not delete the row or change its time, because
+the author's signature covers it. A revocation, a membership and an
+authorization from such a row still hold on that computer by their own
+signature. When a revocation or a membership arrives again, the computer then
+writes it as its own version (section 7), so that it travels on.
 
 A version is closed: an older release drops a field it does not know and
 forwards the version without it. New data about a record therefore goes
@@ -1444,7 +1524,8 @@ closes without a message.
 For each pair of author and channel, the frontier is the highest version
 identifier that the computer has. It includes only versions whose identifier
 is well formed and at most five minutes ahead of the clock, without the
-character `|` in the author or the channel. It does not look at the record
+character `|` in the author or the channel, and whose creation time is within
+the years 1 to 9999 (section 11). It does not look at the record
 type or the payload: a version that is not sent because of them still moves the
 frontier.
 

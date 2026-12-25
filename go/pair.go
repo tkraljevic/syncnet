@@ -2,6 +2,7 @@ package syncnet
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -12,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
 	"time"
 )
 
@@ -71,7 +73,32 @@ type PairResult struct {
 	// uzeti i sljedeću poruku druge strane, pa se ne smije zamijeniti novim
 	dec   *json.Decoder
 	citac *ograniceniCitac
+	// pozvao: ova je strana nazvala; najavljeno: pozivatelj je, bio ovaj
+	// uređaj ili drugi, u svom Hello najavio da prima (MetaPrima)
+	pozvao, najavljeno bool
 }
+
+// MetaPrima je ključ u Hello.Meta kojim pozivatelj najavi da smije primati
+// članove, pa čeka potvrdu druge strane (CekaDrugu). Strana koja čeka poziv
+// ne najavljuje ništa: njezin Hello dobije svatko tko se spoji. Najava je
+// tvrdnja i ne daje nikakvo pravo, a stariji je program zanemari.
+const MetaPrima = "prima"
+
+// CekaDrugu javlja treba li ova strana završiti uparivanje s
+// FinishNakonDruge; prima kaže da smije primati članove i da je to čovjek
+// dopustio. Pozivatelj čeka samo ako je to najavio, a pozvana strana samo
+// ako pozivatelj nije, pa nikad ne čekaju obje. Tko ne čeka, zove Finish i
+// ne predaje članstvo.
+func (r *PairResult) CekaDrugu(prima bool) bool {
+	return prima && r.pozvao == r.najavljeno
+}
+
+// Pozvao javlja je li uparivanje pokrenula ova strana
+func (r *PairResult) Pozvao() bool { return r.pozvao }
+
+// ErrNeCeka vraća FinishNakonDruge na strani koja drugu ne smije čekati
+// (CekaDrugu): u tom uparivanju članstvo smije izdati samo druga strana
+var ErrNeCeka = errors.New("in this pairing only the other side may admit members")
 
 // PeerHost is the other machine's address without a port, or "" when it
 // cannot be told.
@@ -234,6 +261,10 @@ func completeHandshake(conn *tls.Conn, priv ed25519.PrivateKey, id Identity, poz
 		return nil, err
 	}
 	_ = conn.SetDeadline(time.Time{})
+	metaPozivatelja := peer.Meta
+	if pozivatelj {
+		metaPozivatelja = id.Meta
+	}
 	return &PairResult{
 		Peer:    peer,
 		PeerKey: peerKey,
@@ -241,6 +272,9 @@ func completeHandshake(conn *tls.Conn, priv ed25519.PrivateKey, id Identity, poz
 		conn:    conn,
 		dec:     dec,
 		citac:   citac,
+
+		pozvao:     pozivatelj,
+		najavljeno: metaPozivatelja[MetaPrima] != "",
 	}, nil
 }
 
@@ -370,29 +404,151 @@ func (s sasRazgovor) kaoSlusalica(moj []byte) ([]byte, error) {
 // or a vanished peer, fails the pairing — and nothing was stored yet, which
 // is what makes failing free. The peer's payload is returned only when the
 // pairing succeeded.
+//
+// A new membership must not go out this way: it would leave before the other
+// side has confirmed. Use FinishNakonDruge for that.
 func (r *PairResult) Finish(approved bool, payload any) (bool, json.RawMessage, error) {
 	defer r.conn.Close()
-	_ = r.conn.SetDeadline(time.Now().Add(120 * time.Second))
-
-	mine := Confirm{Approved: approved}
-	if approved && payload != nil {
-		b, err := json.Marshal(payload)
-		if err != nil {
-			return false, nil, err
-		}
-		mine.Payload = b
-	}
-	if err := json.NewEncoder(r.conn).Encode(mine); err != nil {
+	r.postaviRokPotvrde()
+	if err := r.posaljiPotvrdu(approved, payload); err != nil {
 		return false, nil, err
 	}
-	// potvrda nosi samo potvrdnicu članstva i ključ mreže
-	var theirs Confirm
-	r.citac.postavi(najvecaPotvrda)
-	if err := r.dec.Decode(&theirs); err != nil {
-		return false, nil, fmt.Errorf("the peer went away before confirming: %w", err)
+	theirs, err := r.procitajPotvrdu()
+	if err != nil {
+		return false, nil, err
 	}
 	if !approved || !theirs.Approved {
 		return false, nil, nil
 	}
 	return true, theirs.Payload, nil
+}
+
+// rokPotvrde je koliko strana čeka odluku druge strane, a zatim koliko smije
+// trajati slanje vlastite
+const rokPotvrde = 120 * time.Second
+
+// provjeraVeze je koliko strana koja predaje paket prije slaganja sluša je
+// li druga otišla, a cekanjeZatvaranja koliko nakon slanja čeka da druga
+// zatvori vezu. Druga strana nakon svoje potvrde ne šalje više ništa, a
+// vezu zatvori čim pročita odgovor.
+const (
+	provjeraVeze      = 200 * time.Millisecond
+	cekanjeZatvaranja = 5 * time.Second
+)
+
+// FinishNakonDruge je Finish za stranu koja potvrđuje i pritom predaje
+// nešto što vrijedi samo za sebe, npr. članstvo: najprije pričeka potvrdu
+// druge strane, pa tek onda pozove slozi s njezinim paketom i pošalje što
+// slozi vrati. Kad druga strana odbije ili nestane, i nakon što je
+// potvrdila, slozi se ne zove i ništa nije predano. Nakon slanja pričeka da
+// druga strana zatvori vezu: ona to napravi čim pročita odgovor. Zatvori li
+// je baš dok odgovor putuje, to se ne može razlikovati. Kad slozi vrati grešku, druga strana dobije odbijanje,
+// a pozivatelj tu grešku.
+//
+// Greška nakon slozi znači da se ne zna je li paket stigao; što je slozi
+// zapisao, ostaje. Obje strane ne smiju čekati jedna drugu: kad bi obje
+// zvale ovu funkciju, stale bi do isteka roka. Tko čeka, kaže CekaDrugu; strani
+// koja ne čeka funkcija vrati ErrNeCeka, a uparivanje je odbijeno.
+func (r *PairResult) FinishNakonDruge(slozi func(theirs json.RawMessage) (any, error)) (bool, json.RawMessage, error) {
+	defer r.conn.Close()
+	r.postaviRokPotvrde()
+	if !r.CekaDrugu(true) {
+		_ = r.posaljiPotvrdu(false, nil) // uparivanje je odbijeno i kad odbijanje ne stigne
+		return false, nil, ErrNeCeka
+	}
+	theirs, err := r.procitajPotvrdu()
+	if err != nil {
+		return false, nil, err
+	}
+	if !theirs.Approved {
+		r.postaviRokPotvrde()
+		_ = r.posaljiPotvrdu(false, nil) // druga strana čeka odgovor; ishod je ionako odbijeno
+		return false, nil, nil
+	}
+	if err := r.josTu(); err != nil {
+		return false, nil, err
+	}
+	payload, err := slozi(theirs.Payload)
+	r.postaviRokPotvrde()
+	if err != nil {
+		_ = r.posaljiPotvrdu(false, nil) // pozivatelj dobije grešku iz slozi, i kad odbijanje ne stigne
+		return false, nil, err
+	}
+	if err := r.predaj(payload); err != nil {
+		return false, nil, err
+	}
+	return true, theirs.Payload, nil
+}
+
+// postaviRokPotvrde daje vezi novi rokPotvrde. Na vezi koja je već zatvorena
+// rok se ne da postaviti, ali ondje i čitanje i pisanje odmah jave grešku.
+func (r *PairResult) postaviRokPotvrde() {
+	_ = r.conn.SetDeadline(time.Now().Add(rokPotvrde)) // grešku zatvorene veze javi čitanje ili pisanje koje slijedi
+}
+
+// predaj pošalje potvrdu s paketom i pričeka da druga strana zatvori vezu
+func (r *PairResult) predaj(payload any) error {
+	if err := r.josTu(); err != nil { // mogla je otići i dok se paket slagao
+		return err
+	}
+	if err := r.posaljiPotvrdu(true, payload); err != nil {
+		return err
+	}
+	if err := r.cekajZatvaranje(cekanjeZatvaranja); err != nil {
+		return fmt.Errorf("the peer did not close the connection after the answer: %w", err)
+	}
+	return nil
+}
+
+// josTu vraća grešku kad je druga strana nakon svoje potvrde već otišla
+func (r *PairResult) josTu() error {
+	if err := r.cekajZatvaranje(provjeraVeze); !errors.Is(err, os.ErrDeadlineExceeded) {
+		return fmt.Errorf("the peer went away after confirming: %w", cmp.Or(err, io.EOF))
+	}
+	return nil
+}
+
+// cekajZatvaranje čita dok druga strana ne zatvori vezu, najviše zadano
+// vrijeme. Vraća nil kad ju je uredno zatvorila, os.ErrDeadlineExceeded kad
+// je veza nakon isteka još otvorena. Razmake (kraj retka iza potvrde)
+// preskoči; svaki drugi sadržaj je greška.
+func (r *PairResult) cekajZatvaranje(najvise time.Duration) error {
+	_ = r.conn.SetReadDeadline(time.Now().Add(najvise)) // grešku zatvorene veze javi čitanje koje slijedi
+	b := make([]byte, 64)
+	for {
+		n, err := r.conn.Read(b)
+		if len(bytes.TrimSpace(b[:n])) > 0 {
+			return errors.New("unexpected data after the confirmation")
+		}
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+	}
+}
+
+// posaljiPotvrdu šalje odluku ove strane; paket ide samo uz potvrdu
+func (r *PairResult) posaljiPotvrdu(approved bool, payload any) error {
+	mine := Confirm{Approved: approved}
+	if approved && payload != nil {
+		b, err := json.Marshal(payload)
+		if err != nil {
+			return err
+		}
+		mine.Payload = b
+	}
+	return json.NewEncoder(r.conn).Encode(mine)
+}
+
+// procitajPotvrdu čita odluku druge strane; potvrda nosi samo potvrdnicu
+// članstva i ključ mreže
+func (r *PairResult) procitajPotvrdu() (Confirm, error) {
+	var theirs Confirm
+	r.citac.postavi(najvecaPotvrda)
+	if err := r.dec.Decode(&theirs); err != nil {
+		return Confirm{}, fmt.Errorf("the peer went away before confirming: %w", err)
+	}
+	return theirs, nil
 }

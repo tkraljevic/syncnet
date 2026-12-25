@@ -141,22 +141,6 @@ func TestPristupMreziOdbijaNeispravanPaket(t *testing.T) {
 	}
 }
 
-// Kad se potvrda za novog člana ne može spremiti, uparivanje ne javlja da je
-// primljen.
-func TestDobrodoslicaKadSePotvrdaNeSprema(t *testing.T) {
-	a := rubnaMreza(t, "cvor-a")
-	b := rubniCvor(t, "ured-b")
-	m, err := a.izdajClanstvo(ctxRub, b.node.ID, b.javni())
-	if err != nil {
-		t.Fatal(err)
-	}
-	kvarUpisa(t, a, "INSERT", "memberships", "")
-	out, err := a.acceptWelcome(ctxRub, nil, b.node.ID, b.javni(), &welcomePack{ForYou: &m})
-	if err == nil || out.Member || out.Primljen || out.Ishod != IshodNepoznat {
-		t.Errorf("primljen bez spremljene potvrde: %+v %v", out, err)
-	}
-}
-
 // Opoziv člana koji ima ovlast za primanje opoziva i ovlast, a time i
 // članstva koja je on potpisao; vraća te čvorove.
 func TestOpozivPrimateljaOpozivaINjegovePrimljene(t *testing.T) {

@@ -356,13 +356,13 @@ func upari(t *testing.T, a, b *Service, host string) {
 	zapocniUparivanje(t, a, b, host)
 	ishodB := make(chan PairOutcome, 1)
 	go func() {
-		o, err := b.ConfirmPair(ctxRub, true, true)
+		o, err := b.ConfirmPair(ctxRub, b.PairStatus().SAS, true, true)
 		if err != nil {
 			t.Error(err)
 		}
 		ishodB <- o
 	}()
-	o, err := a.ConfirmPair(ctxRub, true, true)
+	o, err := a.ConfirmPair(ctxRub, a.PairStatus().SAS, true, true)
 	if err != nil || !o.Paired {
 		t.Fatalf("potvrda na %s: %+v %v", a.node.ID, o, err)
 	}

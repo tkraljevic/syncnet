@@ -118,6 +118,17 @@ func (p PotvrdaPrava) Vrijedi(mreza ed25519.PublicKey) bool {
 	return err == nil && ed25519.Verify(mreza, p.signedBytes(), potpis)
 }
 
+// UIzdanomObliku je ista potvrda onako kako je piše onaj tko je potpisuje:
+// vrijeme u UTC-u i na sekundu, a potpis u uobičajenom base64. Potpis to ne
+// pokriva, pa se po ovom obliku zna da su dvije potvrde iste.
+func (p PotvrdaPrava) UIzdanomObliku() PotvrdaPrava {
+	p.Kad = p.Kad.UTC().Truncate(time.Second)
+	if b, err := base64.StdEncoding.DecodeString(p.Potpis); err == nil {
+		p.Potpis = base64.StdEncoding.EncodeToString(b)
+	}
+	return p
+}
+
 // OtisakVerzije je otisak sadržaja verzije i toga je li spomenik. JSON se
 // prije sažimanja zbije, pa razmaci koje bi netko usput dodao ne mijenjaju
 // otisak; sadržaj koji nije JSON sažima se kakav jest.

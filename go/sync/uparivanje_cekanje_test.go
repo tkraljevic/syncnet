@@ -87,7 +87,7 @@ func TestPozivPrekinutogCekanjaDobijeOdbijanje(t *testing.T) {
 
 	gotovo := make(chan PairOutcome, 1)
 	go func() {
-		out, err := b.ConfirmPair(ctxRub, true, false)
+		out, err := b.ConfirmPair(ctxRub, b.PairStatus().SAS, true, false)
 		if err != nil {
 			out = PairOutcome{Ishod: IshodGreska, Greska: err}
 		}

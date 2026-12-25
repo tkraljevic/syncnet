@@ -176,6 +176,38 @@ jedan za drugim.
    `Confirm`: `{"approved": true|false, "payload": …}`. Ništa se ne sprema
    dok obje strane ne potvrde.
 
+   Strana koja drugu prima u mrežu svoj `Confirm` šalje tek kad stigne
+   `Confirm` druge strane s `approved` true. Tek tada izda članstvo,
+   zapiše ga i pošalje. Ako je druga strana već članica ili je u drugoj
+   mreži, članstvo se ne izdaje. Članica je kad u polju `mine` pokaže
+   članstvo koje vrijedi i nije opozvano, za svoje ime i za ključ koji je
+   dokazala u rukovanju. Računalo koje je pravo primanja u
+   međuvremenu izgubilo potvrdi bez `for_you`. Kad druga strana odbije,
+   ili zapis ne uspije, odgovor je `approved` false. Zapisano članstvo
+   ostaje i kad se veza nakon toga prekine, a ponovno uparivanje preda
+   isto dok mu rok nije blizu.
+
+   Rok potvrde je 120 s od odluke čovjeka na toj strani. Strana koja ne
+   čeka u njemu pošalje svoj `Confirm` i primi tuđi. Strana koja prima u
+   njemu primi tuđi, a za slanje svojeg ima novih 120 s. Strana koja ne
+   čeka nakon svog `Confirm` ne šalje više ništa, a vezu zatvori čim pročita tuđi.
+   Strana koja prima zato prije izdavanja pogleda je li veza još otvorena.
+   Ako nije, ništa ne izda. Nakon slanja čeka najviše 5 s da se veza
+   uredno zatvori, a ako se to ne dogodi, ne zna je li članstvo stiglo.
+
+   Računalo koje je već u toj mreži, a `for_you` mu donese novije
+   članstvo, zapiše ga kad vrijedi za njegovo ime i ključ.
+
+   Da obje strane ne bi čekale jedna drugu, pozivatelj koji smije primati
+   članove to najavi u svom `Hello`: `meta` ima ključ `prima` s
+   vrijednošću `1`. Najavom se smatra svaka neprazna vrijednost. To ime u
+   `meta` pripada protokolu, pa ga aplikacija ne smije koristiti za svoje
+   podatke. Pozivatelj čeka samo ako je to najavio. Pozvana strana čeka samo ako pozivatelj to nije najavio. Tko
+   ne čeka, šalje `Confirm` čim njegov čovjek odluči, i bez `for_you`.
+   Pozvana strana ne najavljuje ništa, jer njezin `Hello` dobije svatko
+   tko se spoji. Najava je tvrdnja i ne daje nikakvo pravo. Program koji
+   je ne zna uvijek šalje prvi.
+
 `payload` u `Confirm` nosi ono što uparivanje predaje. To je JSON objekt,
 a prazna polja izostaju:
 
@@ -184,7 +216,7 @@ a prazna polja izostaju:
 | `network_name` | tekst | ime mreže |
 | `network_key` | tekst | javni ključ mreže (odjeljak 4) |
 | `mine` | članstvo (odjeljak 7) | članstvo pošiljatelja |
-| `for_you` | članstvo (odjeljak 7) | novo članstvo za drugu stranu; samo kad pošiljatelj smije primati članove i aplikacija to dopusti |
+| `for_you` | članstvo (odjeljak 7) | članstvo za drugu stranu; samo kad pošiljatelj smije primati članove, aplikacija to dopusti i druga je strana već potvrdila |
 
 Kad je `approved` false, `payload` izostaje. Kad je pošiljatelj potvrdio,
 a nije ni u jednoj mreži, goCOP šalje `"payload":null`. Primatelj mora
@@ -320,6 +352,28 @@ sadržaj nosi istu vrstu i isti ključ. Ostatak oznake i polje `id` tada se
 ne gledaju. Opoziv pod oznakom koja tako ne počinje ne opoziva ništa.
 Opoziv vrijedi kad je `potpisnik` ključ koji smije opozivati i kad potpis
 vrijedi za taj ključ.
+
+Opoziv i članstvo vrijede po svojem potpisu, a ne po autoru verzije koja
+ih nosi. Kad ta verzija ne uđe u knjigu, računalo valjan opoziv ili
+članstvo iz nje upiše kao svoju verziju, pa vrijedi odmah i ide dalje.
+Članstvo se tako upisuje samo ako knjiga nema isto, ni jednako ili kasnije
+izdano za isto ime i ključ koje još vrijedi. Isto je i ono koje se
+razlikuje samo po zapisu: vremena se uspoređuju na sekundu, a potpis po
+bajtovima. Članstvo kojem je rok prije trenutka izdavanja ne upisuje se,
+kao ni članstvo ni opoziv s vremenom izvan godina od 1. do 9999. u UTC-u.
+Zapis koji je već u knjizi ne mijenja se.
+
+Opoziv, članstvo i ovlast za primanje računalo upisuje i kad je zapis pod
+istom oznakom u knjizi novije sheme. Zapis novije sheme ostaje u knjizi, a
+što vrijedi, kaže potpis. Svaki drugi zapis novije sheme stariji program ne
+mijenja.
+
+Isto vrijedi za zapise aplikacije koje je ona prijavila kao samostalne
+(`PrijaviSamostalne`), npr. odluku potpisanu ključem mreže. Vrijedi li takav
+zapis, kaže aplikacija. Računalo ga upiše kao svoju verziju u zajednički
+kanal samo ako knjiga nema isti takav, i kad je pod istom oznakom zapis
+novije sheme. Sažimanje knjige kod takvih zapisa mora gledati cijeli
+sadržaj, a ne samo potpis u njemu.
 
 ### Obnova
 
@@ -975,12 +1029,26 @@ Primatelj ne prima verziju:
   crtice na mjestu, inačica 7 i varijanta RFC 9562 (prvi znak četvrte
   skupine je 8, 9, a ili b);
 - sa znakom `|` u `node_id` ili `channel`;
+- kojoj je `created_at`, preračunat u UTC, izvan godina od 1. do 9999.;
 - čije je vrijeme u oznaci više od 5 minuta ispred sata primatelja;
 - koja nosi ime primatelja kao autora, a vrijeme joj je ispred njegova
   sata.
 
 Neispravna verzija se preskoči, a razgovor ide dalje. Pošiljatelj istim
 pravilima ne šalje ono što primatelj ne bi primio.
+
+Verzija kojoj ne valja samo `created_at` ima oznaku na koju se primatelj
+može osloniti. Zato je odbija kao i verziju s krivim potpisom: ide u
+granicu odbijenih (odjeljak 14.2) i u ono što je računalo samo odbilo
+(odjeljak 14.3), i kad je u kanalu koji računalo ne prati.
+
+Knjiga može imati takvu verziju od prije ove provjere. Računalo se prema
+njoj ponaša kao da ju je odbilo: ne šalje je, ne broji je u granicu knjige
+i ne uzima je kao zadnju verziju zapisa, a za nju ne jamči. Redak ne
+briše i ne mijenja mu vrijeme, jer ga potpis autora pokriva. Opoziv,
+članstvo i ovlast iz takvog retka i dalje vrijede na tom računalu po svojem
+potpisu. Opoziv ili članstvo koji stignu ponovno računalo tada upiše kao
+svoju verziju (odjeljak 7), da idu dalje.
 
 Verzija je zatvorena: polje koje starije izdanje ne poznaje ono odbaci i
 verziju dalje šalje bez njega. Novi podatak o zapisu zato ide u `payload`.
@@ -1337,7 +1405,8 @@ Certifikat s drugim imenom protokola nema kod: veza se zatvara bez poruke.
 
 Granica je, za svaki par autora i kanala, najveća oznaka verzije koju
 računalo ima. U nju ulaze samo verzije s oznakom ispravnog oblika i
-vremenom najviše pet minuta ispred sata, bez znaka `|` u autoru i kanalu.
+vremenom najviše pet minuta ispred sata, bez znaka `|` u autoru i kanalu i
+s vremenom nastanka u godinama od 1. do 9999. (odjeljak 11).
 Vrsta zapisa i sadržaj se ne gledaju: i verzija koja se zbog njih ne šalje
 pomiče granicu.
 

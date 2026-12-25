@@ -176,22 +176,23 @@ func (v *vlastitoKanala) zapamtiStari(z zapisKnjige, stara bool) {
 // tudjiSpomeniciVlastitih su zapisi koji imaju verziju pod imenom ovog
 // računala, a zadnja im je verzija tuđi spomenik u kanalu. Je li zapis
 // nastao ovdje, odlučuje spomenikZa. Zadnja se traži samo među verzijama
-// koje bi razmjena danas primila (ledger.OznakeGranice): verzija s oznakom
-// krivog oblika ili iz budućnosti, primljena prije te provjere, ne broji
-// se. Brisanje je odnese kao i ostale tuđe.
-const tudjiSpomeniciVlastitih = `SELECT z.entity, z.entity_id, z.version_id FROM record_versions z
+// koje bi razmjena danas primila (ledger.OznakeGranice, ledger.UvjetVremena):
+// verzija s oznakom krivog oblika, iz budućnosti ili s nečitljivim vremenom
+// nastanka, primljena prije te provjere, ne broji se. Brisanje je odnese kao
+// i ostale tuđe.
+var tudjiSpomeniciVlastitih = `SELECT z.entity, z.entity_id, z.version_id FROM record_versions z
 	WHERE z.channel = @kanal AND z.archived = 1 AND z.node_id <> @cvor
 	  AND z.version_id = (SELECT MAX(m.version_id) FROM record_versions m WHERE m.entity = z.entity AND m.entity_id = z.entity_id
-	                      AND m.version_id GLOB @oblik AND m.version_id <= @najvisa)
+	                      AND m.version_id GLOB @oblik AND m.version_id <= @najvisa AND ` + ledger.UvjetVremena("m.created_at") + `)
 	  AND EXISTS (SELECT 1 FROM record_versions o WHERE o.entity = z.entity AND o.entity_id = z.entity_id AND +o.node_id = @cvor)`
 
 // zadnjaKojaOstaje je zadnja verzija zapisa koja ostaje nakon brisanja
 // kanala: vlastita, ili tuđa iz drugog kanala. Granice oznake iste su kao u
 // tudjiSpomeniciVlastitih, da vlastiti spomenik ne dođe iza verzije iz
 // budućnosti: razmjena ga ne bi primila, a zapis se više ne bi dao urediti.
-const zadnjaKojaOstaje = `SELECT version_id, archived FROM record_versions
+var zadnjaKojaOstaje = `SELECT version_id, archived FROM record_versions
 	WHERE entity = @entitet AND entity_id = @id AND (+node_id = @cvor OR +channel <> @kanal)
-	  AND version_id GLOB @oblik AND version_id <= @najvisa
+	  AND version_id GLOB @oblik AND version_id <= @najvisa AND ` + ledger.UvjetVremena("created_at") + `
 	ORDER BY version_id DESC LIMIT 1`
 
 // vlastitoUKnjizi priprema knjigu za brisanje tuđih verzija kanala. Zapis
@@ -367,6 +368,7 @@ func citajZapise(ctx context.Context, tx *sql.Tx, upit string, args []any, sVerz
 // spomenik. Primjena je ista kao za primljeno (OnApplied), pa i isto što
 // pokretanje programa učini iz knjige, samo odmah. Zapis koji nema na što
 // stati (ErrBezOslonca) nije greška: ni ponovno pokretanje ga ne bi vratilo.
+// Zapis bez ijedne verzije koja se da pročitati preskoči, a ostale vrati.
 func (s *Service) obnoviVlastite(ctx context.Context, zapisi []zapisKnjige) error {
 	if len(zapisi) == 0 || s.onApplied == nil {
 		return nil
@@ -374,6 +376,9 @@ func (s *Service) obnoviVlastite(ctx context.Context, zapisi []zapisKnjige) erro
 	verzije := make([]ledger.Version, 0, len(zapisi))
 	for _, z := range zapisi {
 		v, err := s.rec.Latest(ctx, z.entitet, z.id)
+		if errors.Is(err, ledger.ErrNoVersion) {
+			continue
+		}
 		if err != nil {
 			return fmt.Errorf(porukaObnove, err)
 		}
@@ -438,14 +443,15 @@ func (s *Service) trebaZapisuKojiOstaje(kanal string, spomenici map[zapisKnjige]
 
 // dokumentZapisaKojiOstaje: vlastita verzija spominje otisak, zadnja
 // vlastita verzija je živa, a zadnja verzija koja ostaje nakon brisanja
-// kanala nije tuđe brisanje
-const dokumentZapisaKojiOstaje = `SELECT EXISTS (SELECT 1 FROM record_versions
+// kanala nije tuđe brisanje; verzija s nečitljivim vremenom nije zadnja
+// (ledger.UvjetVremena)
+var dokumentZapisaKojiOstaje = `SELECT EXISTS (SELECT 1 FROM record_versions
 	    WHERE entity = @entitet AND entity_id = @id AND +node_id = @cvor AND instr(payload, @otisak) > 0)
 	AND COALESCE((SELECT archived = 0 FROM record_versions
-	    WHERE entity = @entitet AND entity_id = @id AND +node_id = @cvor ORDER BY version_id DESC LIMIT 1), 0)
+	    WHERE entity = @entitet AND entity_id = @id AND +node_id = @cvor AND ` + ledger.UvjetVremena("created_at") + ` ORDER BY version_id DESC LIMIT 1), 0)
 	AND NOT COALESCE((SELECT archived = 1 AND node_id <> @cvor FROM record_versions
 	    WHERE entity = @entitet AND entity_id = @id AND (+node_id = @cvor OR +channel <> @kanal)
-	    ORDER BY version_id DESC LIMIT 1), 0)`
+	    AND ` + ledger.UvjetVremena("created_at") + ` ORDER BY version_id DESC LIMIT 1), 0)`
 
 // izvedi prebroji ili obriše tuđe retke kanala i prebroji vlastite. Brisanje
 // i brojanje dijele isti uvjet.

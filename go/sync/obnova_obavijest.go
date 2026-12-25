@@ -19,6 +19,8 @@ import (
 	"fmt"
 	"log"
 	"time"
+
+	"github.com/tkraljevic/syncnet/go/ledger"
 )
 
 // EntityObavijestiRoka je zapis da je obavijest o roku poslana jednom
@@ -130,7 +132,7 @@ func oznakaPoslane(kljuc, primatelj string) string { return kljuc + "|" + primat
 // svaki sat
 func (s *Service) poslana(ctx context.Context, kljuc, primatelj string) bool {
 	var n int
-	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM record_versions WHERE entity = ? AND entity_id = ?`, EntityObavijestiRoka, oznakaPoslane(kljuc, primatelj)).Scan(&n)
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM record_versions WHERE entity = ? AND entity_id = ? AND `+ledger.UvjetVremena("created_at"), EntityObavijestiRoka, oznakaPoslane(kljuc, primatelj)).Scan(&n)
 	return err != nil || n > 0
 }
 

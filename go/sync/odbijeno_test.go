@@ -5,6 +5,7 @@ package sync
 // iz knjige i kvarovi za pločicu.
 
 import (
+	"context"
 	"crypto/ed25519"
 	"errors"
 	"reflect"
@@ -224,4 +225,129 @@ func TestKvaroviPotpisa(t *testing.T) {
 	if z, err := s.Odbijeno(ctxRub, 1); err != nil || len(z) == 0 || z[0].Broj != 5 {
 		t.Errorf("zbroj: %+v, %v", z, err)
 	}
+}
+
+// Vrata ne čekaju bazu, a mnogo odbijenih veza je malo upisa: prva odmah, a
+// ostale kao zbroj. Pregled ih svejedno pokazuje sve, i dok zbroj čeka.
+func TestOdbijenoNaVratimaNeCekaBazu(t *testing.T) {
+	s := rubniCvor(t, "cvor-a")
+	if _, err := s.db.Exec(`CREATE TABLE brojac (n INTEGER);
+		CREATE TRIGGER upis_novi AFTER INSERT ON razmjena_odbijeno BEGIN INSERT INTO brojac VALUES (1); END;
+		CREATE TRIGGER upis_zbroj AFTER UPDATE ON razmjena_odbijeno BEGIN INSERT INTO brojac VALUES (1); END`); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := s.db.BeginTx(ctxRub, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`DELETE FROM brojac`); err != nil { // drži bravu upisa
+		t.Fatal(err)
+	}
+	const veza = 300
+	pocetak := time.Now()
+	for range veza {
+		s.naVratima(PutVrataWeb)(syncnet.VrataRukovanje, nil)
+	}
+	if trajalo := time.Since(pocetak); trajalo > time.Second {
+		t.Errorf("vrata su čekala bazu %s", trajalo)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	z := zapisOdbijenog(t, s)
+	if len(z) != 1 || z[0].Broj != veza || z[0].Put != PutVrataWeb {
+		t.Errorf("pregled: %+v, a odbijeno je %d", z, veza)
+	}
+	var upisa int
+	if err := s.db.QueryRow(`SELECT count(*) FROM brojac`).Scan(&upisa); err != nil || upisa > 2 {
+		t.Errorf("upisa %d (%v)", upisa, err)
+	}
+}
+
+// Zbroj: upis pokreće samo prva veza, a nakon zadnjeg upisa opet prva iduća.
+// Veza koja stigne za vrijeme upisa čeka idući.
+func TestZbrojVrata(t *testing.T) {
+	var z zbrojVrata
+	a, b := odbijenoNaVratima{razlog: "a"}, odbijenoNaVratima{razlog: "b"}
+	if !z.dodaj(a) || z.dodaj(a) || z.dodaj(b) {
+		t.Error("upis ne pokreće samo prva veza")
+	}
+	if m := z.cekaju(); len(m) != 2 || z.uzmi(a).broj != 2 || z.uzmi(b).broj != 1 {
+		t.Errorf("zbroj %v", m)
+	}
+	if z.dodaj(a) || z.gotovo(true) {
+		t.Error("veza za vrijeme upisa nije ostavljena za idući")
+	}
+	if m := z.cekaju(); len(m) != 1 || z.uzmi(a).broj != 1 || !z.gotovo(true) {
+		t.Errorf("drugi zbroj %v", m)
+	}
+	if !z.dodaj(b) {
+		t.Error("nakon zadnjeg upisa veza ne pokreće nov")
+	}
+	// neuspio upis: zbroj ostaje, a pokrene ga iduća veza
+	uzeto := z.uzmi(b)
+	z.dodaj(b)
+	z.vrati(b, uzeto)
+	if m := z.cekaju(); m[b].broj != 2 || m[b].zadnje.Before(uzeto.zadnje) || !z.gotovo(false) || !z.dodaj(a) {
+		t.Errorf("nakon neuspjelog upisa: %v", m)
+	}
+}
+
+// Pregled ne piše u bazu i broji i ono što čeka upis. Upis koji ne uspije
+// ništa ne izgubi, a prekinut pregled također.
+func TestOdbijenoKojeCekaUpis(t *testing.T) {
+	s := rubniCvor(t, "cvor-a")
+	if _, err := s.db.Exec(`CREATE TRIGGER bez_upisa BEFORE INSERT ON razmjena_odbijeno BEGIN SELECT RAISE(ABORT, 'pun disk'); END`); err != nil {
+		t.Fatal(err)
+	}
+	vrata := s.naVratima(PutVrataWeb)
+	for range 3 {
+		vrata(syncnet.VrataRukovanje, nil)
+	}
+	if s.upisiVrata(ctxRub) {
+		t.Error("upis je uspio")
+	}
+	prekinut, prekini := context.WithCancel(ctxRub)
+	prekini()
+	if _, err := s.Odbijeno(prekinut, 7); err == nil {
+		t.Error("prekinut pregled prošao je bez greške")
+	}
+	for range 2 {
+		if z := zapisOdbijenog(t, s); len(z) != 1 || z[0].Broj != 3 || z[0].Razlog != string(syncnet.VrataRukovanje) || z[0].Zadnje.IsZero() {
+			t.Fatalf("pregled dok čeka: %+v", z)
+		}
+	}
+	if _, err := s.db.Exec(`DROP TRIGGER bez_upisa`); err != nil {
+		t.Fatal(err)
+	}
+	if !s.upisiVrata(ctxRub) || len(s.vrataOdbila.cekaju()) != 0 {
+		t.Error("zbroj nije upisan")
+	}
+	vrata(syncnet.VrataRukovanje, nil) // čeka uz redak koji je već u bazi
+	if z := zapisOdbijenog(t, s); len(z) != 1 || z[0].Broj != 4 {
+		t.Errorf("pregled nakon upisa: %+v", z)
+	}
+}
+
+// Zbroj se upiše sam, i kad ga nitko ne čita
+func TestZbrojOdbijenihUpiseSeSam(t *testing.T) {
+	s := rubniCvor(t, "cvor-a")
+	uBazi := func() (n int) {
+		if err := s.db.QueryRow(`SELECT coalesce(sum(broj), 0) FROM razmjena_odbijeno`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	vrata := s.naVratima(PutVrataWeb)
+	vrata(syncnet.VrataRukovanje, nil)
+	cekajDa(t, "prva veza je upisana", func() bool { return uBazi() == 1 })
+	for range 4 {
+		vrata(syncnet.VrataRukovanje, nil)
+	}
+	if n := uBazi(); n != 1 {
+		t.Errorf("zbroj je upisan prije razmaka: %d", n)
+	}
+	time.Sleep(razmakUpisaVrata)
+	cekajDa(t, "zbroj je upisan nakon razmaka", func() bool { return uBazi() == 5 })
 }

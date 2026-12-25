@@ -383,6 +383,8 @@ func (r *razgovorSCvorom) zapamtiDelte(moja, stigla deltaMsg, neispravne []ledge
 // primljeno stigne sljedećom razmjenom. Ne upisuje se ni ono što bi
 // granicu knjige pomaknulo preko verzija koje je druga strana preskočila
 // po granici odbijenih, a ovaj čvor ih sad možda drži (bezPreskocenog).
+// Prije toga upiše opozive i članstva koja verzije u kojima su stigla ne bi
+// donijele (upisiPotvrdeIzPoruke).
 // Pod istom bravom, prije upisa, trajno se zapiše što je odbijeno, što
 // čeka i što je stiglo s rupom (promjenaRupa). Tek kad je upis prošao, ovaj
 // čvor zapamti što je odbio (zapamtiOdbijene), i to prije kraja razgovora,
@@ -392,9 +394,14 @@ func (r *razgovorSCvorom) zapamtiDelte(moja, stigla deltaMsg, neispravne []ledge
 func (r *razgovorSCvorom) upisiPrimljeno(ctx context.Context, stiglo []ledger.Version) error {
 	ispravne, krive, cekaju := r.s.preskociNeispravne(ctx, prijem{put: "razmjena", od: r.kljucDruge(), strogo: r.potpisDogovoren()}, stiglo)
 	for _, v := range krive {
-		r.odbaci(v) // kriv potpis ne vrijedi nikad: pošiljatelj ga ne treba slati iznova
+		r.odbaci(v) // ne ulazi nikad: pošiljatelj je ne treba slati iznova
 	}
 	wanted := r.bezPreskocenog(r.zaUpis(ctx, ispravne))
+	uzmi := func(ctx context.Context) error { return r.s.uzmiBravuUnutar(ctx, rokCekanjaUpisa) }
+	if err := r.s.upisiPotvrdeIzPoruke(ctx, stiglo, wanted, uzmi); err != nil {
+		r.s.zavrsiZauzet(r.c, r.initiator, err)
+		return err
+	}
 	sveCekaju := cekaju
 	applied, err := r.s.primijeniAkoStigne(ctx, wanted, func(upis, jos []ledger.Version) promjenaRupa {
 		sveCekaju = slices.Concat(cekaju, jos)

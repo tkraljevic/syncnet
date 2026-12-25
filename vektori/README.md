@@ -146,8 +146,11 @@ izmišljeni. Verzije se u ishodima navode oznakom (`version_id`).
 - `provjeraPrimljene`: tablica rubova provjere primljene verzije uz sat
   `ulaz.sada`. Ishod je `prima`, `bez-oznake` (nema oznake, vrste ili
   oznake zapisa), `oblik-oznake`, `oblik-autora` (znak `|` u autoru ili
-  kanalu), `vlastita-unaprijed` ili `iz-buducnosti`. Kad vrijedi više
-  razloga, redoslijed provjere je baš ovaj;
+  kanalu), `vlastita-unaprijed`, `iz-buducnosti` ili `vrijeme-izvan`
+  (vrijeme nastanka izvan godina od 1. do 9999. u UTC-u). Kad vrijedi više
+  razloga, redoslijed provjere je baš ovaj: samo verzija kojoj je oznaka u
+  redu smije ući u granicu odbijenih. Red bez `created_at` ima ispravno
+  vrijeme nastanka;
 - `knjiga`: retci za sljedeća tri dijela. Vrijeme je RFC 3339, a u bazu se
   upisuje kako piše niže. Sadržaj (`payload`) je tekst. Neki su retci
   neispravni. Kriva oznaka, znak `|` ili prazna vrsta zapisa mogli su ući
@@ -202,9 +205,12 @@ osim ako je:
   granicu;
 - verzija zapisa čiji je `entity_id` u `cuvajZapise`, bez obzira na vrstu;
 - zadnja u skupini koju čuva pravilo iz `zadrziPo`. Skupinu čine verzije
-  istog zapisa vrste `entity` s istom vrijednošću na JSON putu `put`,
-  odvojeno žive i arhivirane. Verzije bez te vrijednosti i one kojima
-  sadržaj nije JSON zajedno su jedna skupina.
+  istog zapisa vrste `entity` u istom kanalu, s istom vrijednošću na JSON
+  putu `put`, odvojeno žive i arhivirane. Verzije bez te vrijednosti zajedno
+  su jedna skupina. Uz put `$` uspoređuje se zapisani tekst sadržaja, pa
+  objekt i niz znakova s istim tekstom nisu ista skupina. Verzija kojoj
+  SQLite sadržaj ne čita kao JSON (i preduboko ugniježđen) u skupini je
+  samo s onima istog sadržaja.
 
 Još četiri stvari na koje treba paziti:
 

@@ -317,6 +317,19 @@ func TestUparivanjePrekoTailscalea(t *testing.T) {
 	nemaTailscaleaUKnjizi(t, b)
 }
 
+// Računalo koje drugo tek primi u mrežu također zapamti njegovu Tailscale
+// adresu
+func TestPrijemPrekoTailscalea(t *testing.T) {
+	a, b := rubnaMreza(t, "ured-a"), rubniCvor(t, "laptop-b")
+	b.ports.Exchange = 4720
+	izmisljeniTailnet(t, a, b)
+	upari(t, a, b, "100.101.0.2")
+	if got := a.tailscaleOd(ctxRub, "laptop-b"); !slices.Equal(got, []string{"100.101.0.2:4720"}) {
+		t.Errorf("zapamćeno %v", got)
+	}
+	nemaTailscaleaUKnjizi(t, a)
+}
+
 // Uparivanje pamti samo Tailscale adresu, i samo na čvoru koji ima
 // Tailscale; bez porta razmjene vrijedi zadani
 func TestZapamtiUparivanje(t *testing.T) {

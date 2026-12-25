@@ -1,9 +1,10 @@
 package sync
 
-// Pravilo za ime računala u zahtjevu za primanje na daljinu daje
-// aplikacija (PostaviPraviloImena). Bez pravila zahtjev ide ravno na
-// potpis; s pravilom se ime provjerava nakon oblika, a prije potpisa i
-// koda, i greška glasi „ime čvora u zahtjevu: …”.
+// Pravilo za ime računala koje se prima daje aplikacija
+// (PostaviPraviloImena). Bez pravila zahtjev za primanje na daljinu ide
+// ravno na potpis; s pravilom se ime provjerava nakon oblika, a prije
+// potpisa i koda, i greška glasi „ime čvora u zahtjevu: …”. Pri
+// uparivanju pravilo vrijedi za računalo koje se tek prima.
 
 import (
 	"encoding/json"
@@ -11,6 +12,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/tkraljevic/syncnet/go"
 )
 
 // errImeTesta je greška izmišljenog pravila imena u testovima
@@ -109,5 +113,105 @@ func TestPraviloImenaZahtjeva(t *testing.T) {
 	}
 	if z, err := p.ProcitajZahtjev(dobar); err != nil || z.Cvor != "korisnik-1" {
 		t.Errorf("ispravno ime s pravilom: %+v %v", z, err)
+	}
+}
+
+// strogoIme je izmišljeno pravilo: samo mala slova, brojke i crtica, do 40
+// znakova
+func strogoIme(ime string) error {
+	if len(ime) > 40 || strings.Trim(ime, "abcdefghijklmnopqrstuvwxyz0123456789-") != "" {
+		return errImeTesta
+	}
+	return nil
+}
+
+// upariIme uparuje čvor s imenom i ključem čvora b, koji zove; vraća ishod
+// na čvoru a i članstvo koje je b dobio
+func upariIme(t *testing.T, a, b *Service) (PairOutcome, *syncnet.Membership) {
+	t.Helper()
+	naA, naB := dogovoreno(t, a, b)
+	ishod := potvrdi(a, naA.SAS, true, true)
+	ok, raw, err := naB.Finish(true, nil)
+	i := ishodOd(t, ishod)
+	if err != nil || i.err != nil {
+		t.Fatalf("uparivanje: %v, %v", err, i.err)
+	}
+	if !ok {
+		return i.out, nil
+	}
+	paket, err := procitajDobrodoslicu(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return i.out, paket.ForYou
+}
+
+func TestPraviloImenaPriUparivanju(t *testing.T) {
+	a := rubnaMreza(t, "ured-a")
+	a.PostaviPraviloImena(strogoIme)
+	for opis, ime := range map[string]string{
+		"veliko slovo":    "Laptop-b",
+		"razmak na kraju": "laptop-b ",
+		"nevidljiv znak":  "laptop-b\u200b",
+		"predugo":         strings.Repeat("x", 5000),
+	} {
+		out, m := upariIme(t, a, rubniCvor(t, ime))
+		if out.Paired || out.Ishod != IshodGreska || !errors.Is(out.Greska, errImeTesta) || m != nil {
+			t.Errorf("%s: %+v, %+v", opis, out.Ishod, out.Greska)
+		}
+		bezTraga(t, a, ime)
+	}
+	if out, m := upariIme(t, a, rubniCvor(t, "laptop-b")); !out.Primljen || m == nil {
+		t.Errorf("ispravno ime: %+v", out)
+	}
+	// računalo koje se samo pridružuje ne provjerava ime računala koje prima
+	c, d := rubnaMreza(t, "Stari_Ured"), rubniCvor(t, "laptop-d")
+	d.PostaviPraviloImena(strogoIme)
+	naC, naD := dogovoreno(t, c, d)
+	ishod := potvrdi(c, naC.SAS, true, true)
+	if out, err := d.ConfirmPair(ctxRub, naD.SAS, true, false); err != nil || !out.Member {
+		t.Errorf("pridruživanje: %+v, %v", out, err)
+	}
+	if i := ishodOd(t, ishod); i.err != nil || !i.out.Primljen {
+		t.Errorf("primanje: %+v", i)
+	}
+}
+
+// Računalo koje je primljeno prije pravila zadržava ime: članstvo mu se
+// obnavlja i ponovno uparivanje prolazi, i kad je isteklo. Drugi ključ i
+// opozvano računalo primaju se kao novi.
+func TestPraviloImenaNeDiraPostojece(t *testing.T) {
+	const ime = "Stari_Laptop"
+	a, b := rubnaMreza(t, "ured-a"), rubniCvor(t, ime)
+	isteklo, err := a.network.AdmitOd(ime, b.javni(), a.node.ID, time.Now().Add(-3*MembershipValidity), MembershipValidity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.saveMembership(ctxRub, isteklo); err != nil {
+		t.Fatal(err)
+	}
+	a.PostaviPraviloImena(strogoIme)
+	if out, _ := upariIme(t, a, rubniCvor(t, ime)); out.Paired || !errors.Is(out.Greska, errImeTesta) {
+		t.Errorf("drugi ključ: %+v", out)
+	}
+	if out, m := upariIme(t, a, b); !out.Primljen || m == nil || !m.ExpiresAt.After(time.Now()) {
+		t.Fatalf("isteklo: %+v", out)
+	}
+	c := rubniCvor(t, "Stari_Server")
+	kratko, err := a.network.Admit("Stari_Server", c.javni(), a.node.ID, RokUpozorenja/2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.saveMembership(ctxRub, kratko); err != nil {
+		t.Fatal(err)
+	}
+	if m, err := a.ObnoviClana(ctxRub, "Stari_Server"); err != nil || !m.ExpiresAt.After(kratko.ExpiresAt) {
+		t.Errorf("obnova: %+v, %v", m, err)
+	}
+	if _, err := a.RevokeMembership(ctxRub, ime); err != nil {
+		t.Fatal(err)
+	}
+	if out, m := upariIme(t, a, b); out.Paired || !errors.Is(out.Greska, errImeTesta) || m != nil {
+		t.Errorf("nakon opoziva: %+v", out)
 	}
 }

@@ -23,8 +23,9 @@ use std::{
     time::Duration,
 };
 use tokio::{
-    io::{AsyncRead, AsyncWrite, AsyncWriteExt},
+    io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
     net::{TcpListener, TcpStream},
+    runtime::Handle,
     sync::oneshot,
     time::timeout,
 };
@@ -37,6 +38,18 @@ pub const MAX_SAS_MSG_LEN: usize = 4 * 1024;
 pub const MAX_CONFIRM_LEN: usize = 1024 * 1024;
 pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(30);
 pub const CONFIRM_TIMEOUT: Duration = Duration::from_secs(120);
+/// How long the side that hands over a payload listens, before composing it, for whether the
+/// other side has gone. After its own confirmation the other side sends nothing more.
+const PEER_CHECK: Duration = Duration::from_millis(200);
+/// How long that side waits after its answer for the other side to close the connection,
+/// which the other side does as soon as it has read the answer.
+const CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Key in [`PairIdentity::meta`] with which a caller announces that it may admit members,
+/// and so waits for the other side ([`PendingPairing::waits_for_peer`]). A listener does not
+/// announce it: whoever connects gets its hello. The announcement is a claim and grants
+/// nothing; older releases ignore it.
+pub const META_ADMITS: &str = "prima";
 
 pub fn compute_sas_commit(protocol: &str, nonce: &[u8]) -> [u8; 32] {
     let mut h = Sha256::new();
@@ -208,15 +221,37 @@ pub struct PairFinishResult {
 pub enum PairingError {
     NotAPeer(String),
     PeerNotWaitingToPair,
-    WrongProtocol { peer: String, expected: String },
+    WrongProtocol {
+        peer: String,
+        expected: String,
+    },
     LegacySasUnsupported,
     InvalidCommit,
     SelfPairing,
     PeerDisconnectedBeforeConfirm(String),
+    /// `finish_after_peer`: the payload was composed, but the other side left before the
+    /// answer or did not close the connection after it. The payload may not have arrived.
+    AnswerNotAcknowledged(String),
     Serialization(String),
     Frame(FrameError),
     Tls(TlsAuthError),
     Io(String),
+    /// A pairing already waits for a decision, or a call to the same address is under way.
+    AlreadyPairing,
+    /// The call was replaced by a new wait or a new call before it finished.
+    Superseded,
+    /// `PairingSessionSlot::take_pending`: no pairing waits for a decision.
+    NoPendingPairing,
+    /// `PairingSessionSlot::take_pending`: the code the person saw is not the code of the
+    /// pairing that waits. That pairing keeps waiting.
+    OtherCode,
+    /// `finish_after_peer` on a side that must not wait (`waits_for_peer`): in this pairing
+    /// only the other side may admit members. The other side was told that the pairing is
+    /// refused.
+    MustNotWait,
+    /// `finish_after_peer`: the application could not put its payload together. The other
+    /// side was told that the pairing is refused.
+    Application(String),
 }
 
 impl fmt::Display for PairingError {
@@ -233,10 +268,21 @@ impl fmt::Display for PairingError {
             Self::PeerDisconnectedBeforeConfirm(m) => {
                 write!(f, "peer disconnected before confirmation: {m}")
             }
+            Self::AnswerNotAcknowledged(m) => {
+                write!(f, "it is not known whether the answer arrived: {m}")
+            }
             Self::Serialization(m) => write!(f, "pairing serialization error: {m}"),
             Self::Frame(e) => write!(f, "{e}"),
             Self::Tls(e) => write!(f, "{e}"),
             Self::Io(m) => write!(f, "pairing I/O error: {m}"),
+            Self::AlreadyPairing => write!(f, "pairing is already in progress"),
+            Self::Superseded => write!(f, "pairing was interrupted in the meantime"),
+            Self::NoPendingPairing => write!(f, "no pairing waits for a decision"),
+            Self::OtherCode => write!(f, "the code is not the code of the waiting pairing"),
+            Self::MustNotWait => {
+                write!(f, "in this pairing only the other side may admit members")
+            }
+            Self::Application(m) => write!(f, "pairing was not completed: {m}"),
         }
     }
 }
@@ -477,6 +523,8 @@ pub struct PendingPairing<S> {
     peer_host: Option<String>,
     sas: String,
     is_caller: bool,
+    /// The caller, whether this side or the other, announced `META_ADMITS`.
+    caller_announced: bool,
     line_json: bool,
 }
 
@@ -522,49 +570,22 @@ impl<S> PendingPairing<S>
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
+    /// Sends this side's decision, then reads the other's.
+    ///
+    /// Do not send a new membership this way: it would leave before the other side has
+    /// confirmed. A side that admits the other into the network uses
+    /// [`Self::finish_after_peer`].
     pub async fn finish<T: Serialize>(
         mut self,
         approved: bool,
         payload: Option<&T>,
     ) -> Result<PairFinishResult, PairingError> {
-        let payload_val = if approved {
-            match payload {
-                Some(p) => Some(
-                    RawJson::from_value(p)
-                        .map_err(|e| PairingError::Serialization(e.to_string()))?,
-                ),
-                None => None,
-            }
-        } else {
-            None
-        };
-        let mine = PairConfirm {
-            approved,
-            payload: payload_val,
-        };
-        let mine_bytes =
-            to_go_json_vec(&mine).map_err(|e| PairingError::Serialization(e.to_string()))?;
-
-        let outcome = timeout(CONFIRM_TIMEOUT, async {
-            write_pairing_msg(
-                &mut self.stream,
-                &mine_bytes,
-                MAX_CONFIRM_LEN,
-                self.line_json,
-            )
-            .await?;
-            let theirs_raw = read_pairing_msg(&mut self.stream, MAX_CONFIRM_LEN, self.line_json)
-                .await
-                .map_err(|e| PairingError::PeerDisconnectedBeforeConfirm(e.to_string()))?;
-            let theirs: PairConfirm = go_text::from_slice(&theirs_raw)
-                .map_err(|e| PairingError::PeerDisconnectedBeforeConfirm(e.to_string()))?;
-            Ok::<PairConfirm, PairingError>(theirs)
+        let mine = confirm_bytes(approved, payload)?;
+        let outcome = within_confirm_timeout(async {
+            self.send_confirm(&mine).await?;
+            self.read_confirm().await
         })
-        .await
-        .map_err(|_| {
-            PairingError::PeerDisconnectedBeforeConfirm("istekao rok potvrde".to_owned())
-        })?;
-
+        .await;
         let _ = self.stream.shutdown().await;
         let theirs = outcome?;
         if !approved || !theirs.approved {
@@ -578,6 +599,167 @@ where
             payload: theirs.payload,
         })
     }
+
+    /// Whether this side should finish with [`Self::finish_after_peer`]; `admits` says that
+    /// it may admit members and that the person allowed it. The caller waits only if it
+    /// announced so ([`META_ADMITS`]), the listener only if the caller did not, so the two
+    /// never wait for each other. A side that does not wait uses [`Self::finish`] and hands
+    /// over no membership.
+    pub fn waits_for_peer(&self, admits: bool) -> bool {
+        admits && self.is_caller == self.caller_announced
+    }
+
+    /// Confirms the pairing, but only after the other side has: reads its decision first,
+    /// hands its payload to `compose`, and sends what `compose` returns. When the other side
+    /// refuses or goes away, also after confirming, `compose` is not called. After sending
+    /// it waits for the other side to close the connection, which it does as soon as it has
+    /// read the answer. A side that closes just while the answer travels looks the same.
+    ///
+    /// `compose` is the place to issue a membership and to record it. Record it there,
+    /// before returning: a computer that holds a membership can then always be revoked. When
+    /// `compose` fails, the other side is told that the pairing is refused and the error
+    /// comes back as [`PairingError::Application`]. An error after `compose` means that it
+    /// is not known whether the payload arrived; what was recorded stays.
+    ///
+    /// On a side that must not wait ([`Self::waits_for_peer`]) the pairing is refused and
+    /// the error is [`PairingError::MustNotWait`]: otherwise both sides could wait.
+    pub async fn finish_after_peer<T, F, Fut>(
+        mut self,
+        compose: F,
+    ) -> Result<PairFinishResult, PairingError>
+    where
+        T: Serialize,
+        F: FnOnce(Option<RawJson>) -> Fut,
+        Fut: Future<Output = Result<Option<T>, String>>,
+    {
+        let outcome = self.answer_peer(compose).await;
+        let _ = self.stream.shutdown().await;
+        outcome
+    }
+
+    async fn answer_peer<T, F, Fut>(&mut self, compose: F) -> Result<PairFinishResult, PairingError>
+    where
+        T: Serialize,
+        F: FnOnce(Option<RawJson>) -> Fut,
+        Fut: Future<Output = Result<Option<T>, String>>,
+    {
+        let refusal = confirm_bytes::<()>(false, None)?;
+        if !self.waits_for_peer(true) {
+            let _ = within_confirm_timeout(self.send_confirm(&refusal)).await;
+            return Err(PairingError::MustNotWait);
+        }
+        let theirs = within_confirm_timeout(self.read_confirm()).await?;
+        if !theirs.approved {
+            // the other side waits for an answer; the outcome is a refusal either way
+            let _ = within_confirm_timeout(self.send_confirm(&refusal)).await;
+            return Ok(PairFinishResult {
+                approved: false,
+                payload: None,
+            });
+        }
+        if let Some(gone) = self.peer_gone().await {
+            return Err(PairingError::PeerDisconnectedBeforeConfirm(gone));
+        }
+        let mine = compose(theirs.payload.clone())
+            .await
+            .map_err(PairingError::Application)
+            .and_then(|payload| confirm_bytes(true, payload.as_ref()));
+        match mine {
+            Ok(mine) => {
+                // it may have left while `compose` ran
+                if let Some(gone) = self.peer_gone().await {
+                    return Err(PairingError::AnswerNotAcknowledged(gone));
+                }
+                within_confirm_timeout(self.send_confirm(&mine)).await?
+            }
+            Err(e) => {
+                let _ = within_confirm_timeout(self.send_confirm(&refusal)).await;
+                return Err(e);
+            }
+        }
+        match wait_for_close(&mut self.stream, CLOSE_TIMEOUT).await {
+            Closing::Closed => Ok(PairFinishResult {
+                approved: true,
+                payload: theirs.payload,
+            }),
+            Closing::StillOpen => Err(PairingError::AnswerNotAcknowledged(
+                "the peer did not close the connection".to_owned(),
+            )),
+            Closing::Failed(m) => Err(PairingError::AnswerNotAcknowledged(m)),
+        }
+    }
+
+    /// Why the other side is no longer there after its confirmation; `None` while it is.
+    async fn peer_gone(&mut self) -> Option<String> {
+        match wait_for_close(&mut self.stream, PEER_CHECK).await {
+            Closing::StillOpen => None,
+            Closing::Closed => Some("the peer went away after confirming".to_owned()),
+            Closing::Failed(m) => Some(m),
+        }
+    }
+
+    async fn send_confirm(&mut self, bytes: &[u8]) -> Result<(), PairingError> {
+        write_pairing_msg(&mut self.stream, bytes, MAX_CONFIRM_LEN, self.line_json).await
+    }
+
+    async fn read_confirm(&mut self) -> Result<PairConfirm, PairingError> {
+        let raw = read_pairing_msg(&mut self.stream, MAX_CONFIRM_LEN, self.line_json)
+            .await
+            .map_err(|e| PairingError::PeerDisconnectedBeforeConfirm(e.to_string()))?;
+        go_text::from_slice(&raw)
+            .map_err(|e| PairingError::PeerDisconnectedBeforeConfirm(e.to_string()))
+    }
+}
+
+/// What [`wait_for_close`] saw.
+enum Closing {
+    /// The other side closed the connection properly.
+    Closed,
+    /// The time ran out and the connection is still open.
+    StillOpen,
+    /// The connection broke, or the other side sent something after its confirmation.
+    Failed(String),
+}
+
+/// Reads until the other side closes the connection, for at most `limit`. White space (the
+/// end of the line after a confirmation) is skipped.
+async fn wait_for_close<S: AsyncRead + Unpin>(stream: &mut S, limit: Duration) -> Closing {
+    let close = async {
+        let mut buf = [0u8; 64];
+        loop {
+            match stream.read(&mut buf).await {
+                Ok(0) => return Closing::Closed,
+                Ok(n) if buf[..n].iter().all(u8::is_ascii_whitespace) => {}
+                Ok(_) => return Closing::Failed("unexpected data after the confirmation".into()),
+                Err(e) => return Closing::Failed(e.to_string()),
+            }
+        }
+    };
+    timeout(limit, close).await.unwrap_or(Closing::StillOpen)
+}
+
+/// The bytes of a `Confirm`; the payload goes only with an approval.
+fn confirm_bytes<T: Serialize>(
+    approved: bool,
+    payload: Option<&T>,
+) -> Result<Vec<u8>, PairingError> {
+    let payload = payload
+        .filter(|_| approved)
+        .map(RawJson::from_value)
+        .transpose()
+        .map_err(|e| PairingError::Serialization(e.to_string()))?;
+    to_go_json_vec(&PairConfirm { approved, payload })
+        .map_err(|e| PairingError::Serialization(e.to_string()))
+}
+
+async fn within_confirm_timeout<T>(
+    step: impl Future<Output = Result<T, PairingError>>,
+) -> Result<T, PairingError> {
+    timeout(CONFIRM_TIMEOUT, step).await.unwrap_or_else(|_| {
+        Err(PairingError::PeerDisconnectedBeforeConfirm(
+            "istekao rok potvrde".to_owned(),
+        ))
+    })
 }
 
 async fn complete_pairing_handshake<S>(
@@ -633,6 +815,13 @@ where
 
     match res {
         Ok(Ok((peer_hello, sas))) => Ok(PendingPairing {
+            caller_announced: if is_caller {
+                &identity.meta
+            } else {
+                &peer_hello.meta
+            }
+            .get(META_ADMITS)
+            .is_some_and(|v| !v.is_empty()),
             stream: tls_stream,
             peer_hello,
             peer_key: peer_pub,
@@ -817,6 +1006,30 @@ impl ActivePendingPairing {
             Self::Accepted(p) => p.finish(approved, payload).await,
         }
     }
+
+    /// See [`PendingPairing::waits_for_peer`].
+    pub fn waits_for_peer(&self, admits: bool) -> bool {
+        match self {
+            Self::Dialed(p) => p.waits_for_peer(admits),
+            Self::Accepted(p) => p.waits_for_peer(admits),
+        }
+    }
+
+    /// See [`PendingPairing::finish_after_peer`].
+    pub async fn finish_after_peer<T, F, Fut>(
+        self,
+        compose: F,
+    ) -> Result<PairFinishResult, PairingError>
+    where
+        T: Serialize,
+        F: FnOnce(Option<RawJson>) -> Fut,
+        Fut: Future<Output = Result<Option<T>, String>>,
+    {
+        match self {
+            Self::Dialed(p) => p.finish_after_peer(compose).await,
+            Self::Accepted(p) => p.finish_after_peer(compose).await,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -833,11 +1046,61 @@ pub struct PairSlotSnapshot {
 }
 
 struct PairingSlotInner {
+    /// Number of the last wait or call. Only that one may put a pairing up for decision.
     generation: u64,
+    /// Generation and address of the call under way; stale once `generation` moves on.
+    dialing: Option<(u64, SocketAddr)>,
     waiting_cancel: Option<oneshot::Sender<()>>,
     listen_port: Option<u16>,
-    pending: Option<ActivePendingPairing>,
+    /// The pairing that waits for a decision, and the runtime its connection runs on.
+    pending: Option<(ActivePendingPairing, Handle)>,
     last_error: Option<String>,
+}
+
+impl PairingSlotInner {
+    /// Stops waiting, if any, and takes a new number: nothing started before this
+    /// can put a pairing up for decision.
+    fn supersede(&mut self) -> u64 {
+        if let Some(cancel) = self.waiting_cancel.take() {
+            let _ = cancel.send(());
+        }
+        self.listen_port = None;
+        self.generation += 1;
+        self.generation
+    }
+
+    /// Puts a pairing up for decision. It comes back when the wait or call `generation` is
+    /// no longer the last one or another pairing already waits: a waiting pairing is never
+    /// replaced. The caller refuses the returned pairing after it lets go of the lock.
+    #[must_use]
+    fn put_up_for_decision(
+        &mut self,
+        generation: u64,
+        pairing: ActivePendingPairing,
+        runtime: &Handle,
+    ) -> Option<ActivePendingPairing> {
+        if self.generation != generation || self.pending.is_some() {
+            return Some(pairing);
+        }
+        self.pending = Some((pairing, runtime.clone()));
+        None
+    }
+}
+
+/// Clears `dialing` when the call ends, also when its future is dropped midway.
+struct DialingGuard {
+    inner: Arc<Mutex<PairingSlotInner>>,
+    generation: u64,
+}
+
+impl Drop for DialingGuard {
+    fn drop(&mut self) {
+        if let Ok(mut guard) = self.inner.lock()
+            && matches!(guard.dialing, Some((generation, _)) if generation == self.generation)
+        {
+            guard.dialing = None;
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -862,6 +1125,7 @@ impl PairingSessionSlot {
         Self {
             inner: Arc::new(Mutex::new(PairingSlotInner {
                 generation: 0,
+                dialing: None,
                 waiting_cancel: None,
                 listen_port: None,
                 pending: None,
@@ -879,7 +1143,7 @@ impl PairingSessionSlot {
             error: guard.last_error.clone(),
             ..Default::default()
         };
-        if let Some(ref p) = guard.pending {
+        if let Some((ref p, _)) = guard.pending {
             snap.sas = Some(p.sas().to_owned());
             snap.peer_device_id = Some(p.peer_hello().device_id.clone());
             snap.peer_name = Some(p.peer_hello().name.clone());
@@ -898,7 +1162,7 @@ impl PairingSessionSlot {
         {
             let guard = self.inner.lock().expect("pairing slot lock");
             if guard.waiting_cancel.is_some() || guard.pending.is_some() {
-                return Err("Uparivanje je vec u tijeku".into());
+                return Err(PairingError::AlreadyPairing.to_string());
             }
         }
         let listener = TcpListener::bind(bind_addr)
@@ -908,11 +1172,15 @@ impl PairingSessionSlot {
         let (tx, rx) = oneshot::channel();
         let my_gen = {
             let mut guard = self.inner.lock().expect("pairing slot lock");
-            guard.generation += 1;
+            // checked again: the lock was free while the port was being opened
+            if guard.waiting_cancel.is_some() || guard.pending.is_some() {
+                return Err(PairingError::AlreadyPairing.to_string());
+            }
+            let generation = guard.supersede();
             guard.waiting_cancel = Some(tx);
             guard.listen_port = Some(local_port);
             guard.last_error = None;
-            guard.generation
+            generation
         };
 
         let inner = self.inner.clone();
@@ -921,84 +1189,118 @@ impl PairingSessionSlot {
                 _ = rx => return,
                 r = listen_pairing(&listener, &sk, &identity) => r,
             };
-            let mut guard = inner.lock().expect("pairing slot lock");
-            if guard.generation != my_gen {
-                if let Ok(stale) = res {
-                    tokio::spawn(async move {
-                        let _ = stale.finish::<serde_json::Value>(false, None).await;
-                    });
+            let runtime = Handle::current();
+            let refused = {
+                let mut guard = inner.lock().expect("pairing slot lock");
+                if guard.generation == my_gen {
+                    guard.waiting_cancel = None;
+                    guard.listen_port = None;
                 }
-                return;
-            }
-            guard.waiting_cancel = None;
-            guard.listen_port = None;
-            match res {
-                Ok(pending) => {
-                    guard.pending = Some(ActivePendingPairing::Accepted(pending));
+                match res {
+                    Ok(pending) => {
+                        let pending = ActivePendingPairing::Accepted(pending);
+                        guard.put_up_for_decision(my_gen, pending, &runtime)
+                    }
+                    Err(e) => {
+                        if guard.generation == my_gen {
+                            guard.last_error = Some(e.to_string());
+                        }
+                        None
+                    }
                 }
-                Err(e) => {
-                    guard.last_error = Some(e.to_string());
-                }
+            };
+            if let Some(refused) = refused {
+                reject_on(&runtime, refused);
             }
         });
 
         Ok(self.snapshot())
     }
 
+    /// Stops waiting and refuses the pairing that waits for a decision, if any. A call that
+    /// arrived just as the wait was stopped is refused too. A call this side has under way
+    /// goes on. It may be called from any thread, also outside the Tokio runtime.
     pub fn stop_listening(&self) -> PairSlotSnapshot {
-        let pending_to_reject = {
+        let refused = {
             let mut guard = self.inner.lock().expect("pairing slot lock");
-            guard.generation += 1;
-            if let Some(cancel) = guard.waiting_cancel.take() {
-                let _ = cancel.send(());
+            if guard.waiting_cancel.is_some() {
+                guard.supersede();
             }
-            guard.listen_port = None;
             guard.pending.take()
         };
-        if let Some(pending) = pending_to_reject {
-            tokio::spawn(async move {
-                let _ = pending.finish::<serde_json::Value>(false, None).await;
-            });
+        if let Some((pending, runtime)) = refused {
+            reject_on(&runtime, pending);
         }
         self.snapshot()
     }
 
+    /// Calls a device that waits to pair. This side stops waiting at once, also when the
+    /// call fails. A second call to the same address does not interrupt the first one, it
+    /// fails with the text of `PairingError::AlreadyPairing`. A call to another address or
+    /// `start_listening` replaces it, and the replaced call fails with the text of
+    /// `PairingError::Superseded`.
     pub async fn dial(
         &self,
         addr: SocketAddr,
         sk: SigningKey,
         identity: PairIdentity,
     ) -> Result<PairSlotSnapshot, String> {
-        {
-            let guard = self.inner.lock().expect("pairing slot lock");
-            if guard.pending.is_some() {
-                return Err("Jedno uparivanje vec ceka odluku".into());
+        let my_gen = {
+            let mut guard = self.inner.lock().expect("pairing slot lock");
+            if guard.pending.is_some() || guard.dialing == Some((guard.generation, addr)) {
+                return Err(PairingError::AlreadyPairing.to_string());
             }
-        }
+            let generation = guard.supersede();
+            guard.dialing = Some((generation, addr));
+            generation
+        };
+        let _dialing = DialingGuard {
+            inner: self.inner.clone(),
+            generation: my_gen,
+        };
         let pending = dial_pairing(addr, &sk, &identity)
             .await
             .map_err(|e| e.to_string())?;
-        {
+        let runtime = Handle::current();
+        let refused = {
             let mut guard = self.inner.lock().expect("pairing slot lock");
-            guard.generation += 1;
-            if let Some(cancel) = guard.waiting_cancel.take() {
-                let _ = cancel.send(());
+            let pending = ActivePendingPairing::Dialed(pending);
+            let refused = guard.put_up_for_decision(my_gen, pending, &runtime);
+            if refused.is_none() {
+                guard.last_error = None;
             }
-            guard.listen_port = None;
-            guard.pending = Some(ActivePendingPairing::Dialed(pending));
-            guard.last_error = None;
+            refused
+        };
+        if let Some(refused) = refused {
+            reject_on(&runtime, refused);
+            return Err(PairingError::Superseded.to_string());
         }
         Ok(self.snapshot())
     }
 
-    pub fn take_pending(&self) -> Option<ActivePendingPairing> {
+    /// Takes the pairing that waits for a decision, to approve it. `seen_sas` is the code the
+    /// person compared, taken from the screen on which they approved, not read again from
+    /// `snapshot`. With another code the pairing keeps waiting. To refuse a pairing, call
+    /// `stop_listening`; that needs no code.
+    pub fn take_pending(&self, seen_sas: &str) -> Result<ActivePendingPairing, PairingError> {
         let mut guard = self.inner.lock().expect("pairing slot lock");
-        guard.pending.take()
+        match &guard.pending {
+            None => return Err(PairingError::NoPendingPairing),
+            Some((pending, _)) if pending.sas() != seen_sas => return Err(PairingError::OtherCode),
+            Some(_) => {}
+        }
+        let (pending, _) = guard.pending.take().ok_or(PairingError::NoPendingPairing)?;
+        Ok(pending)
     }
 }
 
+/// Refuses a pairing without waiting for the other side. Call it from within the Tokio runtime.
 pub fn reject_pending_in_background(pending: ActivePendingPairing) {
-    tokio::spawn(async move {
+    reject_on(&Handle::current(), pending);
+}
+
+fn reject_on(runtime: &Handle, pending: ActivePendingPairing) {
+    runtime.spawn(async move {
         let _ = pending.finish::<serde_json::Value>(false, None).await;
     });
 }
@@ -1150,6 +1452,255 @@ mod tests {
                 .map(|p| serde_json::from_slice::<serde_json::Value>(p.as_bytes()).unwrap()),
             Some(serde_json::json!({"note": "from B"}))
         );
+    }
+
+    /// Two computers that agreed on a code; the caller first. `meta` is theirs, in order.
+    async fn agreed(meta: [BTreeMap<String, String>; 2]) -> [ActivePendingPairing; 2] {
+        let identity = |id: &str, meta: &BTreeMap<String, String>| PairIdentity {
+            protocol: "proba".to_owned(),
+            device_id: id.to_owned(),
+            name: id.to_owned(),
+            version: "0.1.0".to_owned(),
+            meta: meta.clone(),
+        };
+        let ln = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = ln.local_addr().unwrap();
+        let (sk_a, id_a) = (generate_signing_key(), identity("ured-a", &meta[1]));
+        let accepted = tokio::spawn(async move {
+            let (io, _) = ln.accept().await.unwrap();
+            accept_pairing_on(io, None, &sk_a, &id_a).await.unwrap()
+        });
+        let io = TcpStream::connect(addr).await.unwrap();
+        let dialed = dial_pairing_on(
+            io,
+            None,
+            &generate_signing_key(),
+            &identity("laptop-b", &meta[0]),
+        )
+        .await
+        .unwrap();
+        [
+            ActivePendingPairing::Dialed(dialed),
+            ActivePendingPairing::Accepted(accepted.await.unwrap()),
+        ]
+    }
+
+    #[tokio::test]
+    async fn payload_is_composed_only_after_the_peer_confirmed() {
+        let [caller, listener] = agreed(Default::default()).await;
+        let composed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let seen = composed.clone();
+        let admits = tokio::spawn(listener.finish_after_peer(move |theirs| async move {
+            seen.store(true, std::sync::atomic::Ordering::SeqCst);
+            assert_eq!(theirs.unwrap().as_bytes(), br#"{"note":"b"}"#);
+            Ok(Some(json!({"for_you": 1})))
+        }));
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(!composed.load(std::sync::atomic::Ordering::SeqCst));
+        // a computer with an older release: sends first, then reads
+        let b = caller
+            .finish(true, Some(&json!({"note": "b"})))
+            .await
+            .unwrap();
+        let a = admits.await.unwrap().unwrap();
+        assert!(a.approved && b.approved);
+        assert_eq!(b.payload.unwrap().as_bytes(), br#"{"for_you":1}"#);
+        assert_eq!(a.payload.unwrap().as_bytes(), br#"{"note":"b"}"#);
+    }
+
+    #[tokio::test]
+    async fn nothing_is_composed_for_a_peer_that_refused_or_left() {
+        async fn never(_: Option<RawJson>) -> Result<Option<u8>, String> {
+            panic!("composed without the peer's confirmation")
+        }
+        let [caller, listener] = agreed(Default::default()).await;
+        let a = tokio::spawn(listener.finish_after_peer(never));
+        let b = caller.finish(false, None::<&u8>).await.unwrap();
+        let a = a.await.unwrap().unwrap();
+        assert!(!a.approved && !b.approved);
+
+        let [caller, listener] = agreed(Default::default()).await;
+        drop(caller);
+        assert!(matches!(
+            listener.finish_after_peer(never).await,
+            Err(PairingError::PeerDisconnectedBeforeConfirm(_))
+        ));
+    }
+
+    #[tokio::test]
+    async fn peer_is_refused_when_the_payload_cannot_be_composed() {
+        let [caller, listener] = agreed(Default::default()).await;
+        let a = tokio::spawn(listener.finish_after_peer(|_| async {
+            Err::<Option<u8>, _>("the ledger is full".to_owned())
+        }));
+        let b = caller.finish(true, Some(&1)).await.unwrap();
+        assert!(!b.approved && b.payload.is_none());
+        assert_eq!(
+            a.await.unwrap(),
+            Err(PairingError::Application("the ledger is full".to_owned()))
+        );
+    }
+
+    #[tokio::test]
+    async fn a_side_that_must_not_wait_refuses_instead() {
+        let announces = BTreeMap::from([(META_ADMITS.to_owned(), "1".to_owned())]);
+        for (caller_meta, listener_waits) in [(announces, true), (BTreeMap::new(), false)] {
+            let [caller, listener] = agreed([caller_meta, BTreeMap::new()]).await;
+            let (wrong, other) = if listener_waits {
+                (listener, caller)
+            } else {
+                (caller, listener)
+            };
+            let other = tokio::spawn(other.finish(true, None::<&u8>));
+            let outcome = wrong
+                .finish_after_peer(|_| async { panic!("composed") as Result<Option<u8>, String> })
+                .await;
+            assert_eq!(outcome, Err(PairingError::MustNotWait));
+            // the refusal goes out at once, so the connection may already be closed
+            // when the other side confirms: a refusal or an error, never approved
+            let other = other.await.unwrap();
+            assert!(!other.as_ref().is_ok_and(|r| r.approved), "{other:?}");
+        }
+    }
+
+    /// The other side only reads here, so the connection stays open until the refusal is in.
+    #[tokio::test]
+    async fn a_side_that_must_not_wait_sends_the_refusal() {
+        let announces = BTreeMap::from([(META_ADMITS.to_owned(), "1".to_owned())]);
+        for (caller_meta, listener_waits) in [(announces, true), (BTreeMap::new(), false)] {
+            let [caller, listener] = agreed([caller_meta, BTreeMap::new()]).await;
+            let (wrong, other) = if listener_waits {
+                (listener, caller)
+            } else {
+                (caller, listener)
+            };
+            let other = tokio::spawn(async move {
+                match other {
+                    ActivePendingPairing::Dialed(mut p) => p.read_confirm().await,
+                    ActivePendingPairing::Accepted(mut p) => p.read_confirm().await,
+                }
+            });
+            let outcome = wrong
+                .finish_after_peer(|_| async { panic!("composed") as Result<Option<u8>, String> })
+                .await;
+            assert_eq!(outcome, Err(PairingError::MustNotWait));
+            let refusal = other.await.unwrap().expect("a refusal");
+            assert!(!refusal.approved && refusal.payload.is_none());
+        }
+    }
+
+    /// Confirms on the side of the caller without waiting for the answer.
+    async fn confirm_only(caller: ActivePendingPairing) -> ClientTlsStream<TcpStream> {
+        let ActivePendingPairing::Dialed(mut p) = caller else {
+            panic!("the caller comes first")
+        };
+        let yes = confirm_bytes::<u8>(true, None).unwrap();
+        p.send_confirm(&yes).await.unwrap();
+        p.stream
+    }
+
+    #[tokio::test]
+    async fn nothing_is_composed_for_a_peer_that_confirmed_and_left() {
+        let [caller, listener] = agreed(Default::default()).await;
+        let mut stream = confirm_only(caller).await;
+        stream.shutdown().await.unwrap();
+        let outcome = listener
+            .finish_after_peer(|_| async { panic!("composed") as Result<Option<u8>, String> })
+            .await;
+        assert!(
+            matches!(outcome, Err(PairingError::PeerDisconnectedBeforeConfirm(_))),
+            "{outcome:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_peer_that_leaves_before_the_answer_is_not_a_completed_pairing() {
+        let [caller, listener] = agreed(Default::default()).await;
+        let mut stream = confirm_only(caller).await;
+        let outcome = listener
+            .finish_after_peer(|_| async move {
+                stream.shutdown().await.unwrap();
+                Ok(Some(1u8))
+            })
+            .await;
+        assert!(
+            matches!(outcome, Err(PairingError::AnswerNotAcknowledged(_))),
+            "{outcome:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_peer_that_never_closes_did_not_acknowledge_the_answer() {
+        let [caller, listener] = agreed(Default::default()).await;
+        let _stream = confirm_only(caller).await;
+        let outcome = listener
+            .finish_after_peer(|_| async { Ok(Some(1u8)) })
+            .await;
+        assert!(
+            matches!(outcome, Err(PairingError::AnswerNotAcknowledged(_))),
+            "{outcome:?}"
+        );
+    }
+
+    /// The caller confirms, sends `extra`, reads the answer and then leaves through `leave`.
+    async fn outcome_when_caller<F>(
+        extra: &'static [u8],
+        leave: impl FnOnce(ClientTlsStream<TcpStream>) -> F + Send + 'static,
+    ) -> Result<PairFinishResult, PairingError>
+    where
+        F: Future<Output = ()> + Send,
+    {
+        let [caller, listener] = agreed(Default::default()).await;
+        let mut stream = confirm_only(caller).await;
+        stream.write_all(extra).await.unwrap();
+        stream.flush().await.unwrap();
+        let caller = tokio::spawn(async move {
+            let mut answer = [0u8; 1];
+            stream.read_exact(&mut answer).await.unwrap();
+            leave(stream).await;
+        });
+        let outcome = listener
+            .finish_after_peer(|_| async { Ok(Some(1u8)) })
+            .await;
+        caller.await.unwrap();
+        outcome
+    }
+
+    async fn close(mut stream: ClientTlsStream<TcpStream>) {
+        stream.shutdown().await.unwrap();
+        let _ = stream.read_to_end(&mut Vec::new()).await;
+    }
+
+    #[tokio::test]
+    async fn a_connection_that_breaks_after_the_answer_is_not_an_acknowledgement() {
+        // dropped without the closing message of TLS
+        let outcome = outcome_when_caller(b"", |stream| async { drop(stream) }).await;
+        assert!(
+            matches!(outcome, Err(PairingError::AnswerNotAcknowledged(_))),
+            "{outcome:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn whitespace_after_the_confirmation_is_skipped() {
+        for extra in [&b""[..], b" \r\n"] {
+            let outcome = outcome_when_caller(extra, close).await;
+            assert!(outcome.as_ref().is_ok_and(|r| r.approved), "{outcome:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn only_one_of_two_admitting_computers_waits() {
+        let announces = || BTreeMap::from([(META_ADMITS.to_owned(), "1".to_owned())]);
+        // the caller's announcement decides; a listener's is not looked at
+        for listeners in [BTreeMap::new(), announces()] {
+            let [caller, listener] = agreed([announces(), listeners.clone()]).await;
+            assert!(caller.waits_for_peer(true) && !listener.waits_for_peer(true));
+            assert!(!caller.waits_for_peer(false));
+            let [caller, listener] = agreed([BTreeMap::new(), listeners]).await;
+            assert!(!caller.waits_for_peer(true) && listener.waits_for_peer(true));
+            assert!(!listener.waits_for_peer(false));
+        }
     }
 
     #[tokio::test]
@@ -1544,5 +2095,276 @@ mod tests {
                 .map(|p| serde_json::from_slice::<serde_json::Value>(p.as_bytes()).unwrap()),
             Some(serde_json::json!({"ok": 1}))
         );
+    }
+
+    fn slot_identity(device_id: &str) -> PairIdentity {
+        PairIdentity {
+            protocol: "probna-mreza".to_owned(),
+            device_id: device_id.to_owned(),
+            name: device_id.to_owned(),
+            version: "0.1.0".to_owned(),
+            meta: BTreeMap::new(),
+        }
+    }
+
+    async fn waiting_slot(device_id: &str) -> (PairingSessionSlot, SocketAddr) {
+        let slot = PairingSessionSlot::new();
+        let any_port = SocketAddr::from(([127, 0, 0, 1], 0));
+        let snap = slot
+            .start_listening(any_port, generate_signing_key(), slot_identity(device_id))
+            .await
+            .expect("listen");
+        let port = snap.listen_port.expect("port");
+        (slot, SocketAddr::from(([127, 0, 0, 1], port)))
+    }
+
+    async fn dial_from(
+        slot: &PairingSessionSlot,
+        id: &str,
+        addr: SocketAddr,
+    ) -> Result<PairSlotSnapshot, String> {
+        slot.dial(addr, generate_signing_key(), slot_identity(id))
+            .await
+    }
+
+    async fn on_decision(slot: &PairingSessionSlot) -> PairSlotSnapshot {
+        for _ in 0..1000 {
+            let snap = slot.snapshot();
+            if snap.pending {
+                return snap;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("no pairing came up for decision");
+    }
+
+    /// Approves on `slot` and says whether the other side approved as well.
+    async fn approve(slot: &PairingSessionSlot) -> bool {
+        let sas = slot.snapshot().sas.expect("sas");
+        let pending = slot.take_pending(&sas).expect("pending");
+        timeout(
+            Duration::from_secs(30),
+            pending.finish::<serde_json::Value>(true, None),
+        )
+        .await
+        .expect("decision within 30 s")
+        .expect("finish")
+        .approved
+    }
+
+    /// Forwards one connection to `target`. Nothing passes before `release` is sent.
+    async fn held_link(
+        target: SocketAddr,
+    ) -> (SocketAddr, oneshot::Receiver<()>, oneshot::Sender<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().unwrap();
+        let (connected_tx, connected) = oneshot::channel();
+        let (release, released) = oneshot::channel::<()>();
+        tokio::spawn(async move {
+            let (mut near, _) = listener.accept().await.unwrap();
+            let _ = connected_tx.send(());
+            let _ = released.await;
+            let mut far = TcpStream::connect(target).await.unwrap();
+            let _ = tokio::io::copy_bidirectional(&mut near, &mut far).await;
+        });
+        (addr, connected, release)
+    }
+
+    #[tokio::test]
+    async fn slot_gives_the_pairing_only_for_the_code_that_was_seen() {
+        let (a, addr) = waiting_slot("a").await;
+        assert_eq!(
+            a.take_pending("000000").unwrap_err(),
+            PairingError::NoPendingPairing
+        );
+        let b = PairingSessionSlot::new();
+        dial_from(&b, "b", addr).await.expect("dial");
+        let before = on_decision(&a).await;
+        assert!(!before.waiting);
+        let sas = before.sas.clone().unwrap();
+        for wrong in [String::new(), format!("{sas}0"), format!("x{}", &sas[1..])] {
+            assert_eq!(a.take_pending(&wrong).unwrap_err(), PairingError::OtherCode);
+            assert_eq!(a.snapshot(), before);
+        }
+        let (on_a, on_b) = tokio::join!(approve(&a), approve(&b));
+        assert!(on_a && on_b);
+    }
+
+    #[tokio::test]
+    async fn slot_never_replaces_a_pairing_that_waits_for_a_decision() {
+        let (a, addr_a) = waiting_slot("a").await;
+        let b = PairingSessionSlot::new();
+        dial_from(&b, "b", addr_a).await.expect("dial");
+        let before = on_decision(&a).await;
+        let (_c, addr_c) = waiting_slot("c").await;
+        assert_eq!(
+            dial_from(&a, "a", addr_c).await.unwrap_err(),
+            PairingError::AlreadyPairing.to_string()
+        );
+        let any_port = SocketAddr::from(([127, 0, 0, 1], 0));
+        assert_eq!(
+            a.start_listening(any_port, generate_signing_key(), slot_identity("a"))
+                .await
+                .unwrap_err(),
+            PairingError::AlreadyPairing.to_string()
+        );
+
+        // a pairing that comes from the last wait is refused as well
+        let (d, addr_d) = waiting_slot("d").await;
+        let late = dial_pairing(addr_d, &generate_signing_key(), &slot_identity("a"))
+            .await
+            .expect("dial");
+        let refused = {
+            let mut guard = a.inner.lock().unwrap();
+            let last = guard.generation;
+            guard.put_up_for_decision(last, ActivePendingPairing::Dialed(late), &Handle::current())
+        };
+        reject_pending_in_background(refused.expect("refused"));
+        assert_eq!(a.snapshot(), before);
+        on_decision(&d).await;
+        assert!(!approve(&d).await);
+    }
+
+    #[tokio::test]
+    async fn slot_dial_stops_waiting_at_once_and_yields_to_a_newer_call() {
+        let (a, addr_a) = waiting_slot("a").await;
+        let (b, addr_b) = waiting_slot("b").await;
+        let (slow_b, connected, release) = held_link(addr_b).await;
+        let first = tokio::spawn({
+            let a = a.clone();
+            async move { dial_from(&a, "a", slow_b).await }
+        });
+        connected.await.unwrap();
+        assert!(!a.snapshot().waiting);
+
+        // the same address again: refused, and the first call goes on
+        assert_eq!(
+            dial_from(&a, "a", slow_b).await.unwrap_err(),
+            PairingError::AlreadyPairing.to_string()
+        );
+        // nothing waits, so stopping does not touch the call either
+        a.stop_listening();
+
+        // another address replaces it, and the waiting that was stopped takes no call
+        let (c, addr_c) = waiting_slot("c").await;
+        dial_from(&a, "a", addr_c).await.expect("newer call");
+        let before = a.snapshot();
+        assert_eq!(before.peer_device_id.as_deref(), Some("c"));
+        let late = PairingSessionSlot::new();
+        assert!(dial_from(&late, "late", addr_a).await.is_err());
+
+        release.send(()).unwrap();
+        assert_eq!(
+            first.await.unwrap().unwrap_err(),
+            PairingError::Superseded.to_string()
+        );
+        assert_eq!(a.snapshot(), before);
+        on_decision(&b).await;
+        assert!(!approve(&b).await);
+        drop(c);
+    }
+
+    #[tokio::test]
+    async fn slot_second_call_to_the_same_address_leaves_the_first_one_to_succeed() {
+        let a = PairingSessionSlot::new();
+        let (b, addr_b) = waiting_slot("b").await;
+        let (slow_b, connected, release) = held_link(addr_b).await;
+        let first = tokio::spawn({
+            let a = a.clone();
+            async move { dial_from(&a, "a", slow_b).await }
+        });
+        connected.await.unwrap();
+        assert!(dial_from(&a, "a", slow_b).await.is_err());
+        a.stop_listening();
+        release.send(()).unwrap();
+        let on_a = first.await.unwrap().expect("first call");
+        assert_eq!(on_a.sas, on_decision(&b).await.sas);
+    }
+
+    #[tokio::test]
+    async fn slot_call_dropped_midway_leaves_the_address_free() {
+        let a = PairingSessionSlot::new();
+        let (_b, addr_b) = waiting_slot("b").await;
+        let (slow_b, connected, _release) = held_link(addr_b).await;
+        let first = tokio::spawn({
+            let a = a.clone();
+            async move { dial_from(&a, "a", slow_b).await }
+        });
+        connected.await.unwrap();
+        first.abort();
+        assert!(first.await.unwrap_err().is_cancelled());
+        assert!(a.inner.lock().unwrap().dialing.is_none());
+    }
+
+    /// The end of a replaced call does not free the address of the call that replaced it.
+    #[tokio::test]
+    async fn slot_replaced_call_leaves_the_address_of_the_newer_one_taken() {
+        let a = PairingSessionSlot::new();
+        let (_b, addr_b) = waiting_slot("b").await;
+        let mut calls = Vec::new();
+        for _ in 0..2 {
+            let (addr, connected, release) = held_link(addr_b).await;
+            let call = tokio::spawn({
+                let a = a.clone();
+                async move { dial_from(&a, "a", addr).await }
+            });
+            connected.await.unwrap();
+            calls.push((addr, call, release));
+        }
+        let (newer, _newer_call, _release) = calls.pop().unwrap();
+        let (_, replaced, _held) = calls.pop().unwrap();
+        replaced.abort();
+        assert!(replaced.await.unwrap_err().is_cancelled());
+        let again = timeout(Duration::from_secs(5), dial_from(&a, "a", newer)).await;
+        assert_eq!(
+            again.expect("refused at once").unwrap_err(),
+            PairingError::AlreadyPairing.to_string()
+        );
+    }
+
+    /// An application may stop from a thread that knows nothing of Tokio. The pairing on
+    /// decision is refused on both sides and the slot can wait again.
+    #[tokio::test]
+    async fn slot_can_be_stopped_from_a_plain_thread() {
+        let (a, addr_a) = waiting_slot("a").await;
+        let b = PairingSessionSlot::new();
+        dial_from(&b, "b", addr_a).await.expect("dial");
+        on_decision(&a).await;
+        let stopped = std::thread::spawn({
+            let a = a.clone();
+            move || a.stop_listening()
+        })
+        .join()
+        .expect("stop outside the runtime");
+        assert!(!stopped.pending && !stopped.waiting);
+        assert_eq!(a.snapshot(), stopped);
+        assert!(!approve(&b).await);
+
+        let any_port = SocketAddr::from(([127, 0, 0, 1], 0));
+        let again = a
+            .start_listening(any_port, generate_signing_key(), slot_identity("a"))
+            .await
+            .expect("wait again");
+        assert!(again.waiting);
+    }
+
+    #[tokio::test]
+    async fn slot_refuses_a_call_that_arrives_as_the_wait_is_stopped() {
+        let (a, _) = waiting_slot("a").await;
+        let last = a.inner.lock().unwrap().generation;
+        a.stop_listening();
+        let (b, addr_b) = waiting_slot("b").await;
+        let arrived = dial_pairing(addr_b, &generate_signing_key(), &slot_identity("a"))
+            .await
+            .expect("dial");
+        let refused = a.inner.lock().unwrap().put_up_for_decision(
+            last,
+            ActivePendingPairing::Dialed(arrived),
+            &Handle::current(),
+        );
+        reject_pending_in_background(refused.expect("refused"));
+        assert!(!a.snapshot().pending && !a.snapshot().waiting);
+        on_decision(&b).await;
+        assert!(!approve(&b).await);
     }
 }

@@ -163,8 +163,11 @@ names and payloads are made up. Results refer to versions by their id
   `bez-oznake` (version id, entity or entity id is missing),
   `oblik-oznake` (malformed id), `oblik-autora` (the character `|` in the
   author or the channel), `vlastita-unaprijed` (own version ahead of the
-  clock) or `iz-buducnosti` (from the future). When more than one reason
-  applies, they are checked in exactly this order;
+  clock), `iz-buducnosti` (from the future) or `vrijeme-izvan` (created at a
+  time outside the years 1 to 9999 in UTC). When more than one reason
+  applies, they are checked in exactly this order: only a version whose id
+  is in order may enter the rejected frontier. A row without `created_at`
+  has a valid time;
 - `knjiga`: the rows for the next three parts. The time is RFC 3339, and it
   is written to the database as described below. The payload is text. Some
   rows are invalid. A malformed id, the character `|` or an empty entity
@@ -227,9 +230,13 @@ Compaction deletes a version whose `created_at` is strictly before
 - a version of a record whose `entity_id` is in `cuvajZapise`, whatever its
   entity;
 - the last one in a group that a rule in `zadrziPo` keeps. A group is the
-  versions of the same record of type `entity` with the same value at the
-  JSON path `put`, live and archived separately. Versions without that
-  value and those whose payload is not JSON form one group together.
+  versions of the same record of type `entity` in the same channel, with the
+  same value at the JSON path `put`, live and archived separately. Versions
+  without that value form one group together. With the path `$` the payload
+  is compared as written, so an object and a string holding the same text
+  are not one group. A version whose payload SQLite cannot read
+  as JSON (also one nested too deeply) is grouped only with those that have
+  the same payload.
 
 Four more things to watch:
 
