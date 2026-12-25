@@ -855,7 +855,13 @@ ponovljeni ključevi. Izvedba zato sadržaj verzije od početka piše tako,
 zbijeno i s bijegom za te znakove, inače isti zapis na dva računala nema
 iste bajtove.
 
-Rok je 60 s za slanje i 120 s za primanje jedne poruke.
+Rok je 60 s za slanje i 120 s za primanje. Teče samo dok podaci stoje:
+svaki poslani ili primljeni komad pokreće ga iznova, pa velika poruka
+sporom vezom smije putovati i dulje. Cijeli razgovor traje najviše 1 h.
+
+Rok svako računalo mjeri samo i ne javlja ga drugom. Izvedbe do prosinca
+2026. mjerile su cijelu poruku, 60 s slanje i 120 s primanje. Poruka koja
+putuje dulje zato prolazi tek kad rok ovako mjere obje strane.
 
 Najveća primljena poruka ovisi o vrsti koju razgovor čeka:
 
@@ -1866,7 +1872,8 @@ zajedno 2 GiB kad se raspakiraju, najviše 262 144 stavke ZIP-a.
 | dolazne razmjene odjednom | 4 |
 | odlazne razmjene odjednom | 4 |
 | rukovanja odjednom | 32; 4 s jedne adrese, 8 s jedne javne mreže |
-| rok poruke | slanje 60 s, primanje 120 s |
+| rok poruke, dok podaci stoje | slanje 60 s, primanje 120 s |
+| cijeli razgovor | 1 h |
 | pričuva isteklog članstva | 30 dana |
 | granica odbijenih | 24 h, samo u memoriji |
 | razmak automatske razmjene | prvi put nakon 30 s, zatim svakih 5 min |

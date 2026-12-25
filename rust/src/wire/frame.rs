@@ -1,5 +1,7 @@
 use std::fmt;
+use std::future::Future;
 use std::io::{Read, Write};
+use std::time::Duration;
 
 pub const DEFAULT_MAX_FRAME_LEN: usize = 64 * 1024;
 pub const MAX_DATA_FRAME_LEN: usize = 1024 * 1024;
@@ -111,6 +113,105 @@ where
         .await
         .map_err(|e| FrameError::Io(e.to_string()))?;
     Ok(buf)
+}
+
+/// Failure of a frame exchange with an idle deadline.
+#[derive(Debug)]
+pub(crate) enum IdleFrameError {
+    /// No bytes moved for the whole idle period.
+    Idle,
+    Frame(FrameError),
+}
+
+impl From<FrameError> for IdleFrameError {
+    fn from(e: FrameError) -> Self {
+        Self::Frame(e)
+    }
+}
+
+/// Runs one I/O step that must finish within `idle`.
+async fn within_idle<T>(
+    idle: Duration,
+    step: impl Future<Output = std::io::Result<T>>,
+) -> Result<T, IdleFrameError> {
+    match tokio::time::timeout(idle, step).await {
+        Ok(Ok(v)) => Ok(v),
+        Ok(Err(e)) => Err(FrameError::Io(e.to_string()).into()),
+        Err(_) => Err(IdleFrameError::Idle),
+    }
+}
+
+/// [`write_frame_async`] whose deadline restarts every time bytes move, so a
+/// slow link gets a large frame through and a stalled peer does not.
+pub(crate) async fn write_frame_idle_async<W>(
+    writer: &mut W,
+    payload: &[u8],
+    max_len: usize,
+    idle: Duration,
+) -> Result<(), IdleFrameError>
+where
+    W: tokio::io::AsyncWrite + Unpin,
+{
+    use tokio::io::AsyncWriteExt;
+    if payload.len() > max_len {
+        return Err(FrameError::TooLarge {
+            len: payload.len(),
+            max: max_len,
+        }
+        .into());
+    }
+    let len_be = (payload.len() as u32).to_be_bytes();
+    for mut rest in [len_be.as_slice(), payload] {
+        while !rest.is_empty() {
+            let n = within_idle(idle, writer.write(rest)).await?;
+            if n == 0 {
+                return Err(FrameError::Io("veza vise ne prima podatke".to_owned()).into());
+            }
+            rest = &rest[n..];
+        }
+    }
+    within_idle(idle, writer.flush()).await
+}
+
+/// [`read_frame_async`] whose deadline restarts every time bytes arrive.
+pub(crate) async fn read_frame_idle_async<R>(
+    reader: &mut R,
+    max_len: usize,
+    idle: Duration,
+) -> Result<Vec<u8>, IdleFrameError>
+where
+    R: tokio::io::AsyncRead + Unpin,
+{
+    let mut len_buf = [0u8; 4];
+    read_exact_idle(reader, &mut len_buf, idle).await?;
+    let len = u32::from_be_bytes(len_buf) as usize;
+    if len > max_len {
+        return Err(FrameError::TooLarge { len, max: max_len }.into());
+    }
+    let mut buf = vec![0u8; len];
+    read_exact_idle(reader, &mut buf, idle).await?;
+    Ok(buf)
+}
+
+async fn read_exact_idle<R>(
+    reader: &mut R,
+    buf: &mut [u8],
+    idle: Duration,
+) -> Result<(), IdleFrameError>
+where
+    R: tokio::io::AsyncRead + Unpin,
+{
+    use tokio::io::AsyncReadExt;
+    let mut filled = 0;
+    while filled < buf.len() {
+        let n = within_idle(idle, reader.read(&mut buf[filled..])).await?;
+        if n == 0 {
+            let eof = std::io::Error::from(std::io::ErrorKind::UnexpectedEof);
+            return Err(FrameError::Io(eof.to_string()).into());
+        }
+        filled += n;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

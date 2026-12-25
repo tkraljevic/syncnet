@@ -940,7 +940,15 @@ therefore writes the version payload this way from the start, compact and
 with these characters escaped. Otherwise the same record does not have the
 same bytes on two computers.
 
-The deadline is 60 s to send one message and 120 s to receive one.
+The deadline is 60 s for sending and 120 s for receiving. It runs only
+while no data moves: every chunk sent or received restarts it, so a large
+message may take longer over a slow link. A whole conversation takes at
+most 1 h.
+
+Each computer measures the deadline on its own and does not announce it.
+Implementations up to December 2026 measured the whole message, 60 s for
+sending and 120 s for receiving. A message that takes longer therefore gets
+through only when both sides measure the deadline this way.
 
 The largest received message depends on the message kind the
 conversation is waiting for:
@@ -2031,7 +2039,8 @@ when unpacked, at most 262 144 ZIP items.
 | incoming exchanges at once | 4 |
 | outgoing exchanges at once | 4 |
 | handshakes at once | 32; 4 from one address, 8 from one public network |
-| message deadline | sending 60 s, receiving 120 s |
+| message deadline, while no data moves | sending 60 s, receiving 120 s |
+| whole conversation | 1 h |
 | grace period for an expired membership | 30 days |
 | rejected frontier | 24 h, in memory only |
 | automatic exchange interval | first after 30 s, then every 5 min |

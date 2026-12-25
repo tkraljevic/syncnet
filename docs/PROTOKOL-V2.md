@@ -392,10 +392,16 @@ Rokovi:
 
 - Zadani rok je 60 s (`DEFAULT_STEP_TIMEOUT`). Aplikacija može zadati
   drugi.
-- Rok vrijedi posebno za slanje i posebno za primanje svake poruke.
+- Rok vrijedi posebno za slanje i posebno za primanje svake poruke, i to
+  samo dok podaci stoje. Svaki poslani ili primljeni komad pokreće ga
+  iznova.
+- Jedna poruka ukupno putuje najviše 10 minuta (`MAX_MESSAGE_DURATION`), a
+  uz dulji zadani rok najviše toliko. Trajanje cijelog razgovora ograničava
+  aplikacija.
 - Istekao rok je greška `Timeout` i razgovor staje.
 
-U inačici 1 rok je 60 s za slanje i 120 s za primanje.
+U inačici 1 rok je 60 s za slanje i 120 s za primanje, isto tako dok podaci
+stoje, a cijeli razgovor traje najviše 1 h.
 
 Rust u `src/transport/lan.rs` nudi i konstante za istodobne veze:
 `DEFAULT_MAX_CONCURRENT_HANDSHAKES` = 32 i

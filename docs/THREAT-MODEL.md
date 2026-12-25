@@ -349,8 +349,9 @@ scope, and when their memberships were issued and when they expire.
     (point 3).
 15. **Limits against overload** (section 18): 32 handshakes at once, 4 from
     one address and 8 from one public network; 4 incoming and 4 outgoing
-    exchanges; message deadline 60 s for sending and 120 s for receiving;
-    signal frame 64 KiB. An attacker without a membership can hold handshake
+    exchanges; deadline 60 s for sending and 120 s for receiving while no
+    data moves, and at most 1 h for a whole conversation; signal frame
+    64 KiB. An attacker without a membership can hold handshake
     slots, and a member can send large messages up to the limits in section
     9. Rust has 32 handshakes and 4 exchanges in `lan.rs`. Rust has no limit
     per address or per network; Go has one (4 per address, 8 per network,
