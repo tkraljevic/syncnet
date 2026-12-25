@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"strings"
 	"syscall"
 	"testing"
 	"testing/synctest"
@@ -334,6 +335,33 @@ func TestKasnjenjePara(t *testing.T) {
 		}
 		if _, err := a.Read(buf); err != io.EOF || time.Since(pocetak) != 3*kasnjenje {
 			t.Errorf("zatvaranje: %v nakon %v", err, time.Since(pocetak))
+		}
+	})
+}
+
+// Uz zadanu brzinu bajtovi stižu onoliko sporo koliko veza nosi, svaki smjer
+// za sebe, a zatvaranje iza njih.
+func TestBrzinaPara(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const kasnjenje, brzina = 40 * time.Millisecond, 1000
+		a, b := ParSBrzinom(klijentova, posluziteljeva, kasnjenje, brzina)
+		pocetak := time.Now()
+		napisi(t, a, strings.Repeat("a", 500))
+		napisi(t, a, strings.Repeat("b", 1500))
+		napisi(t, b, strings.Repeat("c", 1000))
+		if err := a.Close(); err != nil {
+			t.Fatal(err)
+		}
+		for _, k := range []struct {
+			n   int
+			kad time.Duration
+		}{{500, time.Second/2 + kasnjenje}, {1500, 2*time.Second + kasnjenje}} {
+			if _, err := io.ReadFull(b, make([]byte, k.n)); err != nil || time.Since(pocetak) != k.kad {
+				t.Errorf("%d bajtova: %v nakon %v, a ne %v", k.n, err, time.Since(pocetak), k.kad)
+			}
+		}
+		if _, err := b.Read(make([]byte, 1)); err != io.EOF {
+			t.Errorf("nakon svega: %v", err)
 		}
 	})
 }

@@ -26,10 +26,18 @@ func Par(a, b net.Addr) (net.Conn, net.Conn) { return ParSKasnjenjem(a, b, 0) }
 // kašnjenja, a pisanje prema strani koja je zatvorila vezu prolazi dok
 // zatvaranje ne stigne do pisača.
 func ParSKasnjenjem(a, b net.Addr, kasnjenje time.Duration) (net.Conn, net.Conn) {
+	return ParSBrzinom(a, b, kasnjenje, 0)
+}
+
+// ParSBrzinom je ParSKasnjenjem u kojem svaki smjer nosi najviše brzina
+// bajtova u sekundi, kao spora veza prema internetu; 0 je bez ograničenja.
+// Zatvaranje čeka da prođe ono što je napisano prije njega.
+func ParSBrzinom(a, b net.Addr, kasnjenje time.Duration, brzina int) (net.Conn, net.Conn) {
 	v := &veza{}
 	v.cond = sync.NewCond(&v.mu)
-	v.smjer[0].kasnjenje = kasnjenje
-	v.smjer[1].kasnjenje = kasnjenje
+	for i := range v.smjer {
+		v.smjer[i].kasnjenje, v.smjer[i].brzina = kasnjenje, brzina
+	}
 	return &kraj{v: v, i: 0, lokalna: a, udaljena: b}, &kraj{v: v, i: 1, lokalna: b, udaljena: a}
 }
 
@@ -65,6 +73,8 @@ type smjer struct {
 	red       []komad
 	uLetu     int // bajtovi u redu, i oni koji još putuju
 	kasnjenje time.Duration
+	brzina    int       // bajtova u sekundi; 0 je bez ograničenja
+	slobodan  time.Time // kad sve dosad napisano ode na žicu (uz brzinu)
 	tajmer    *time.Timer
 	// zatvaranje je trenutak kad do pisača stigne da je čitatelj zatvorio
 	// svoj kraj; od tada pisanje vraća grešku
@@ -77,9 +87,22 @@ func (d *smjer) dodaj(b []byte, sad time.Time) int {
 	if n <= 0 {
 		return 0
 	}
-	d.red = append(d.red, komad{stize: sad.Add(d.kasnjenje), bajtovi: bytes.Clone(b[:n])})
+	d.red = append(d.red, komad{stize: d.odlazi(n, sad).Add(d.kasnjenje), bajtovi: bytes.Clone(b[:n])})
 	d.uLetu += n
 	return n
+}
+
+// odlazi vraća kad zadnji od n sad napisanih bajtova ode na žicu: iza svega
+// što je napisano prije njih, brzinom smjera
+func (d *smjer) odlazi(n int, sad time.Time) time.Time {
+	if d.brzina <= 0 {
+		return sad
+	}
+	if d.slobodan.Before(sad) {
+		d.slobodan = sad
+	}
+	d.slobodan = d.slobodan.Add(time.Duration(n) * time.Second / time.Duration(d.brzina))
+	return d.slobodan
 }
 
 // uzmi prepiše u b ono što je do sad stiglo. Gotovo javlja da je stigao
@@ -118,7 +141,7 @@ func (d *smjer) navijTajmer(sad time.Time, probudi func()) {
 // zatvori stavi u red zadnji komad: druga strana dobije io.EOF kad pročita
 // sve prije njega
 func (d *smjer) zatvori(sad time.Time) {
-	d.red = append(d.red, komad{stize: sad.Add(d.kasnjenje), zadnji: true})
+	d.red = append(d.red, komad{stize: d.odlazi(0, sad).Add(d.kasnjenje), zadnji: true})
 }
 
 // odbaci baci nepročitano kad čitatelj zatvori svoj kraj. Pisač to sazna tek

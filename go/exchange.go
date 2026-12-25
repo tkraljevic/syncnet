@@ -175,7 +175,7 @@ type Conn struct {
 // newConnKljuc je veza razmjene nad prijenosom s već dokazanim ključem
 func newConnKljuc(p prijenos, key ed25519.PublicKey, vj []byte) *Conn {
 	// json.Decoder ionako čita u svoj međuspremnik, pa bufio nije potreban
-	b := &brojiloVeze{p: p}
+	b := &brojiloVeze{p: p, kraj: time.Now().Add(najduljiRazgovor)}
 	citac := &ograniceniCitac{r: b}
 	return &Conn{PeerKey: key, Vjerodajnice: vj, raw: p, brojilo: b, enc: json.NewEncoder(b), dec: json.NewDecoder(citac), citac: citac, najvise: NajvecaPoruka}
 }
@@ -184,21 +184,38 @@ func newConnKljuc(p prijenos, key ed25519.PublicKey, vj []byte) *Conn {
 // verzijama i sadržajem, bez rukovanja i bez okvira TLS-a, WebSocketa ili
 // QUIC-a. Zato se ne slaže s brojkama vatrozida ni Cloudflarea. Brojači su
 // atomski, jer bilješku o dolaznoj razmjeni piše druga gorutina.
+//
+// Dok traje Send ili PrimiDo, svaki komad dobije novi rok (rok_poruke.go).
 type brojiloVeze struct {
 	p                  prijenos
 	primljeno, poslano atomic.Int64
+	kraj               time.Time // kraj razgovora
+	saljeSe, primaSe   bool      // traje Send, odnosno PrimiDo
 }
 
 func (b *brojiloVeze) Read(p []byte) (int, error) {
+	if b.primaSe {
+		_ = b.p.SetReadDeadline(b.rokPoruke(mirCitanja)) // zatvorena veza javi grešku već pri čitanju
+	}
 	n, err := b.p.Read(p)
 	b.primljeno.Add(int64(n))
 	return n, err
 }
 
 func (b *brojiloVeze) Write(p []byte) (int, error) {
-	n, err := b.p.Write(p)
-	b.poslano.Add(int64(n))
-	return n, err
+	poslano := 0
+	for {
+		komad := p[poslano:min(poslano+komadPisanja, len(p))]
+		if b.saljeSe {
+			_ = b.p.SetWriteDeadline(b.rokPoruke(mirPisanja)) // kao kod čitanja
+		}
+		n, err := b.p.Write(komad)
+		b.poslano.Add(int64(n))
+		poslano += n
+		if err != nil || poslano == len(p) {
+			return poslano, err
+		}
+	}
 }
 
 // Bajtovi su bajtovi razmjene primljeni i poslani ovom vezom (brojiloVeze);
@@ -210,10 +227,12 @@ func (c *Conn) Bajtovi() (primljeno, poslano int64) {
 	return c.brojilo.primljeno.Load(), c.brojilo.poslano.Load()
 }
 
-// Send and Receive move envelopes with a per-message deadline: a peer
-// that stalls mid-exchange fails loudly instead of holding the port.
+// Send and Receive move envelopes with a deadline that restarts while bytes
+// move: a peer that stalls mid-exchange fails loudly instead of holding the
+// port, and a slow link still gets a large message through (rok_poruke.go).
 func (c *Conn) Send(e Envelope) error {
-	_ = c.raw.SetWriteDeadline(time.Now().Add(60 * time.Second))
+	c.brojilo.saljeSe = true
+	defer func() { c.brojilo.saljeSe = false }()
 	return c.enc.Encode(e)
 }
 
@@ -223,7 +242,8 @@ func (c *Conn) Receive() (Envelope, error) { return c.PrimiDo(c.najvise) }
 // Razgovor zna koju poruku čeka, pa svakoj vrsti zada svoju ogradu; ograda
 // veća od NajvecaPoruka ne vrijedi.
 func (c *Conn) PrimiDo(najvise int64) (Envelope, error) {
-	_ = c.raw.SetReadDeadline(time.Now().Add(120 * time.Second)) // zatvorena veza javi grešku već pri čitanju
+	c.brojilo.primaSe = true
+	defer func() { c.brojilo.primaSe = false }()
 	najvise = min(najvise, NajvecaPoruka)
 	pocetak := c.dec.InputOffset()
 	c.citac.postaviUz(najvise, pocetakPoruke(c.dec))
