@@ -216,6 +216,9 @@ func TestSazimanjeZadrzavaZadnjuVerzijuPoKljucu(t *testing.T) {
 	if n, err := rec.Compactable(ctx, rok, pravila...); err != nil || n != 3 {
 		t.Fatalf("uz pravilo za brisanje su prvi nacrt, prva verzija ovjere K1 i stari vodomjer, javljeno %d (%v)", n, err)
 	}
+	if n, err := rec.Compactable(ctx, rok, ZadrziPo{Entity: "akti"}); err != nil || n != 1 {
+		t.Fatalf("uz pravilo bez puta za brisanje je samo stari vodomjer, javljeno %d (%v)", n, err)
+	}
 	if n, err := rec.Compact(ctx, rok, pravila...); err != nil || n != 3 {
 		t.Fatalf("sažimanje uz pravilo: obrisano %d, %v", n, err)
 	}

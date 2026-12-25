@@ -248,7 +248,9 @@ Compaction deletes a version whose `created_at` is strictly before
   are not one group. A version whose payload SQLite cannot read
   as JSON (also one nested too deeply) is grouped only with those that have
   the same payload. In a group too, the last among those that count for the
-  frontier is kept besides the last one.
+  frontier is kept besides the last one;
+- of type `entity` from a rule in `zadrziPo` whose `put` is empty. That type
+  is not compacted at all.
 
 When the last version is from the future, other computers would not accept it
 today. The last one they do accept is therefore kept besides it, so a

@@ -946,6 +946,10 @@ func sazimanjeVektora(t *testing.T, k *vektoriKnjige) {
 			Zadrzi: []vektorZadrzi{{"stavke", "$"}}},
 		{Opis: "pravilo za drugu vrstu zapisa ne čuva ništa", Rok: rok(3600),
 			Zadrzi: []vektorZadrzi{{"drugo", "$.kod"}}},
+		{Opis: "pravilo bez puta čuva sve verzije te vrste", Rok: rok(3600),
+			Zadrzi: []vektorZadrzi{{"stavke", ""}}},
+		{Opis: "pravilo bez puta za drugu vrstu zapisa ne čuva ništa", Rok: rok(3600),
+			Zadrzi: []vektorZadrzi{{"drugo", ""}}},
 		{Opis: "nestao ispravak nakon pregleda", Rok: rok(3600), Pregledano: []string{oznakaU(24*time.Second, 27)}},
 	}
 	for i := range s.Primjeri {

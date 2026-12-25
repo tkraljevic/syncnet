@@ -221,7 +221,9 @@ osim ako je:
   objekt i niz znakova s istim tekstom nisu ista skupina. Verzija kojoj
   SQLite sadržaj ne čita kao JSON (i preduboko ugniježđen) u skupini je
   samo s onima istog sadržaja. I u skupini uz zadnju ostaje zadnja među
-  onima koje ulaze u granicu.
+  onima koje ulaze u granicu;
+- vrste `entity` iz pravila u `zadrziPo` kojem je `put` prazan. Ta se vrsta
+  uopće ne sažima.
 
 Kad je zadnja verzija iz budućnosti, druga računala je danas ne bi primila.
 Zato uz nju ostaje i zadnja koju primaju, pa računalo koje tek dolazi dobije

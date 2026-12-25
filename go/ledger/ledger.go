@@ -1042,7 +1042,8 @@ func (r *Recorder) Compactable(ctx context.Context, olderThan time.Time, zadrzi 
 // koji ne prate svi ne zamjenjuje onu koja ide svima. Uz put "$", i kad
 // SQLite sadržaj ne može pročitati kao JSON (npr. dublji je od njegove
 // granice), uspoređuje se zapisani tekst sadržaja: ostaje po jedna verzija
-// svakoga različitog, da takva verzija ne zamijeni drugu.
+// svakoga različitog, da takva verzija ne zamijeni drugu. Bez puta (Kljuc
+// prazan) vrsta se uopće ne sažima.
 type ZadrziPo struct {
 	Entity string
 	Kljuc  string
@@ -1088,8 +1089,12 @@ func (r *Recorder) sazimljive(ctx context.Context, olderThan time.Time, cuvaj []
 }
 
 // uvjet izostavlja iz sažimanja zadnje verzije pravila: zadnju među svima i
-// zadnju među onima koje bi razmjena danas primila (kao zadnjaPrimljiva)
+// zadnju među onima koje bi razmjena danas primila (kao zadnjaPrimljiva). Bez
+// puta izostavlja cijelu vrstu.
 func (z ZadrziPo) uvjet(ispred string) (string, []any) {
+	if z.Kljuc == "" {
+		return ` AND entity <> ?`, []any{z.Entity}
+	}
 	const poKljucu = `
 		                         GROUP BY entity_id, archived, channel, json_valid(payload),
 		                                  CASE WHEN json_valid(payload) AND ? <> '$' THEN json_extract(payload, ?) ELSE payload END)`
