@@ -1451,10 +1451,12 @@ wants, application acceptance and the largest allowed version (section
 - A version without a signature is received as before, for now. An
   application may require something stricter for its own record types.
   Then an unsigned version of such a type is pending when both sides have
-  `potpis-verzije/1`, the author is not the receiver, and the receiver
-  already had a signed version from that author in its ledger before
-  this receive pass. A signed version from the same author in the same
-  delta does not count. Such a sender does not strip signatures. An
+  `potpis-verzije/1` and the receiver already had a signed version from
+  that author in its ledger before this receive pass. A signed version
+  from the same author in the same delta does not count. The same holds
+  when the author is the receiver itself, except for a version that is
+  already in its ledger with the same version identifier and the same
+  content: that one passes and changes nothing. Such a sender does not strip signatures. An
   unsigned version from it was therefore created before signing started,
   passed through a computer without the tag, or was written by someone
   without the author key.

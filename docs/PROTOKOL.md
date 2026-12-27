@@ -1335,9 +1335,11 @@ najveće verzije (odjeljak 10, korak 5).
   rupu koju traži (odjeljak 14.3), a ne kao odbijenu.
 - Verzija bez potpisa za sada se prima kao i prije. Aplikacija smije za
   svoje vrste zapisa tražiti strože. Tada verzija takve vrste bez potpisa
-  čeka kad obje strane imaju `potpis-verzije/1`, autor nije primatelj, a
-  primatelj u knjizi prije ovog primanja ima potpisanu verziju tog
-  autora. Potpisana verzija istog autora iz iste delte se ne računa.
+  čeka kad obje strane imaju `potpis-verzije/1`, a primatelj u knjizi
+  prije ovog primanja ima potpisanu verziju tog autora. Potpisana verzija
+  istog autora iz iste delte se ne računa. Isto vrijedi i kad je autor
+  sam primatelj, osim za verziju koju već ima u knjizi pod istom oznakom
+  i s istim sadržajem: ona prolazi i ništa ne mijenja.
   Takav pošiljatelj potpis ne skida. Verzija bez potpisa od njega zato je
   nastala prije potpisivanja, prošla je kroz računalo bez oznake ili ju
   je netko napisao bez ključa autora.

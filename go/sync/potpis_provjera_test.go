@@ -4,6 +4,8 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -192,10 +194,10 @@ func TestDopunaPotpisa(t *testing.T) {
 	}
 }
 
-// Nepotpisana verzija prava ili mreže tuđeg autora koji već potpisuje čeka,
-// kad ju je poslalo računalo koje potpis prenosi (oznaka potpis-verzije/1). Od
-// računala bez oznake, od autora koji još ne potpisuje, pod vlastitim imenom i
-// za ostale entitete prolazi kao i prije.
+// Nepotpisana verzija prava ili mreže autora koji već potpisuje čeka, kad ju
+// je poslalo računalo koje potpis prenosi (oznaka potpis-verzije/1), i pod
+// imenom ovog računala. Od računala bez oznake, od autora koji još ne
+// potpisuje i za ostale entitete prolazi.
 func TestStrogoZaPravaIMrezu(t *testing.T) {
 	a := rubnaMreza(t, "cvor-a")
 	b := primateljOd(t, a)
@@ -210,17 +212,105 @@ func TestStrogoZaPravaIMrezu(t *testing.T) {
 	vlastiti := potpisanaProbe(t, nil, b.node.ID, "users", "u3", `{"id":"u3"}`)
 	poruka := []ledger.Version{korisnik, drugiKorisnik, ostalo, odStarog, vlastiti}
 
-	ispravne, krive, _ := b.preskociNeispravne(ctxRub, prijem{put: "razmjena", strogo: true}, poruka)
-	if len(ispravne) != 3 || len(krive) != 0 {
-		t.Fatalf("strogo: prošlo %v, krive %v", ispravne, krive)
-	}
-	for _, v := range ispravne {
-		if v.EntityID == "u1" || v.EntityID == "u4" {
-			t.Error("nepotpisana verzija prava od autora koji potpisuje je prošla")
+	strogo := prijem{put: "razmjena", strogo: true}
+	prolazi := func(kad string, verzije []ledger.Version, zapisi ...string) {
+		t.Helper()
+		ispravne, krive, cekaju := b.preskociNeispravne(ctxRub, strogo, verzije)
+		var prosli []string
+		for _, v := range ispravne {
+			prosli = append(prosli, v.EntityID)
+		}
+		if !slices.Equal(prosli, zapisi) || len(krive) != 0 || len(cekaju) != len(verzije)-len(zapisi) {
+			t.Errorf("%s: prošlo %v, a treba %v; krive %v, čekaju %v", kad, prosli, zapisi, krive, cekaju)
 		}
 	}
+	prolazi("ovo računalo još ne potpisuje", poruka, "z1", "u2", "u3")
+
+	// otkad ovo računalo potpisuje, čeka i nepotpisana verzija pod njegovim
+	// imenom, bez rupe za vlastiti ključ
+	uKnjizi := zapisKorisnika(t, b, "u5") // upisana ovdje bez potpisa
+	b.rec.PostaviPotpisnika(b.node.PotpisnikVerzija(Protocol))
+	vrijediPotpis(t, b, Protocol, zapisKorisnika(t, b, "u6"))
+	prolazi("ovo računalo potpisuje", poruka, "z1", "u2")
+	if c := b.zaCekanje(ctxRub, []ledger.Version{vlastiti}, []ledger.Version{potpisanaProbe(t, b.node.key, b.node.ID, "users", "u7", `{}`)}, uvjetCekanja{}); len(c.trazi) != 0 {
+		t.Errorf("rupa za vlastiti ključ: %v", c.trazi)
+	}
+
+	// ona koja je već u ovoj knjizi prolazi, ali samo s istim sadržajem
+	prolazi("već u knjizi", []ledger.Version{uKnjizi}, "u5")
+	if n, err := b.rec.Apply(ctxRub, []ledger.Version{korisnik}); err != nil || n != 1 {
+		t.Fatalf("tuđa bez potpisa u knjizi: %d, %v", n, err)
+	}
+	prolazi("tuđa već u knjizi", []ledger.Version{korisnik})
+	drugiSadrzaj, brisanje := uKnjizi, uKnjizi
+	drugiSadrzaj.Payload = json.RawMessage(`{"id":"u5","ime":"Drugo Ime"}`)
+	brisanje.Archived = true
+	prolazi("ista oznaka, drugi sadržaj", []ledger.Version{drugiSadrzaj, brisanje})
+
+	// u knjizi joj je popravljeno nemoguće vrijeme nastanka, a druga strana
+	// je šalje sa starim
+	b.PostaviPopravakNastanka("users")
+	staroVrijeme := uKnjizi
+	staroVrijeme.CreatedAt = time.Date(12026, 1, 1, 0, 0, 0, 0, time.UTC)
+	popravljena, _ := ledger.SNastankomIzOznake(staroVrijeme)
+	if _, err := b.db.Exec(`UPDATE record_versions SET created_at = ? WHERE version_id = ?`, popravljena.CreatedAt, uKnjizi.VersionID); err != nil {
+		t.Fatal(err)
+	}
+	prolazi("popravljeno vrijeme nastanka", []ledger.Version{staroVrijeme}, "u5")
+
 	if ispravne, _, _ := b.preskociNeispravne(ctxRub, prijem{put: "razmjena"}, poruka); len(ispravne) != 5 {
 		t.Errorf("bez oznake kod pošiljatelja prošlo %d od 5", len(ispravne))
+	}
+
+	// knjiga koja se ne da pročitati: verzija čeka
+	p := b.novaProvjeraPotpisa(ctxRub, nil, true)
+	p.potpisuje[b.node.ID] = true
+	if err := b.db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.provjeri(uKnjizi); !errors.Is(err, errNepotpisanaOdPotpisnika) {
+		t.Errorf("nečitljiva knjiga: %v", err)
+	}
+}
+
+// Računalo vraćeno iz starije kopije nema zapise koje je poslije kopije
+// napisalo i poslalo drugima. Njegove potpisane verzije prava vrate se
+// razmjenom, i kad u kopiji već ima vlastitih potpisanih. Nepotpisana pod
+// njegovim imenom čeka i ne sprječava ih da stignu.
+func TestVracenoRacunaloDobijeSvojaPotpisanaPrava(t *testing.T) {
+	cv := clanoviMreze(t, false, "cvor-a", "laptop-a")
+	vraceno, drugo := cv[0], cv[1]
+	for _, s := range cv {
+		s.SetWantsAll(true)
+		s.PostaviStrogePotpise("users")
+		s.rec.PostaviPotpisnika(s.node.PotpisnikVerzija(Protocol))
+	}
+	uKopiji := zapisKorisnika(t, vraceno, "u-kopija")
+	prva, izmjena := zapisKorisnika(t, vraceno, "u-poslije"), zapisKorisnika(t, vraceno, "u-poslije")
+	razgovaraj(t, drugo, vraceno)
+
+	// kopija je starija od prve i izmjene; nepotpisana je kod drugog računala
+	// od prije nego što je njezin autor počeo potpisivati
+	if _, err := vraceno.db.Exec(`DELETE FROM record_versions WHERE version_id >= ?`, prva.VersionID); err != nil {
+		t.Fatal(err)
+	}
+	bezPotpisa := potpisanaProbe(t, nil, vraceno.node.ID, "users", "u-bez", `{"id":"u-bez"}`)
+	if n, err := drugo.rec.Apply(ctxRub, []ledger.Version{bezPotpisa}); err != nil || n != 1 {
+		t.Fatalf("nepotpisana kod drugog računala: %d, %v", n, err)
+	}
+
+	for range 2 { // i kad se razgovor ponovi
+		razgovaraj(t, vraceno, drugo)
+		vraceneSve, err := vraceno.rec.Verzije(ctxRub, []string{uKopiji.VersionID, prva.VersionID, izmjena.VersionID})
+		if err != nil || len(vraceneSve) != 3 {
+			t.Fatalf("vraćene verzije: %v, %v", vraceneSve, err)
+		}
+		for _, v := range vraceneSve {
+			vrijediPotpis(t, vraceno, Protocol, v)
+		}
+		if procitaniRedak(t, vraceno, bezPotpisa.VersionID) != nil {
+			t.Error("nepotpisana verzija pod imenom ovog računala je u knjizi")
+		}
 	}
 }
 
