@@ -227,9 +227,9 @@ Granice: `Hello` 64 KiB, korak koda 4 KiB, `Confirm` 1 MiB.
 
 Napomena: obje strane pošalju `Hello` (ime računala, ime za prikaz,
 izdanje i `meta`) prije dogovora koda. Dok računalo čeka uparivanje, te
-podatke dobije svatko tko se spoji na port uparivanja, i bez koda. To je
-poznato i otvoreno pitanje koje treba riješiti prije prvog izdanja.
-Protokol se zbog toga zasad ne mijenja.
+podatke dobije svatko tko se spoji na port uparivanja, i bez koda. U
+inačici 1 to ostaje kao poznato ograničenje
+([MODEL-PRIJETNJI.md](MODEL-PRIJETNJI.md), točka 4, ograničenje 1).
 
 ## 7. Članstvo, ovlast i opoziv
 

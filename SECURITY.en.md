@@ -8,8 +8,8 @@ on this code for anything that has to be secure.
 
 ## Supported versions
 
-There are no releases. Only the `main` branch is supported, and fixes go
-only into it.
+Only the latest release is supported. Fixes go into the `main` branch and
+into the next release.
 
 ## Reporting a vulnerability
 

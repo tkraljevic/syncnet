@@ -1,11 +1,12 @@
 # syncnet
 
-> **Not usable yet. Under heavy development.**
-> This is not a library you can build into your program today. The
-> interfaces, the protocol and the repository layout change without
-> notice, and there are no releases.
+> **Alpha.** The first release is `v0.1.0-alfa`. Interfaces and the protocol
+> may still change between releases. No external security review has been
+> done. It is meant for small groups of computers whose owners trust each
+> other. What the library does not protect is in
+> [SECURITY.en.md](SECURITY.en.md).
 
-syncnet will be a library for exchanging data between computers without a
+syncnet is a library for exchanging data between computers without a
 central server. Computers pair with a code that two people confirm. They
 keep the same ledger of edits, and in a conversation each one gives the
 other what it does not have yet. It is meant for applications that keep
@@ -13,14 +14,30 @@ their data in SQLite.
 
 ## Status
 
-This is preparation, not a finished library. What to know before you take
-anything from here:
+What to know before you take anything from here:
 
-- nothing is stable and nothing is released;
+- the interface is not stable: the names in Go are Croatian and may still
+  change; changes are listed in [CHANGELOG.en.md](CHANGELOG.en.md);
 - no external security review has been done, so do not rely on this code
   for anything that must be secure;
-- when the library is finished, it will be meant for small groups of
-  computers whose owners trust each other.
+- only Go runs the whole conversation between computers;
+- the Go package `sync` reads tables that the application must create, and
+  this release has no ready schema for them yet. The packages `syncnet` and
+  `ledger` work without it.
+
+## Getting started
+
+```sh
+go get github.com/tkraljevic/syncnet/go@v0.1.0-alfa
+```
+
+The shortest example is the ledger of two computers:
+[go/ledger/example_test.go](go/ledger/example_test.go). Rust is taken from
+the same tag:
+
+```toml
+syncnet = { git = "https://github.com/tkraljevic/syncnet", tag = "v0.1.0-alfa" }
+```
 
 ## What is here
 

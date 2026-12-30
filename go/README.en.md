@@ -6,7 +6,7 @@ The Go implementation of syncnet. The module is
 `github.com/tkraljevic/syncnet/go`.
 
 > **Alpha.** The names in the public interface are not final and will
-> change. There are no releases.
+> change. Module release tags look like `go/v0.1.0-alfa`.
 
 ## Origin
 

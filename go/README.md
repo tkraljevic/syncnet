@@ -5,7 +5,7 @@ English: [README.en.md](README.en.md)
 Izvedba syncneta u Gou. Modul je `github.com/tkraljevic/syncnet/go`.
 
 > **Alfa.** Imena javnog sučelja još nisu konačna i mijenjat će se.
-> Izdanja nema.
+> Oznake izdanja modula imaju oblik `go/v0.1.0-alfa`.
 
 ## Odakle
 

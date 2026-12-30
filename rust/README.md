@@ -21,8 +21,8 @@ Fuzz ciljevi su u mapi [fuzz](fuzz/README.md).
 
 ## Promjene javnog oblika
 
-Ovdje pišu promjene zbog kojih aplikacija mora mijenjati svoj kod. Izdanja još
-nema, pa uz njih piše datum.
+Ovdje pišu promjene zbog kojih aplikacija mora mijenjati svoj kod. Uz one prije
+prvog izdanja (`v0.1.0-alfa`) piše datum.
 
 25. 12. 2026.:
 

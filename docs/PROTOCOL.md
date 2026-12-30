@@ -253,8 +253,8 @@ Limits: `Hello` 64 KiB, code step 4 KiB, `Confirm` 1 MiB.
 Note: both sides send `Hello` (computer name, display name, release and
 `meta`) before the code agreement. While a computer waits for pairing,
 anyone who connects to the pairing port gets this data, even without the
-code. This is a known open question that needs to be solved before the first
-release. For now the protocol does not change because of it.
+code. In version 1 this stays as a known limitation
+([THREAT-MODEL.md](THREAT-MODEL.md), section 4, limitation 1).
 
 ## 7. Membership, authorization and revocation
 

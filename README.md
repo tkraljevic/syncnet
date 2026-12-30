@@ -1,29 +1,46 @@
 # syncnet
 
-> **Još nije za upotrebu. U intenzivnom je razvoju.**
-> Ovo nije biblioteka koju danas možete ugraditi u svoj program. Sučelja,
-> protokol i raspored repozitorija mijenjaju se bez najave, a izdanja nema.
+> **Alfa.** Prvo izdanje je `v0.1.0-alfa`. Sučelja i protokol još se mogu
+> promijeniti između izdanja. Vanjski sigurnosni pregled nije napravljen.
+> Namijenjeno je malim skupinama računala čiji si vlasnici vjeruju. Što
+> biblioteka ne štiti, piše u [SECURITY.md](SECURITY.md).
 >
-> **Not usable yet. Under heavy development.** Nothing here is stable and
-> there are no releases.
+> **Alpha.** The first release is `v0.1.0-alfa`. Interfaces and the protocol
+> may still change between releases. No external security review has been done.
 
 English: [README.en.md](README.en.md)
 
-syncnet će biti biblioteka za razmjenu podataka među računalima bez
+syncnet je biblioteka za razmjenu podataka među računalima bez
 središnjeg poslužitelja. Računala se uparuju uz kod koji potvrde dva
 čovjeka, drže istu knjigu izmjena i u razgovoru jedno drugome daju ono što
 ono još nema. Namijenjena je aplikacijama koje podatke drže u SQLiteu.
 
 ## Stanje
 
-Ovo je priprema, a ne gotova biblioteka. Što treba znati prije nego što
-išta odavde uzmete:
+Što treba znati prije nego što išta odavde uzmete:
 
-- ništa nije stabilno i ništa nije izdano;
+- sučelje nije stabilno: imena u Gou su hrvatska i još se mogu
+  promijeniti, a promjene pišu u [CHANGELOG.md](CHANGELOG.md);
 - vanjski sigurnosni pregled nije napravljen, pa se na ovaj kod ne
   oslanjajte za ništa što mora biti sigurno;
-- kad biblioteka bude gotova, bit će namijenjena malim skupinama računala
-  čiji si vlasnici vjeruju.
+- cijeli razgovor među računalima vodi samo Go;
+- Go paket `sync` čita tablice koje mora stvoriti aplikacija, a gotove
+  sheme za njih u izdanju još nema. Paketi `syncnet` i `ledger` rade bez
+  toga.
+
+## Kako početi
+
+```sh
+go get github.com/tkraljevic/syncnet/go@v0.1.0-alfa
+```
+
+Najkraći primjer je knjiga izmjena dvaju računala:
+[go/ledger/example_test.go](go/ledger/example_test.go). Rust se uzima s
+iste oznake:
+
+```toml
+syncnet = { git = "https://github.com/tkraljevic/syncnet", tag = "v0.1.0-alfa" }
+```
 
 Kako prijaviti ranjivost i što biblioteka štiti: [SECURITY.md](SECURITY.md).
 
