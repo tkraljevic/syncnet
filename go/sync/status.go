@@ -389,11 +389,39 @@ type PeerStatus struct {
 	Program         string `json:"program,omitempty"`
 	Gradnja         string `json:"gradnja,omitempty"`
 	RazlicitProgram bool   `json:"razlicit_program,omitempty"`
+	// SamoClanstvo: računalo je član mreže, a zapisa među poznatima nema
+	// (clanoviBezZapisa), pa ga ovaj čvor ne može nazvati
+	SamoClanstvo bool `json:"samo_clanstvo,omitempty"`
+	// tailscaleOvdje: ovaj čvor sad ima Tailscale, pa zapamćene Tailscale
+	// adrese drugog vrijede
+	tailscaleOvdje bool
 }
 
-// bezAdrese javlja da ovaj čvor ne zna nijednu adresu drugog: nema je ni u
-// zapisu čvora ni među naučenima (naučene ne idu u zapis)
-func (p PeerStatus) bezAdrese() bool { return len(p.Addresses) == 0 && len(p.State.Naucene) == 0 }
+// bezAdrese javlja da ovaj čvor nema nijednu adresu na kojoj bi zvao drugog: ni
+// u zapisu čvora ni među naučenima ni Tailscaleovima (te ne idu u zapis). Člana
+// bez zapisa ne zove ni na Tailscaleovu.
+func (p PeerStatus) bezAdrese() bool {
+	if !p.SamoClanstvo && p.tailscaleOvdje && len(p.State.Tailscale) > 0 {
+		return false
+	}
+	return len(p.Addresses)+len(p.State.Naucene) == 0
+}
+
+// nedostizan: ovaj čvor drugog ne može nazvati, a podaci među njima nemaju
+// drugog puta. Kad je na mreži stalno izložen čvor (posrednik), članovi se
+// razmjenjuju preko njega, pa adresa ne treba.
+func (p PeerStatus) nedostizan(posrednik bool) bool {
+	return p.bezAdrese() && p.Reachability != "online" && !(posrednik && p.Member)
+}
+
+// rokJavljanja je koliko dugo stalno izložen čvor čeka računalo koje sam ne
+// može nazvati (npr. laptop ugašen preko praznika), prije nego što upozori
+const rokJavljanja = 7 * 24 * time.Hour
+
+// javljaSe: računalo se u roku javljanja razmijenilo s ovim čvorom
+func (p PeerStatus) javljaSe(now time.Time) bool {
+	return p.State.LastOK != nil && now.Sub(*p.State.LastOK) <= rokJavljanja
+}
 
 // razlicitProgram javlja radi li drugi čvor na drugom izdanju: javio je
 // drukčije, ili se uspješno razmijenio a ne javlja ga (stariji program).
@@ -460,8 +488,11 @@ func (s *Service) Status(ctx context.Context, lan bool) (*Status, error) {
 		}
 	}
 
-	for _, p := range list {
-		ps := PeerStatus{Peer: p, State: states[p.NodeID]}
+	tailscaleOvdje := len(s.mojeTailscale()) > 0
+	poznatih := len(list)
+	list = append(list, s.clanoviBezZapisa(ctx, list, clanovi)...)
+	for i, p := range list {
+		ps := PeerStatus{Peer: p, State: states[p.NodeID], SamoClanstvo: i >= poznatih, tailscaleOvdje: tailscaleOvdje}
 		ps.Program, ps.Gradnja = ps.State.Program, ps.State.Gradnja
 		ps.RazlicitProgram = razlicitProgram(st.Program, ps.State)
 		if m, ok := members[p.NodeID]; ok {
@@ -533,32 +564,45 @@ func (s *Service) alerts(st *Status, every time.Duration, now time.Time) []Upozo
 	} else if now.Sub(*st.LastOK) > 3*every {
 		out = append(out, Upozorenje{Vrsta: UpozorenjeDugoBezRazmjene, Kad: *st.LastOK})
 	}
-	hasPublic := false
+	self, err := s.SelfPeer(context.Background())
+	return append(out, st.upozorenjaPopisa(err == nil && self.IsBootstrap, now)...)
+}
+
+// upozorenjaPopisa su upozorenja o računalima s popisa i o tome da nijedno
+// nije stalno izloženo; izlozen je li to ovo računalo
+func (st *Status) upozorenjaPopisa(izlozen bool, now time.Time) []Upozorenje {
+	// izloženo računalo ne računa na drugo izloženo: onaj tko se ne javlja
+	// nijednom inače bi ostao bez upozorenja na oba
+	posrednik := !izlozen && st.izlozenoDrugo(true)
+	var out []Upozorenje
 	for _, p := range st.Peers {
-		if p.IsBootstrap {
-			hasPublic = true
-		}
-		out = append(out, upozorenjaRacunala(p, st.Program)...)
+		out = append(out, upozorenjaRacunala(p, st.Program, posrednik || izlozen && p.javljaSe(now))...)
 	}
-	if self, err := s.SelfPeer(context.Background()); err == nil && self.IsBootstrap {
-		hasPublic = true
-	}
-	if !hasPublic && st.Total > 0 {
+	if !izlozen && !st.izlozenoDrugo(false) {
 		out = append(out, Upozorenje{Vrsta: UpozorenjeBezJavneAdrese})
 	}
 	return out
 }
 
+// izlozenoDrugo: na popisu je stalno izloženo računalo, a uz naMrezi je i na
+// mreži
+func (st *Status) izlozenoDrugo(naMrezi bool) bool {
+	return slices.ContainsFunc(st.Peers, func(p PeerStatus) bool {
+		return p.IsBootstrap && (!naMrezi || p.Reachability == "online")
+	})
+}
+
 // upozorenjaRacunala su upozorenja o jednom drugom računalu; nas je
-// izdanje programa ovog računala
-func upozorenjaRacunala(p PeerStatus, nas string) []Upozorenje {
+// izdanje programa ovog računala, a posrednik ide li razmjena s njim preko
+// stalno izloženog čvora: drugog koji je na mreži, ili ovog ako mu se javlja
+func upozorenjaRacunala(p PeerStatus, nas string, posrednik bool) []Upozorenje {
 	ime := label(p.Peer)
 	var out []Upozorenje
 	if !p.Member {
 		out = append(out, Upozorenje{Vrsta: UpozorenjeNijeClan, Racunalo: ime, Clanstvo: p.Clanstvo})
 	}
 	out = append(out, upozorenjeNeOdgovara(p, ime)...)
-	if p.bezAdrese() {
+	if p.nedostizan(posrednik) {
 		out = append(out, Upozorenje{Vrsta: UpozorenjeBezAdrese, Racunalo: ime})
 	}
 	return append(out, upozorenjePrograma(p, ime, nas)...)

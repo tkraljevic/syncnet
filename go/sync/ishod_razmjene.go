@@ -1,6 +1,9 @@
 package sync
 
-import "log"
+import (
+	"errors"
+	"log"
+)
 
 // IshodRazmjene je ishod razmjene s jednim računalom: koliko je verzija
 // primljeno i poslano u koliko razgovora, ili greška. Rečenicu piše
@@ -44,8 +47,22 @@ func (s *Service) zapisiIshode(povod PovodRazmjene, ishodi map[string]IshodRazmj
 		z = *p
 	}
 	for cvor, ishod := range ishodi {
-		z(povod, cvor, ishod)
+		if !s.vecBezAdrese(cvor, ishod.Greska) {
+			z(povod, cvor, ishod)
+		}
 	}
+}
+
+// vecBezAdrese: da za računalo nema nijedne adrese, zapisano je već u prošlom
+// krugu. Računalo s kojim se razmjenjuje samo preko drugoga inače bi u
+// dnevnik išlo svakih pet minuta.
+func (s *Service) vecBezAdrese(cvor string, err error) bool {
+	if !errors.Is(err, errBezKandidata) {
+		s.bezAdrese.Delete(cvor)
+		return false
+	}
+	_, vec := s.bezAdrese.LoadOrStore(cvor, true)
+	return vec
 }
 
 // zadaniZapisIshoda je zapis bez aplikacije: brojevi i greška, bez rečenice

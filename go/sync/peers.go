@@ -282,6 +282,9 @@ type Service struct {
 	// zapisIshoda zapisuje ishod razmjene koja je krenula sama
 	// (PostaviZapisIshoda); nil = zadani zapis
 	zapisIshoda atomic.Pointer[ZapisIshoda]
+	// bezAdrese su računala za koja je u dnevniku već zapisano da im nema
+	// nijedne adrese (vecBezAdrese)
+	bezAdrese sync.Map
 	// autoCtx je kontekst automatske sinkronizacije (RunAutoSync); nil dok
 	// nije uključena. U njemu ide i razmjena odmah nakon uparivanja.
 	autoCtx context.Context
@@ -460,10 +463,13 @@ func (s *Service) SelfPeer(ctx context.Context) (Peer, error) {
 	return s.sebeIz(stored), err
 }
 
-// sebeIz je zapis ovog čvora uz adrese i izloženost iz zatečenog zapisa
+// sebeIz je zapis ovog čvora uz adrese i izloženost iz zatečenog zapisa.
+// Naziv je iz postave, a kad ga ondje nema, iz zatečenog zapisa: prazan bi
+// iz potvrde primanja ili uz novu adresu obrisao naziv na svim računalima.
 func (s *Service) sebeIz(stored *Peer) Peer {
 	self := Peer{NodeID: s.node.ID, Name: s.node.Name, PublicKey: s.node.PublicKey(), Addresses: []string{}}
 	if stored != nil {
+		self.Name = cmp.Or(self.Name, stored.Name)
 		self.Addresses, self.IsBootstrap, self.CreatedAt = stored.Addresses, stored.IsBootstrap, stored.CreatedAt
 	}
 	return self
@@ -1453,6 +1459,7 @@ func upareniCvor(res *syncnet.PairResult) func(*Peer) (*Peer, error) {
 	}
 	return func(existing *Peer) (*Peer, error) {
 		if existing != nil {
+			peer.Name = cmp.Or(peer.Name, existing.Name) // računalo bez naziva u postavi javi prazan
 			peer.Addresses = dedupe(append(peer.Addresses, existing.Addresses...))
 			peer.IsBootstrap = existing.IsBootstrap
 			peer.CreatedAt = existing.CreatedAt
@@ -1569,7 +1576,7 @@ func (s *Service) primiRazmjenu(ctx context.Context, c *syncnet.Conn) {
 // odradiDolaznu je posao primiRazmjenu, pod oznakom primanja
 func (s *Service) odradiDolaznu(ctx context.Context, c *syncnet.Conn) {
 	defer c.Close()
-	peer, _ := s.peerByKey(ctx, c.PeerKey, c.Vjerodajnice)
+	peer := s.pozivatelj(ctx, c)
 	if s.odbijTailscale(c, peer) {
 		return
 	}
@@ -1664,11 +1671,11 @@ func (k *krug) bezVeze(ctx context.Context, err error) error {
 	case k.uPripremi:
 		k.s.zapisiRazlogPuta(ctx, nodeID, syncnet.RazlogPutaPriprema)
 		return opisPripreme(nodeID)
-	case !k.imaAdresa && k.razlogWeba != "":
-		k.s.zapisiRazlogPuta(ctx, nodeID, k.razlogWeba)
-		return fmt.Errorf("za čvor %s nije poznata nijedna adresa", nodeID)
 	case !k.imaAdresa:
-		return fmt.Errorf("za čvor %s nije poznata nijedna adresa", nodeID)
+		if k.razlogWeba != "" {
+			k.s.zapisiRazlogPuta(ctx, nodeID, k.razlogWeba)
+		}
+		return fmt.Errorf("za čvor %s nije poznata %w", nodeID, errBezKandidata)
 	}
 	k.s.zabiljezi(ctx, k.peer, nil, syncOutcome{err: err, razlog: cmp.Or(k.razlogWeba, syncnet.RazlogPutaBezOdgovora)})
 	return fmt.Errorf("čvor %s nije dostupan ni na jednoj adresi: %v", nodeID, err)
