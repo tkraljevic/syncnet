@@ -13,7 +13,8 @@ Kod je izvučen iz programa [goCOP](https://github.com/tkraljevic/goCOP) na
 commitu `2808ad84`, bez preimenovanja. Imena funkcija i tipova ostala su
 kakva su bila u goCOP-u (npr. `PostaviProtokol`, `Ograda`), da se u istom
 koraku ne mijenjaju i ponašanje i imena. Promijenjeni su samo putanje
-uvoza, imena paketa i ono što je trebalo da modul stoji sam.
+uvoza, imena paketa i ono što je trebalo da modul stoji sam. Poslije toga su
+prenesene izmjene do goCOP-a `v0.0.101-alfa`.
 
 | Paket | Što je u njemu | U goCOP-u |
 |---|---|---|

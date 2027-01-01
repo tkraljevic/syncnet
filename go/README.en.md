@@ -15,7 +15,8 @@ The code was extracted from the program
 renaming. Function and type names are the same as in goCOP (for example
 `PostaviProtokol`, `Ograda`), so that behaviour and names do not change in
 the same step. Only import paths, package names and what the module needed
-to stand on its own were changed. Names and comments are in Croatian.
+to stand on its own were changed. Names and comments are in Croatian. Later
+changes, up to goCOP `v0.0.101-alfa`, were carried over afterwards.
 
 | Package | What it holds | In goCOP |
 |---|---|---|
