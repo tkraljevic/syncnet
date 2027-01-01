@@ -94,12 +94,16 @@ func (p PotvrdaPrava) Oznaka() string {
 	return PrefiksPotvrda(p.Entitet, p.Zapis) + p.VersionID + ":" + p.Odluka
 }
 
-// PotpisiPotvrdu potpisuje odluku ključem mreže, s današnjim vremenom
+// PotpisiPotvrdu potpisuje odluku ključem mreže, s vremenom koje nosi, a bez
+// njega s današnjim
 func (n NetworkKey) PotpisiPotvrdu(p PotvrdaPrava) (PotvrdaPrava, error) {
 	if !n.CanSign() {
 		return p, ErrBezKljucaMreze
 	}
-	p.Mreza, p.Kad = PublicKeyString(n.Public), time.Now().UTC().Truncate(time.Second)
+	if p.Kad.IsZero() {
+		p.Kad = time.Now()
+	}
+	p.Mreza, p.Kad = PublicKeyString(n.Public), p.Kad.UTC().Truncate(time.Second)
 	p.ID = p.Oznaka()
 	p.Potpis = base64.StdEncoding.EncodeToString(ed25519.Sign(n.private, p.signedBytes()))
 	return p, nil

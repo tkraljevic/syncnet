@@ -102,3 +102,39 @@ func TestOtisakVerzije(t *testing.T) {
 		t.Error("sadržaj koji nije JSON")
 	}
 }
+
+// Isti potpis vrijedi i kad je vrijeme u drugoj zoni ili s dijelom sekunde.
+// UIzdanomObliku ga vraća u oblik u kojem je izdan, a potpis koji nije base64
+// ostavlja.
+func TestPotvrdaPravaUIzdanomObliku(t *testing.T) {
+	p, n := potvrdaProbe(t)
+	q := p
+	q.Kad = p.Kad.In(time.FixedZone("", 3600)).Add(time.Millisecond)
+	q.Potpis = p.Potpis[:10] + "\n" + p.Potpis[10:]
+	if !q.Vrijedi(n.Public) || q == p {
+		t.Fatal("prijepis ne vrijedi ili se ne razlikuje")
+	}
+	if got := q.UIzdanomObliku(); got != p {
+		t.Errorf("izdani oblik: %+v", got)
+	}
+	q.Potpis = "nije-base64!"
+	if got := q.UIzdanomObliku(); got.Potpis != q.Potpis {
+		t.Errorf("potpis koji nije base64: %q", got.Potpis)
+	}
+}
+
+// Odluka se potpisuje s vremenom koje nosi, u sekundama i UTC-u, a bez njega s
+// današnjim. Aplikacija tako može zadržati redoslijed odluka i kad je sat
+// ranije išao naprijed.
+func TestPotpisPotvrdeDrziZadanoVrijeme(t *testing.T) {
+	p, n := potvrdaProbe(t)
+	zadano := time.Date(2026, 10, 20, 9, 30, 0, 0, time.UTC)
+	p.Kad = zadano.In(time.FixedZone("", 7200)).Add(400 * time.Millisecond)
+	if q, err := n.PotpisiPotvrdu(p); err != nil || q.Kad != zadano || !q.Vrijedi(n.Public) {
+		t.Errorf("zadano vrijeme: %v %v", q.Kad, err)
+	}
+	p.Kad = time.Time{}
+	if q, err := n.PotpisiPotvrdu(p); err != nil || time.Since(q.Kad).Abs() > time.Minute || !q.Vrijedi(n.Public) {
+		t.Errorf("bez zadanog vremena: %v %v", q.Kad, err)
+	}
+}
