@@ -1,6 +1,8 @@
-use crate::wire::frame::{FrameError, read_frame_async, write_frame_async};
+use crate::wire::frame::{
+    FrameError, IdleFrameError, read_frame_idle_async, write_frame_idle_async,
+};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use std::{collections::BTreeMap, fmt, time::Duration};
+use std::{collections::BTreeMap, fmt, future::Future, time::Duration};
 use tokio::{
     io::{AsyncRead, AsyncWrite},
     time::timeout,
@@ -28,7 +30,15 @@ pub const MAX_ERROR_BYTES: usize = 1024;
 pub const MAX_CAPABILITIES_COUNT: usize = 32;
 pub const MAX_SCHEMA_KINDS_COUNT: usize = 1024;
 
+/// How long a message may stand still while it is sent or received. The time
+/// restarts whenever bytes move, so a slow link gets a large message through.
 pub const DEFAULT_STEP_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// The longest one message may take in total, however steadily it trickles, so
+/// that a slow or hostile peer does not hold the exchange forever. The largest
+/// message ([`MAX_ENVELOPE_BYTES`]) fits into it from about 60 kbit/s on. A
+/// longer step timeout, when the application sets one, replaces it.
+pub const MAX_MESSAGE_DURATION: Duration = Duration::from_secs(600);
 
 pub const REASON_BUSY_0038: &str = "čvor je zauzet, pokušajte kasnije";
 pub const REASON_WRITE_BUSY_0038: &str =
@@ -282,6 +292,16 @@ impl fmt::Display for ConversationError {
 
 impl std::error::Error for ConversationError {}
 
+/// Runs the transfer of one message within its total time.
+async fn within_message<T>(
+    step_timeout: Duration,
+    transfer: impl Future<Output = Result<T, IdleFrameError>>,
+) -> Result<T, IdleFrameError> {
+    timeout(step_timeout.max(MAX_MESSAGE_DURATION), transfer)
+        .await
+        .unwrap_or(Err(IdleFrameError::Idle))
+}
+
 pub async fn send_envelope<S>(
     stream: &mut S,
     env: &ConversationEnvelope,
@@ -293,19 +313,22 @@ where
     let max_len = max_frame_bytes_for_kind(&env.kind);
     let bytes = serde_json::to_vec(env)
         .map_err(|e| ConversationError::Serialization(bound_error_message(&e.to_string())))?;
-    let res = timeout(step_timeout, write_frame_async(stream, &bytes, max_len))
-        .await
-        .map_err(|_| ConversationError::Timeout {
-            step: format!("slanje {}", env.kind),
-        })?;
-    match res {
+    let transfer = write_frame_idle_async(stream, &bytes, max_len, step_timeout);
+    match within_message(step_timeout, transfer).await {
         Ok(()) => Ok(()),
-        Err(FrameError::TooLarge { len, max }) => Err(ConversationError::MessageTooLarge {
-            kind: env.kind.clone(),
-            len,
-            max,
+        Err(IdleFrameError::Idle) => Err(ConversationError::Timeout {
+            step: format!("slanje {}", env.kind),
         }),
-        Err(FrameError::Io(m)) => Err(ConversationError::Io(bound_error_message(&m))),
+        Err(IdleFrameError::Frame(FrameError::TooLarge { len, max })) => {
+            Err(ConversationError::MessageTooLarge {
+                kind: env.kind.clone(),
+                len,
+                max,
+            })
+        }
+        Err(IdleFrameError::Frame(FrameError::Io(m))) => {
+            Err(ConversationError::Io(bound_error_message(&m)))
+        }
     }
 }
 
@@ -319,21 +342,24 @@ where
     S: AsyncRead + Unpin,
 {
     let capped_max = max_len.min(MAX_ENVELOPE_BYTES);
-    let res = timeout(step_timeout, read_frame_async(stream, capped_max))
-        .await
-        .map_err(|_| ConversationError::Timeout {
-            step: format!("primanje {expected_kind}"),
-        })?;
-    let bytes = match res {
+    let transfer = read_frame_idle_async(stream, capped_max, step_timeout);
+    let bytes = match within_message(step_timeout, transfer).await {
         Ok(b) => b,
-        Err(FrameError::TooLarge { len, max }) => {
+        Err(IdleFrameError::Idle) => {
+            return Err(ConversationError::Timeout {
+                step: format!("primanje {expected_kind}"),
+            });
+        }
+        Err(IdleFrameError::Frame(FrameError::TooLarge { len, max })) => {
             return Err(ConversationError::MessageTooLarge {
                 kind: expected_kind.to_owned(),
                 len,
                 max,
             });
         }
-        Err(FrameError::Io(m)) => return Err(ConversationError::Io(bound_error_message(&m))),
+        Err(IdleFrameError::Frame(FrameError::Io(m))) => {
+            return Err(ConversationError::Io(bound_error_message(&m)));
+        }
     };
 
     let env: ConversationEnvelope = serde_json::from_slice(&bytes)
@@ -466,5 +492,82 @@ mod tests {
         let (got_on_a, got_on_b) = tokio::join!(t_init, t_resp);
         assert_eq!(got_on_a.unwrap().unwrap(), large_b);
         assert_eq!(got_on_b.unwrap().unwrap(), large_a);
+    }
+
+    /// Carries bytes from one stream to the other, at most `chunk` bytes every
+    /// `pause`, until either side closes.
+    async fn slow_link(
+        mut from: tokio::io::DuplexStream,
+        mut to: tokio::io::DuplexStream,
+        chunk: usize,
+        pause: Duration,
+    ) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let mut buf = vec![0u8; chunk];
+        while let Ok(n) = from.read(&mut buf).await {
+            tokio::time::sleep(pause).await;
+            if n == 0 || to.write_all(&buf[..n]).await.is_err() {
+                return;
+            }
+        }
+    }
+
+    /// Sends a ~1 MiB page over the slow link; returns both outcomes and how
+    /// long each side worked.
+    #[allow(clippy::type_complexity)]
+    async fn send_over_slow_link(
+        chunk: usize,
+        pause: Duration,
+    ) -> (
+        (Result<(), ConversationError>, Duration),
+        (Result<String, ConversationError>, Duration),
+    ) {
+        let (mut sender_io, link_in) = tokio::io::duplex(4096);
+        let (link_out, mut receiver_io) = tokio::io::duplex(4096);
+        let link = tokio::spawn(slow_link(link_in, link_out, chunk, pause));
+        let page = "A".repeat(1024 * 1024);
+        let env = ConversationEnvelope::new(KIND_PAGE, "node-a", &page).unwrap();
+        let start = tokio::time::Instant::now();
+        let out = tokio::join!(
+            async {
+                let sent = send_envelope(&mut sender_io, &env, DEFAULT_STEP_TIMEOUT).await;
+                (sent, start.elapsed())
+            },
+            async {
+                let got = expect_envelope(&mut receiver_io, KIND_PAGE, DEFAULT_STEP_TIMEOUT).await;
+                (got, start.elapsed())
+            }
+        );
+        link.abort();
+        out
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn large_message_passes_a_slow_link() {
+        // 4 KiB per second: more than four minutes for one page
+        let ((sent, _), (got, took)) = send_over_slow_link(4096, Duration::from_secs(1)).await;
+        sent.unwrap();
+        assert_eq!(got.unwrap().len(), 1024 * 1024);
+        assert!(took > 4 * DEFAULT_STEP_TIMEOUT, "took {took:?}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn stalled_peer_times_out_after_the_step_timeout() {
+        let ((sent, send_took), (got, receive_took)) =
+            send_over_slow_link(4096, Duration::from_secs(3600)).await;
+        assert!(matches!(sent, Err(ConversationError::Timeout { .. })));
+        assert!(matches!(got, Err(ConversationError::Timeout { .. })));
+        assert_eq!(send_took, DEFAULT_STEP_TIMEOUT);
+        assert_eq!(receive_took, DEFAULT_STEP_TIMEOUT);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn trickling_peer_is_cut_at_the_total_duration() {
+        let ((sent, send_took), (got, receive_took)) =
+            send_over_slow_link(16, DEFAULT_STEP_TIMEOUT / 2).await;
+        assert!(matches!(sent, Err(ConversationError::Timeout { .. })));
+        assert!(matches!(got, Err(ConversationError::Timeout { .. })));
+        assert_eq!(send_took, MAX_MESSAGE_DURATION);
+        assert_eq!(receive_took, MAX_MESSAGE_DURATION);
     }
 }

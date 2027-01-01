@@ -130,10 +130,14 @@ Od 26. 11. 2026. tu su i:
   i potvrda primatelja. Ključ dokaza je scrypt (N = 2^16, r = 8, p = 1) nad
   kodom bez crtice i soli, s oznakom `gocop-primanje/1|`.
 
+Od 23. 12. 2026. tu su i `frontierSaSatom` i `frontierNemoguciSat`: ista
+poruka kao `frontier`, uz sat pošiljatelja u polju `sat`. U drugoj je sat
+izvan mogućih godina, pa se čita isto kao `frontier`.
+
 ## vektori-knjige.json
 
 Što knjiga verzija odgovori na zadane retke. Ove je vektore izradio Go
-modul iz ovog repozitorija, 22. 12. 2026. Vrijeme `ulaz.sada` je isto kao
+modul iz ovog repozitorija, zadnji put 25. 12. 2026. Vrijeme `ulaz.sada` je isto kao
 u ostalim vektorima, a ovo računalo je `racunalo-a`. Imena i sadržaj su
 izmišljeni. Verzije se u ishodima navode oznakom (`version_id`).
 
@@ -146,8 +150,13 @@ izmišljeni. Verzije se u ishodima navode oznakom (`version_id`).
 - `provjeraPrimljene`: tablica rubova provjere primljene verzije uz sat
   `ulaz.sada`. Ishod je `prima`, `bez-oznake` (nema oznake, vrste ili
   oznake zapisa), `oblik-oznake`, `oblik-autora` (znak `|` u autoru ili
-  kanalu), `vlastita-unaprijed` ili `iz-buducnosti`. Kad vrijedi više
-  razloga, redoslijed provjere je baš ovaj;
+  kanalu), `vlastita-unaprijed`, `iz-buducnosti`, `vrijeme-izvan` (vrijeme
+  nastanka izvan godina od 1. do 9999. u UTC-u) ili `zapis-ispred` (vrijeme u
+  zapisu daleko ispred oznake). Kad vrijedi više razloga, redoslijed provjere
+  je baš ovaj: samo verzija kojoj je oznaka u redu, dakle uz zadnja dva
+  razloga, smije ući u granicu odbijenih. Red bez `created_at` ima ispravno
+  vrijeme nastanka. Vrijeme u zapisu nosi samo vrsta `ulaz.vrstaSVremenom`, u
+  polju sadržaja `ulaz.poljeVremena`. Red bez `payload` nema sadržaja;
 - `knjiga`: retci za sljedeća tri dijela. Vrijeme je RFC 3339, a u bazu se
   upisuje kako piše niže. Sadržaj (`payload`) je tekst. Neki su retci
   neispravni. Kriva oznaka, znak `|` ili prazna vrsta zapisa mogli su ući
@@ -186,24 +195,42 @@ izmišljeni. Verzije se u ishodima navode oznakom (`version_id`).
   verzija i stanje baze poslije. `vrsta_created_at` je
   `typeof(created_at)`. Isti paket drugi put ne upiše ništa. Stupca
   `primljeno` u ishodu nema, jer u njega ide pravi sat primatelja, u istom
-  obliku kao `created_at`. Vlastita verzija pri upisu u oba stupca dobije
-  isto vrijeme, a `NULL` imaju samo verzije starije od tog stupca;
-- `vrijeme`: `vlastita` je što u bazi piše uz vlastitu verziju nastalu kad
-  je sat pokazivao `sat`. `citanje` je kako se čita tekst zatečen u
+  obliku kao `created_at`. Potpisana vlastita verzija pri upisu u oba
+  stupca dobije isto vrijeme. `NULL` imaju vlastita verzija upisana bez
+  potpisa i verzije starije od tog stupca;
+- `vrijeme`: `vlastita` je što u bazi piše uz potpisanu vlastitu verziju
+  nastalu kad je sat pokazivao `sat`. `citanje` je kako se čita tekst zatečen u
   `created_at`; `greska` znači da se verzija ne da pročitati;
 - `sazimanje`: što sažimanje obriše iz zadane knjige. Pravila su niže.
 
 Sažimanje obriše verziju kojoj je `created_at` strogo prije `starijeOd`,
 osim ako je:
 
-- zadnja verzija svog zapisa (`entity` i `entity_id`);
+- zadnja verzija svog zapisa (`entity` i `entity_id`), ili zadnja među
+  onima koje ulaze u granicu;
 - najveća verzija svog autora i kanala, ili najveća među onima koje ulaze u
   granicu;
 - verzija zapisa čiji je `entity_id` u `cuvajZapise`, bez obzira na vrstu;
+- nestao ispravak čije oznake nema u `pregledano`. To je verzija kojoj je
+  `supersedes` veći od njezina `version_id` i jednak zadnjoj verziji
+  zapisa: napisana je kao zamjena za verziju s računala kojem je sat bio
+  naprijed, pa je u poretku ostala ispred nje. Kad zapis dobije noviju
+  verziju, ispravak više nije nestao;
 - zadnja u skupini koju čuva pravilo iz `zadrziPo`. Skupinu čine verzije
-  istog zapisa vrste `entity` s istom vrijednošću na JSON putu `put`,
-  odvojeno žive i arhivirane. Verzije bez te vrijednosti i one kojima
-  sadržaj nije JSON zajedno su jedna skupina.
+  istog zapisa vrste `entity` u istom kanalu, s istom vrijednošću na JSON
+  putu `put`, odvojeno žive i arhivirane. Verzije bez te vrijednosti zajedno
+  su jedna skupina. Uz put `$` uspoređuje se zapisani tekst sadržaja, pa
+  objekt i niz znakova s istim tekstom nisu ista skupina. Verzija kojoj
+  SQLite sadržaj ne čita kao JSON (i preduboko ugniježđen) u skupini je
+  samo s onima istog sadržaja. I u skupini uz zadnju ostaje zadnja među
+  onima koje ulaze u granicu;
+- vrste `entity` iz pravila u `zadrziPo` kojem je `put` prazan. Ta se vrsta
+  uopće ne sažima.
+
+Kad je zadnja verzija iz budućnosti, druga računala je danas ne bi primila.
+Zato uz nju ostaje i zadnja koju primaju, pa računalo koje tek dolazi dobije
+zapis odmah, a brisanje neispravnih verzija ima na što vratiti zapis. Kad
+zadnja dođe na red, sljedeće sažimanje ostavi samo nju.
 
 Još četiri stvari na koje treba paziti:
 
@@ -227,14 +254,27 @@ Granica i oblik za slanje gledaju pravi sat računala. Zato oznake iz
 budućnosti u knjizi nose 2100. godinu, a rub od pet minuta provjerava samo
 `provjeraPrimljene`.
 
+## vektori-vremena-zapisa.json
+
+Koje se verzije primaju kad zapis u sadržaju nosi svoje vrijeme (`PROTOKOL.md`,
+odjeljak 11, „Vrijeme u zapisu”). Izradio ih je Go modul iz ovog repozitorija
+25. 12. 2026. Istu datoteku čitaju Go i Rust.
+
+U `ulaz` piše jedina vrsta zapisa kojoj je vrijeme zadano (`vrsta`), polje
+sadržaja u kojem stoji (`polje`, RFC 3339) i koliko smije biti ispred oznake
+(`najviseUnaprijedMs`). Ishod je `prima` ili `zapis-ispred`. Isti je i kad je
+sat primatelja sto godina kasnije. Vrijeme koje nije tekst u obliku RFC 3339
+ne čita se, pa takva verzija prolazi.
+
 ## Izvedba u Rustu
 
 Rust provjerava sve vektore iz datoteka `vektori-zice.json` i
-`vektori-razgovora.json`. Knjigu još nema, pa `vektori-knjige.json` zasad
-ne čita. U `rust/src/wire/vectors.rs` za svaki vektor piše koji ga test
+`vektori-razgovora.json`. Knjigu još nema, pa iz `vektori-knjige.json` čita
+samo `provjeraPrimljene`, u `rust/src/wire/received.rs`.
+`vektori-vremena-zapisa.json` provjerava u `rust/src/wire/record_time.rs`. U `rust/src/wire/vectors.rs` za svaki vektor piše koji ga test
 provjerava. Ondje je i popis onoga što Rust ne može dobiti, poimence i s
-razlogom, a danas je prazan. Test pada ako se u nekoj od te dvije datoteke
-pojavi vektor kojeg nema ni na jednom popisu.
+razlogom, a danas je prazan. Test pada ako se u `vektori-zice.json`
+ili `vektori-razgovora.json` pojavi vektor kojeg nema ni na jednom popisu.
 
 Svi redovi tablice rubova potpisa verzije u Rustu daju ishod iz Goa.
 

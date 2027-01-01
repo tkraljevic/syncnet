@@ -2,6 +2,7 @@ package sync
 
 import (
 	"context"
+	"errors"
 	"net"
 	"testing"
 	"time"
@@ -209,7 +210,7 @@ func TestNakonUparivanjaRubovi(t *testing.T) {
 // Potvrda bez uparivanja koje čeka odluku javlja grešku
 func TestPotvrdaBezUparivanja(t *testing.T) {
 	s := rubniCvor(t, "laptop-a")
-	if out, err := s.ConfirmPair(ctxRub, true, true); err == nil || out.Paired {
+	if out, err := s.ConfirmPair(ctxRub, s.PairStatus().SAS, true, true); !errors.Is(err, ErrNemaUparivanja) || out.Paired {
 		t.Errorf("potvrda bez uparivanja: %+v %v", out, err)
 	}
 }
@@ -226,10 +227,10 @@ func TestPotvrdaKadVezaPukne(t *testing.T) {
 	}
 	zapocniUparivanje(t, a, b, "127.0.0.1")
 	veza.Close()
-	if out, err := a.ConfirmPair(ctxRub, true, true); err == nil || out.Paired {
+	if out, err := a.ConfirmPair(ctxRub, a.PairStatus().SAS, true, true); err == nil || out.Paired {
 		t.Errorf("potvrda preko prekinute veze: %+v %v", out, err)
 	}
-	if out, err := b.ConfirmPair(ctxRub, true, true); err == nil || out.Paired {
+	if out, err := b.ConfirmPair(ctxRub, b.PairStatus().SAS, true, true); err == nil || out.Paired {
 		t.Errorf("potvrda druge strane nakon prekida: %+v %v", out, err)
 	}
 	if p, _ := a.GetPeer(ctxRub, b.node.ID); p != nil {
@@ -245,10 +246,10 @@ func TestPotvrdaKadUpisCvoraPadne(t *testing.T) {
 	zapocniUparivanje(t, a, b, "127.0.0.1")
 	ishodB := make(chan PairOutcome, 1)
 	go func() {
-		o, _ := b.ConfirmPair(ctxRub, true, true)
+		o, _ := b.ConfirmPair(ctxRub, b.PairStatus().SAS, true, true)
 		ishodB <- o
 	}()
-	out, err := a.ConfirmPair(ctxRub, true, true)
+	out, err := a.ConfirmPair(ctxRub, a.PairStatus().SAS, true, true)
 	if err == nil || out.Paired {
 		t.Errorf("uparivanje bez upisa čvora: %+v %v", out, err)
 	}
@@ -265,10 +266,10 @@ func TestOdbijenoUparivanjeNePonistavaOdgodu(t *testing.T) {
 	zapocniUparivanje(t, a, b, "127.0.0.1")
 	ishodB := make(chan PairOutcome, 1)
 	go func() {
-		o, _ := b.ConfirmPair(ctxRub, false, true)
+		o, _ := b.ConfirmPair(ctxRub, b.PairStatus().SAS, false, true)
 		ishodB <- o
 	}()
-	if out, err := a.ConfirmPair(ctxRub, true, true); err != nil || out.Paired || out.Ishod != IshodOdbijeno {
+	if out, err := a.ConfirmPair(ctxRub, a.PairStatus().SAS, true, true); err != nil || out.Paired || out.Ishod != IshodOdbijeno {
 		t.Errorf("potvrda kad druga strana odbije: %+v %v", out, err)
 	}
 	if o := <-ishodB; o.Paired {

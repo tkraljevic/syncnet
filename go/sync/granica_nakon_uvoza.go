@@ -92,10 +92,12 @@ func (s *Service) ObrisanoIzKnjige(obrisano int) {
 }
 
 // rupaUNizu: neka od verzija (json_each, polja oznaka, autor i kanal) nije u
-// knjizi, a u knjizi je novija verzija istog autora u istom kanalu
-const rupaUNizu = `SELECT EXISTS (SELECT 1 FROM json_each(?) j
+// knjizi, a u knjizi je novija verzija istog autora u istom kanalu, koja
+// ulazi u granicu knjige (ledger.UvjetVremena)
+var rupaUNizu = `SELECT EXISTS (SELECT 1 FROM json_each(?) j
 	WHERE NOT EXISTS (SELECT 1 FROM record_versions r WHERE r.version_id = j.value ->> 0)
-	  AND EXISTS (SELECT 1 FROM record_versions g WHERE g.node_id = j.value ->> 1 AND g.channel = j.value ->> 2 AND g.version_id > j.value ->> 0))`
+	  AND EXISTS (SELECT 1 FROM record_versions g WHERE g.node_id = j.value ->> 1 AND g.channel = j.value ->> 2 AND g.version_id > j.value ->> 0
+	    AND ` + ledger.UvjetVremena("g.created_at") + `))`
 
 // popunjavaRupu javlja da primljeno popunjava rupu u nizu: neka verzija još
 // nije u knjizi, a ispod je najveće verzije svog ključa (ledger.FrontierKey).

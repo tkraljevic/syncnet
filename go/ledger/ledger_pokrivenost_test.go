@@ -271,7 +271,7 @@ func TestOdbijenUpis(t *testing.T) {
 	zabraniUpis(t, db)
 	ctx := context.Background()
 	if _, err := rec.Record(ctx, db, "stations", "st-1", probni{"Postaja A", 1}); err == nil ||
-		!strings.Contains(err.Error(), "upisu verzije stations/st-1") {
+		!strings.Contains(err.Error(), `upisu verzije "stations"/"st-1"`) {
 		t.Errorf("lokalni upis: %v", err)
 	}
 	v := primljena("01950000-0000-7000-8000-0000000000aa", "nepoznat_entitet_x", "z-1")

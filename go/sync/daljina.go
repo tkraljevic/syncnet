@@ -19,6 +19,7 @@ package sync
 // svaka traži skupi izvod ključa).
 
 import (
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"crypto/hmac"
@@ -181,14 +182,17 @@ func (s *Service) NapraviZahtjev() ([]byte, string, error) {
 	return b, kod, nil
 }
 
-// PostaviPraviloImena zadaje pravilo za ime računala u zahtjevu za
-// primanje na daljinu. ProcitajZahtjev ga provjerava nakon oblika zahtjeva,
-// a prije potpisa, i grešku pravila omota u „ime čvora u zahtjevu: …”.
-// Bez pravila se ime ne provjerava, pa zahtjev ide ravno na potpis.
+// PostaviPraviloImena zadaje pravilo za ime računala koje se prima u mrežu,
+// uparivanjem ili na daljinu. Obnova članstva ga ne gleda, a uparivanje ne
+// gleda za računalo kojem je članstvo pod tim imenom već izdano
+// (provjeriImeNovog). Zahtjev na daljinu tu iznimku nema. ProcitajZahtjev ga provjerava nakon oblika
+// zahtjeva, a prije potpisa, i grešku pravila omota u „ime čvora u
+// zahtjevu: …”. Uparivanje je vraća u PairOutcome.Greska
+// (provjeriImeNovog). Bez pravila se ime ne provjerava.
 func (s *Service) PostaviPraviloImena(f func(ime string) error) { s.praviloImena.Store(&f) }
 
-// provjeriImeZahtjeva zove pravilo zadano s PostaviPraviloImena
-func (s *Service) provjeriImeZahtjeva(ime string) error {
+// praviloZaIme zove pravilo zadano s PostaviPraviloImena
+func (s *Service) praviloZaIme(ime string) error {
 	f := s.praviloImena.Load()
 	if f == nil || *f == nil {
 		return nil
@@ -206,7 +210,7 @@ func (s *Service) ProcitajZahtjev(raw []byte) (Zahtjev, error) {
 	if err := json.Unmarshal(raw, &z); err != nil || z.V != verzijaZahtjeva {
 		return z, ErrNijeZahtjev
 	}
-	if err := s.provjeriImeZahtjeva(z.Cvor); err != nil {
+	if err := s.praviloZaIme(z.Cvor); err != nil {
 		return z, fmt.Errorf("ime čvora u zahtjevu: %w", err)
 	}
 	return z, z.provjeriPotpis()
@@ -280,7 +284,7 @@ func (s *Service) PrimiZahtjev(ctx context.Context, raw []byte, kod string, sOvl
 	network := s.network
 	s.mu.Unlock()
 	if network == nil {
-		return nil, errors.New("ovaj čvor nije ni u jednoj mreži")
+		return nil, errNemaMreze
 	}
 	pub, _ := syncnet.ParsePublicKey(z.Kljuc) // ProcitajZahtjev ga je provjerio
 	ovlast, cvorovi, err := s.prijeUpisaPrimljenog(ctx, *network, z.Cvor, pub, sOvlascu)
@@ -394,13 +398,15 @@ func (s *Service) cvoroviZaPotvrdu(ctx context.Context) ([]CvorPotvrde, error) {
 	if err != nil {
 		return nil, err
 	}
-	s.mu.Lock()
-	network := s.network
-	s.mu.Unlock()
+	poznata, err := s.ucitajClanstva(ctx)
+	if err != nil {
+		return nil, err
+	}
+	clanstva := poznata.svaIzabrana(ctx)
 
 	var izlozeni, lokalni []CvorPotvrde
 	for _, p := range append([]Peer{self}, ostali...) {
-		c, ok := s.cvorZaPotvrdu(ctx, network.Public, p)
+		c, ok := cvorZaPotvrdu(clanstva[p.NodeID], p)
 		switch {
 		case !ok:
 		case p.IsBootstrap:
@@ -412,18 +418,11 @@ func (s *Service) cvoroviZaPotvrdu(ctx context.Context) ([]CvorPotvrde, error) {
 	return append(izlozeni, lokalni...), nil
 }
 
-// cvorZaPotvrdu: čvor ide u potvrdu ako ima adresu i važeće članstvo
-// (novi čvor mu tako vjeruje prije prve razmjene); bilješke o razmjeni ne
-func (s *Service) cvorZaPotvrdu(ctx context.Context, mrezni ed25519.PublicKey, p Peer) (CvorPotvrde, bool) {
-	if len(p.Addresses) == 0 {
-		return CvorPotvrde{}, false
-	}
-	pub, err := syncnet.ParsePublicKey(p.PublicKey)
-	if err != nil {
-		return CvorPotvrde{}, false
-	}
-	m, err := s.getMembership(ctx, p.NodeID)
-	if err != nil || m == nil || s.provjeriClanstvo(ctx, mrezni, *m, pub) != nil {
+// cvorZaPotvrdu: čvor ide u potvrdu ako ima adresu i članstvo m koje vrijedi
+// za ključ iz njegova zapisa (novi čvor mu tako vjeruje prije prve
+// razmjene); bilješke o razmjeni ne
+func cvorZaPotvrdu(m *syncnet.Membership, p Peer) (CvorPotvrde, bool) {
+	if len(p.Addresses) == 0 || m == nil || m.DeviceKey != p.PublicKey {
 		return CvorPotvrde{}, false
 	}
 	p.LastSeen, p.LastSync, p.LastSyncNote = nil, nil, ""
@@ -497,6 +496,9 @@ type UvozPotvrde struct {
 	Izdao   string   `json:"izdao"`
 	Cvorovi []string `json:"cvorovi"` // s kojima se novi čvor sada može sinkronizirati
 	Ovlast  bool     `json:"ovlast"`
+	// NovijiProgram su čvorovi iz Cvorovi kojima je zapis upisao noviji
+	// program, pa ga ovaj nije dopunio adresama iz potvrde (upisiCvorPrijema)
+	NovijiProgram []string `json:"novijiProgram,omitempty"`
 }
 
 // UveziPotvrdu prihvaća potvrdu: čvor ulazi u mrežu, upisuje čvorove s
@@ -518,23 +520,26 @@ func (s *Service) UveziPotvrdu(ctx context.Context, raw []byte) (UvozPotvrde, er
 	if out.Ovlast, err = s.spremiSvojuOvlast(ctx, mrezni, p.Ovlast); err != nil {
 		return out, err
 	}
-	out.Cvorovi, err = s.upisiCvoroveIzPotvrde(ctx, mrezni, p.Cvorovi)
+	out.Cvorovi, out.NovijiProgram, err = s.upisiCvoroveIzPotvrde(ctx, mrezni, p.Cvorovi)
 	return out, err
 }
 
-// upisiCvoroveIzPotvrde upisuje čvorove iz potvrde; vraća one koji su upisani
-func (s *Service) upisiCvoroveIzPotvrde(ctx context.Context, mrezni ed25519.PublicKey, cvorovi []CvorPotvrde) ([]string, error) {
-	var upisani []string
+// upisiCvoroveIzPotvrde upisuje čvorove iz potvrde; vraća one koji su
+// upisani, i koji su od njih upisani samo ovdje (upisiCvorPrijema)
+func (s *Service) upisiCvoroveIzPotvrde(ctx context.Context, mrezni ed25519.PublicKey, cvorovi []CvorPotvrde) (upisani, samoOvdje []string, err error) {
 	for _, c := range cvorovi {
-		ok, err := s.upisiCvorIzPotvrde(ctx, mrezni, c)
+		ok, samo, err := s.upisiCvorIzPotvrde(ctx, mrezni, c)
 		if err != nil {
-			return upisani, err
+			return upisani, samoOvdje, err
 		}
 		if ok {
 			upisani = append(upisani, c.NodeID)
 		}
+		if samo {
+			samoOvdje = append(samoOvdje, c.NodeID)
+		}
 	}
-	return upisani, nil
+	return upisani, samoOvdje, nil
 }
 
 // udjiIliObnovi: čvor bez mreže ulazi u mrežu iz potvrde, a čvor iste
@@ -557,27 +562,28 @@ func (s *Service) spremiSvojuOvlast(ctx context.Context, mrezni ed25519.PublicKe
 
 // upisiCvorIzPotvrde upisuje čvor iz potvrde i njegovo članstvo, ako mu
 // članstvo vrijedi i ime nije tuđe; adrese spoji s već poznatima. Javlja je
-// li čvor upisan.
-func (s *Service) upisiCvorIzPotvrde(ctx context.Context, mrezni ed25519.PublicKey, c CvorPotvrde) (bool, error) {
+// li čvor upisan; samoOvdje kao upisiCvorPrijema.
+func (s *Service) upisiCvorIzPotvrde(ctx context.Context, mrezni ed25519.PublicKey, c CvorPotvrde) (upisan, samoOvdje bool, err error) {
 	if c.NodeID == s.node.ID || c.Clanstvo == nil || c.Clanstvo.DeviceID != c.NodeID {
-		return false, nil
+		return false, false, nil
 	}
 	pub, err := syncnet.ParsePublicKey(c.PublicKey)
 	if err != nil || s.provjeriClanstvo(ctx, mrezni, *c.Clanstvo, pub) != nil || s.provjeriImeDrugog(ctx, c.NodeID, pub) != nil {
-		return false, nil
+		return false, false, nil
 	}
 	if err := s.saveMembership(ctx, *c.Clanstvo); err != nil {
-		return false, err
+		return false, false, err
 	}
 	peer := c.Peer
 	peer.LastSeen, peer.LastSync, peer.LastSyncNote, peer.CreatedAt = nil, nil, "", time.Time{}
-	_, err = s.IzmijeniCvor(ctx, peer.NodeID, func(postojeci *Peer) (*Peer, error) {
+	samoOvdje, err = s.upisiCvorPrijema(ctx, peer.NodeID, func(postojeci *Peer) (*Peer, error) {
 		if postojeci != nil {
+			peer.Name = cmp.Or(peer.Name, postojeci.Name) // primatelj na starijem programu zna poslati prazan
 			peer.Addresses = dedupe(append(postojeci.Addresses, peer.Addresses...))
 			peer.CreatedAt = postojeci.CreatedAt
 			peer.IsBootstrap = peer.IsBootstrap || postojeci.IsBootstrap
 		}
 		return &peer, nil
-	})
-	return true, err
+	}, nil)
+	return true, samoOvdje, err
 }

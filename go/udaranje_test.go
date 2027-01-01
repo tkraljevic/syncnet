@@ -503,7 +503,8 @@ func TestRazmakUdaraca(t *testing.T) {
 // utičnice): odgovori idu samo na adrese druge strane do granice od 16, i
 // ne brže od 20 u sekundi; nalet od 33 pokvarena udarca ne dobiva nijedan
 // odgovor. Nakon naleta adresa druge strane opet dobiva odgovor, a adresa
-// izvan granice ne. Kojih 16 adresa uđe nije zadano: svaki izvor šalje
+// izvan granice ne. Kojih 15 adresa uđe (16. mjesto čeka
+// kandidata) nije zadano: svaki izvor šalje
 // svojom vezom u simnetu, a paketi poslani u istom trenutku stižu redom
 // kojim su gorutine tih veza došle na red.
 func Test33PaketaNaglo(t *testing.T) {
@@ -543,7 +544,8 @@ func Test33PaketaNaglo(t *testing.T) {
 			vidjene[p.do] = true
 		}
 		s := xa.Stanje()
-		if len(odgovori) != najviseAdresaDruge || najviseUSekundi(odgovori) > 20 || s.Valjanih != najviseAdresaDruge || s.Odbijeno[OdbijenPrevise] == 0 ||
+		const stane = najviseAdresaDruge - 1 // jedno mjesto ostaje kandidatu
+		if len(odgovori) != stane || najviseUSekundi(odgovori) > 20 || s.Valjanih != stane || s.Odbijeno[OdbijenPrevise] == 0 ||
 			s.Valjanih+s.Odbijeno[OdbijenPrevise]+s.Odbijeno[OdbijenPotpis] > 66 || !ua.Radi() {
 			t.Fatalf("odgovora %d (najviše %d u sekundi), stanje %+v", len(odgovori), najviseUSekundi(odgovori), s)
 		}
@@ -624,4 +626,46 @@ func TestSesijaUdaracaNaUticnici(t *testing.T) {
 			t.Errorf("prepoznavanje udarca, odbačeno %d", u.Odbaceni())
 		}
 	})
+}
+
+// Uz 20 drugih adresa za oba kandidata ima mjesta, javili se prije njih ili
+// nakon njih: oba se jave kao potpisani kandidati, a jedan i kao lokalni. S
+// drugih adresa uvijek ih stane 14, pa ih je ukupno najviše 16.
+func TestMjestoZaKandidate(t *testing.T) {
+	var druge []netip.AddrPort
+	for i := range 20 {
+		druge = append(druge, netip.AddrPortFrom(netip.AddrFrom4([4]byte{203, 0, 113, byte(100 + i)}), 4713))
+	}
+	for ime, redom := range map[string][]netip.AddrPort{
+		"kandidati zadnji": slices.Concat(druge, []netip.AddrPort{udaracB, udaracZ}),
+		"kandidati prvi":   slices.Concat([]netip.AddrPort{udaracB, udaracZ}, druge),
+	} {
+		uMjehuru(t, func(t *testing.T) {
+			m := internetUdaraca(t)
+			ka, kb := kljuceviPara(t)
+			kandidati := []KandidatPoruke{{Vrsta: KandidatJavni, Adresa: udaracB.String()}, {Vrsta: KandidatLokalni, Adresa: udaracZ.String()}}
+			xa := noviUdarci(t, javnoRacunalo(t, m, udaracA), ka, kandidati, udaracA)
+			javljenih, kandidata := 0, 0
+			for i, a := range redom {
+				c := m.Racunalo(a, natsim.PostavkeRacunala{})
+				defer c.Close()
+				posaljiSirovo(t, c, kb.sastavi(vrstaUdarac, uint64(i+1)), udaracA)
+				time.Sleep(100 * time.Millisecond)
+				select {
+				case v := <-xa.Valjani():
+					javljenih++
+					if v.Kandidat {
+						kandidata++
+					}
+					if v.Adresa != a || v.Kandidat != (a == udaracB || a == udaracZ) || v.Lokalni != (a == udaracZ) {
+						t.Errorf("%s: s adrese %s javljeno %+v", ime, a, v)
+					}
+				default:
+				}
+			}
+			if javljenih != najviseAdresaDruge || kandidata != 2 || len(xa.AdreseDruge()) != najviseAdresaDruge {
+				t.Errorf("%s: javilo se %d adresa i %d kandidata, zapamćeno %d", ime, javljenih, kandidata, len(xa.AdreseDruge()))
+			}
+		})
+	}
 }

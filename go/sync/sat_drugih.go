@@ -12,6 +12,7 @@ package sync
 import (
 	"errors"
 	"log"
+	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -33,16 +34,18 @@ func kasni(zasto error) bool {
 }
 
 // kasneVerzije su, po autoru, verzije iz jedne poruke preskočene zbog
-// vremena: prva od njih, razlog i koliko ih je
+// vremena: prva od njih, razlog, koliko ih je i ide li autoru sat naprijed
 type kasneVerzije map[string]kasnaVerzija
 
 type kasnaVerzija struct {
 	prva  ledger.Version
 	zasto error
 	broj  int
+	sat   bool
 }
 
-// dodaj broji verziju njezinu autoru
+// dodaj broji verziju njezinu autoru i pamti ide li mu sat naprijed
+// (satIdeNaprijed)
 func (k *kasneVerzije) dodaj(v ledger.Version, zasto error) {
 	if *k == nil {
 		*k = kasneVerzije{}
@@ -52,27 +55,49 @@ func (k *kasneVerzije) dodaj(v ledger.Version, zasto error) {
 		z.prva, z.zasto = v, zasto
 	}
 	z.broj++
+	z.sat = z.sat || errors.Is(zasto, ledger.ErrIzBuducnosti) && satIdeNaprijed(v, ledger.Sada())
 	(*k)[v.NodeID] = z
 }
 
+// tikIzaPrethodne je koliko oznaka smije biti iza prethodne verzije zapisa,
+// a da je očito od nje dobila vrijeme
+const tikIzaPrethodne = 5 * time.Millisecond
+
+// satIdeNaprijed javlja da autoru verzije iz budućnosti sat odstupa: vrijeme
+// nastanka mu je ispred ovog sata, ili je oznaka dalje od dva
+// NajviseUnaprijed. Ovo drugo znači da mu je sat bio naprijed, a program
+// nakon ispravka nije ponovno pokrenut. Autoru je sat ipak točan kad je
+// verzija ispred samo zato što stoji iza prethodne verzije istog zapisa.
+func satIdeNaprijed(v ledger.Version, sada time.Time) bool {
+	if v.CreatedAt.After(sada.Add(ledger.NajviseUnaprijed)) {
+		return true
+	}
+	oznaka, _ := ledger.VrijemeOznake(v.VersionID)
+	prethodna, ima := ledger.VrijemeOznake(v.Supersedes)
+	izaPrethodne := ima && oznaka.Sub(prethodna) <= tikIzaPrethodne
+	return oznaka.After(sada.Add(2*ledger.NajviseUnaprijed)) && !izaPrethodne
+}
+
 // zabiljeziKasne zapiše u dnevnik jedan redak po autoru i zapamti autora
-// čije su verzije stigle iz budućnosti
+// kojem sat ide naprijed
 func (s *Service) zabiljeziKasne(put string, kasne kasneVerzije) {
 	sada := time.Now()
 	for autor, z := range kasne {
 		log.Printf("%s: primljena verzija %.80q autora %.80q %v i ne upisuje se; takvih u poruci %d, a upisat će se kad im vrijeme dođe",
 			put, z.prva.VersionID, autor, z.zasto, z.broj)
-		if errors.Is(z.zasto, ledger.ErrIzBuducnosti) {
+		if z.sat {
 			s.satiDrugih.zapamti(autor, sada)
 		}
 	}
 }
 
 // satiDrugih su autori čije su verzije stigle s vremenom predaleko ispred
-// sata ovog računala, uz vrijeme kad je stigla zadnja
+// sata ovog računala, uz vrijeme kad je stigla zadnja, i razlike satova iz
+// razgovora (sat_razgovora.go), po računalu
 type satiDrugih struct {
-	mu  sync.Mutex
-	kad map[string]time.Time
+	mu      sync.Mutex
+	kad     map[string]time.Time
+	razlike map[string]izmjerenaRazlika
 }
 
 // zapamti zabilježi autora; stare zapise usput izbaci, a novog autora ne
@@ -108,20 +133,50 @@ func (z *satiDrugih) nedavno(sada time.Time) []string {
 	return out
 }
 
-// upozorenjaSata su upozorenja za ploču razmjene: za svako poznato računalo čije
-// su verzije nedavno stigle s vremenom predaleko ispred sata ovog računala.
-// Autor kojeg ovo računalo ne poznaje ne ide na ploču, jer ime piše druga
-// strana; on je samo u dnevniku.
+// upozorenjaSata su upozorenja za ploču razmjene, najviše jedno po poznatom
+// računalu. Kad se dva sata razlikuju više nego što prijem verzija podnosi
+// (ledger.NajviseUnaprijed), piše za koliko (sat_razgovora.go). Inače se
+// javlja računalo čije su verzije nedavno stigle s vremenom predaleko ispred
+// sata ovog računala: kad se zna da se satovi slažu, sat mu je ispravljen, a
+// program nije ponovno pokrenut. Isto se kaže i za ovo računalo. Autor kojeg
+// ovo računalo ne poznaje ne ide na ploču, jer ime piše druga strana; on je
+// samo u dnevniku.
 func (s *Service) upozorenjaSata(st *Status, now time.Time) []Upozorenje {
 	imena := map[string]string{}
 	for _, p := range st.Peers {
 		imena[p.NodeID] = label(p.Peer)
 	}
-	var out []Upozorenje
+	razlike := s.satiDrugih.izmjerene(now)
+	javi := map[string]Upozorenje{}
 	for _, autor := range s.satiDrugih.nedavno(now) {
-		if ime, ok := imena[autor]; ok {
-			out = append(out, Upozorenje{Vrsta: UpozorenjeSatOdstupa, Racunalo: ime})
+		vrsta := UpozorenjeSatOdstupa
+		if _, poznata := razlike[autor]; poznata {
+			vrsta = UpozorenjeStariSat
+		}
+		javi[autor] = Upozorenje{Vrsta: vrsta}
+	}
+	for racunalo, ispred := range razlike {
+		if ispred.Abs() > ledger.NajviseUnaprijed {
+			javi[racunalo] = Upozorenje{Vrsta: UpozorenjeSatRazlika, Razlika: ispred}
+		}
+	}
+	out := upozorenjeStarogSata(ledger.Sada(), now)
+	for _, racunalo := range slices.Sorted(maps.Keys(javi)) {
+		if ime, ok := imena[racunalo]; ok {
+			u := javi[racunalo]
+			u.Racunalo = ime
+			out = append(out, u)
 		}
 	}
 	return out
+}
+
+// upozorenjeStarogSata javlja da ovaj program još piše po vremenu prije nego
+// što je sat vraćen: vrijeme knjige (ledger.Sada) ne ide unatrag, pa ostaje
+// ispred sata dok se program ponovno ne pokrene ili dok ga sat ne sustigne
+func upozorenjeStarogSata(knjiga, sat time.Time) []Upozorenje {
+	if knjiga.Sub(sat) > ledger.NajviseUnaprijed {
+		return []Upozorenje{{Vrsta: UpozorenjeStariSat}}
+	}
+	return nil
 }

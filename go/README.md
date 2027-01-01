@@ -5,7 +5,7 @@ English: [README.en.md](README.en.md)
 Izvedba syncneta u Gou. Modul je `github.com/tkraljevic/syncnet/go`.
 
 > **Alfa.** Imena javnog sučelja još nisu konačna i mijenjat će se.
-> Izdanja nema.
+> Oznake izdanja modula imaju oblik `go/v0.1.0-alfa`.
 
 ## Odakle
 
@@ -13,7 +13,8 @@ Kod je izvučen iz programa [goCOP](https://github.com/tkraljevic/goCOP) na
 commitu `2808ad84`, bez preimenovanja. Imena funkcija i tipova ostala su
 kakva su bila u goCOP-u (npr. `PostaviProtokol`, `Ograda`), da se u istom
 koraku ne mijenjaju i ponašanje i imena. Promijenjeni su samo putanje
-uvoza, imena paketa i ono što je trebalo da modul stoji sam.
+uvoza, imena paketa i ono što je trebalo da modul stoji sam. Poslije toga su
+prenesene izmjene do goCOP-a `v0.0.101-alfa`.
 
 | Paket | Što je u njemu | U goCOP-u |
 |---|---|---|
@@ -40,13 +41,15 @@ go vet ./...
 go test -race -timeout 20m ./...
 ```
 
-Testovi vektora čitaju `vektori-zice.json` i `vektori-knjige.json` iz
-mape `vektori` u korijenu repozitorija.
+Testovi vektora čitaju `vektori-zice.json`, `vektori-knjige.json` i
+`vektori-vremena-zapisa.json` iz mape `vektori` u korijenu repozitorija.
 
-Vektore knjige piše `TestVektoriKnjige`:
+Vektore knjige piše `TestVektoriKnjige`, a vektore vremena u zapisu
+`TestVektoriVremenaZapisa`:
 
 ```sh
 SYNCNET_VEKTORI_PISI=1 go test ./sync -run TestVektoriKnjige
+SYNCNET_VEKTORI_PISI=1 go test ./ledger -run TestVektoriVremenaZapisa
 ```
 
 Bez `-run` ista varijabla iznova zapiše i vektore žice.

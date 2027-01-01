@@ -19,39 +19,46 @@ import (
 // računalo inače ne bi dobilo nikad. Zove se pri pokretanju, iza
 // PostaviStrogePotpise; uzima bravu upisa, pa smije i dok razmjena radi.
 //
-// Verzije otprije 0.0.70 nemaju vrijeme primanja, pa se ne zna tko ih je
-// napisao: ovo računalo, isto ime prije ponovne instalacije s drugim
-// ključem, ili drugi član koji ih je podmetnuo pod ovo ime (do 0.0.69 to
-// je prolazilo). Ovdje se isključuje samo drugi ključ: kad pod ovim imenom
-// postoji članstvo s drugim ključem (drugiKljucPodImenom), ostaju bez
-// potpisa. Podmetnuta verzija se ne da razlikovati od vlastite. Ako je
-// takva u knjizi, naknadni potpis je potpiše ključem ovog računala i
-// primatelji je onda primaju kao provjerenu. Zato se svaka takva potpisana
-// verzija zapiše u dnevnik, da se može pregledati.
+// Potpisuju se samo verzije bez vremena primanja: one otprije 0.0.70 i one
+// koje je ovo računalo poslije upisalo bez potpisa, na primjer naredbom
+// pokrenutom bez datoteke ključa. Za starije se iz knjige ne vidi tko ih je
+// napisao. Zato bez potpisa ostaju sve kad pod ovim imenom postoji članstvo
+// s drugim ključem (drugiKljucPodImenom) ili kad se članstva ne daju
+// pročitati. Bez potpisa ostaju i vlastite verzije koje su bez ključa
+// upisala izdanja 0.0.70–0.0.92, jer su im upisivala i vrijeme primanja.
+// Svaka naknadno potpisana verzija zapiše se u dnevnik, da se može
+// pregledati. Zapiše se i koliko je zapisa ostalo bez potpisa.
 func (s *Service) PotpisiVlastiteStare(ctx context.Context) (int, error) {
 	entiteti := slices.Sorted(maps.Keys(s.strogiEntiteti))
 	if len(entiteti) == 0 {
 		return 0, nil
 	}
-	drugi, err := s.drugiKljucPodImenom(ctx)
-	if err != nil {
-		// bez članstava stare se ne potpisuju, a novije vlastite da
-		err = fmt.Errorf("članstva ovog računala ne daju se pročitati, verzije otprije 0.0.70 ostaju bez potpisa: %w", err)
-		drugi = true
-	}
-	var prijePrimanja func(ledger.Version)
-	if !drugi {
-		prijePrimanja = func(v ledger.Version) {
-			log.Printf("razmjena: naknadno potpisana verzija otprije 0.0.70 pod imenom ovog računala: %s/%s, verzija %s, napisana %s",
-				v.Entity, v.EntityID, v.VersionID, v.CreatedAt.UTC().Format("2006-01-02 15:04:05"))
-		}
-	}
 	if err := s.uzmiBravu(ctx); err != nil {
 		return 0, err
 	}
 	defer s.pustiBravu()
-	n, perr := s.rec.PotpisiVlastiteStare(ctx, entiteti, prijePrimanja)
-	return n, errors.Join(err, perr)
+	drugi, err := s.drugiKljucPodImenom(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("članstva ovog računala ne daju se pročitati, pa verzije upisane bez potpisa ostaju bez njega: %w", err)
+	}
+	if drugi {
+		return 0, s.javiBezPotpisa(ctx, entiteti, " Program ih ne potpisuje sam, jer pod istim imenom postoji članstvo s drugim ključem.")
+	}
+	n, err := s.rec.PotpisiVlastiteStare(ctx, entiteti, func(v ledger.Version) {
+		log.Printf("razmjena: naknadno potpisana verzija pod imenom ovog računala: %.80q/%.80q, verzija %.80q, napisana %s",
+			v.Entity, v.EntityID, v.VersionID, v.CreatedAt.UTC().Format("2006-01-02 15:04:05"))
+	})
+	return n, errors.Join(err, s.javiBezPotpisa(ctx, entiteti, ""))
+}
+
+// javiBezPotpisa zapiše u dnevnik koliko zapisa pod imenom ovog računala
+// nema potpis i što s njima napraviti; razlog se doda iza broja
+func (s *Service) javiBezPotpisa(ctx context.Context, entiteti []string, razlog string) error {
+	n, err := s.rec.BrojStarihBezPotpisa(ctx, entiteti)
+	if n > 0 {
+		log.Printf("razmjena: zapisi prava i mreže pod imenom ovog računala koji nemaju potpis: %d.%s Druga računala ih možda ne prime. Zapis se popravi kad ga na ovom računalu provjeriš i ponovno spremiš.", n, razlog)
+	}
+	return err
 }
 
 // drugiKljucPodImenom: postoji članstvo pod imenom ovog računala s drugim

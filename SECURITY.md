@@ -7,7 +7,8 @@ kod ne oslanjajte za ništa što mora biti sigurno.
 
 ## Podržane inačice
 
-Izdanja nema. Podržava se samo grana `main`, i ispravci idu samo u nju.
+Podržava se samo zadnje izdanje. Ispravci idu u granu `main` i u sljedeće
+izdanje.
 
 ## Prijava ranjivosti
 

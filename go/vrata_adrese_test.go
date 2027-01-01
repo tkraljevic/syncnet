@@ -235,8 +235,8 @@ func TestVrataPricuvaZaPoznateAdrese(t *testing.T) {
 	})
 }
 
-// Odbijanja na ulazu javljaju se jedno po jedno: dok se jedno zapisuje,
-// ostala se samo zatvore
+// Odbijanja na ulazu javljaju se jedno po jedno i bez čekanja: dok se jedno
+// zapisuje, ostala se broje i jave poslije
 func TestOdbijanjeNaUlazuJednoPoJedno(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		o := NovaOgrada()
@@ -258,7 +258,7 @@ func TestOdbijanjeNaUlazuJednoPoJedno(t *testing.T) {
 		synctest.Wait()
 		o.odbijNaUlazu()
 		synctest.Wait()
-		if n := javljeno.Load(); n != 2 {
+		if n := javljeno.Load(); n != 101 {
 			t.Errorf("nakon zapisa javljeno je %d", n)
 		}
 	})

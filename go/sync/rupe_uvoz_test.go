@@ -146,6 +146,34 @@ func TestRupeIzArhiveIPaketa(t *testing.T) {
 	}
 }
 
+// Arhiva bez tablice s rupama je arhiva starijeg programa. Kad redak o
+// rupama postoji, a ne da se pročitati, izvoznik ne jamči ni za što.
+func TestRupeIzArhiveKojeSeNeDajuProcitati(t *testing.T) {
+	verzije := []ledger.Version{v("ured", "ocitanja/16/2024", "c"), v("ured", "ocitanja/3/2024", "d")}
+	nesigurno := sveNesigurno(verzije)
+	for _, sl := range []struct {
+		ime   string
+		upiti []string
+		out   map[string]raspon
+	}{
+		{"bez tablice", []string{`DROP TABLE archive_meta`}, nil},
+		{"prazna vrijednost", []string{`DROP TABLE archive_meta`, `CREATE TABLE archive_meta (key TEXT, value TEXT)`,
+			`INSERT INTO archive_meta VALUES ('rupe', NULL)`}, nesigurno},
+		{"redak pukne pri čitanju", []string{`DROP TABLE archive_meta`, `CREATE TABLE archive_meta (key TEXT PRIMARY KEY, izvor TEXT)`,
+			`INSERT INTO archive_meta VALUES ('rupe', '{')`, `ALTER TABLE archive_meta ADD COLUMN value TEXT AS (json(izvor))`}, nesigurno},
+	} {
+		baza := arhivaSRupama(t, nil)
+		for _, q := range sl.upiti {
+			if _, err := baza.Exec(q); err != nil {
+				t.Fatalf("%s: %v", sl.ime, err)
+			}
+		}
+		if got := rupeIzArhive(ctxRub, baza, verzije); fmt.Sprint(got) != fmt.Sprint(sl.out) || (sl.out == nil) != (got == nil) {
+			t.Errorf("%s: %v, treba %v", sl.ime, got, sl.out)
+		}
+	}
+}
+
 // kanonskiCop0038 je kanonski zapis manifesta kakav potpisuje i provjerava
 // čvor 0.0.38 (v0.0.38-alfa, c0162ca9), prepisan doslovno i zamrznut
 func kanonskiCop0038(m CopManifest) []byte {

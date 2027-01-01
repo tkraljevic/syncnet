@@ -91,7 +91,7 @@ func (s *Service) PustiBravu()                         { s.pustiBravu() }
 
 // RazgovoriZaRedom je krug razgovora s istim čvorom (SyncWith bez bilješke)
 func (s *Service) RazgovoriZaRedom(ctx context.Context, id string) (applied, sent, krugova int, err error) {
-	return s.razgovoriZaRedom(ctx, id)
+	return s.razgovoriZaRedom(ctx, id, make(chan struct{}, 1))
 }
 
 // SyncStates je ono što čvor zna o drugim čvorovima (peer_sync)

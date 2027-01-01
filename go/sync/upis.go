@@ -25,6 +25,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"sync"
 	"time"
 
@@ -98,18 +99,23 @@ func (s *Service) primijeni(ctx context.Context, verzije []ledger.Version) (appl
 // primijeniPodBravom upisuje verzije iz arhive ili COP paketa. Mreže tu
 // nema, pa bravu čeka koliko treba. Neispravne verzije preskoči kao i
 // razmjena (ranije je uvoz s njima padao), a vide se samo u
-// dnevniku. Uvezeno može biti ispod granice odbijenih drugih računala, pa
-// se uvoz broji (zabiljeziUvoz, granica_nakon_uvoza.go). Serija ponovno
-// provjerava potpise, a članstvo koje je u prvoj provjeri bilo u paketu
-// sad možda nije ni u seriji ni u knjizi. Za verzije koje zato čekaju
-// slozi (nil: nikad) složi promjenu rupa, koja se trajno zapiše prije
-// upisa serije, jer bi ih novija verzija istog ključa inače prešla.
-func (s *Service) primijeniPodBravom(ctx context.Context, verzije []ledger.Version, slozi func(serija, cekaju []ledger.Version) promjenaRupa) (int, error) {
+// dnevniku. Kad se članstva ne daju pročitati, od serije ne upiše ništa i
+// javi grešku (preskociPriUvozu). Uvezeno može biti ispod granice odbijenih
+// drugih računala, pa se uvoz broji (zabiljeziUvoz, granica_nakon_uvoza.go). Serija ponovno
+// provjerava potpise, i s članstvima iz ostalih serija (clanstva), koja sama
+// ne upisuje. Članstvo koje prvu provjeru nije prošlo nije među njima, a
+// možda ga nema ni u knjizi. Za verzije koje zato čekaju slozi (nil: nikad)
+// složi promjenu rupa, koja se trajno zapiše prije upisa serije, jer bi ih
+// novija verzija istog ključa inače prešla.
+func (s *Service) primijeniPodBravom(ctx context.Context, verzije []ledger.Version, slozi func(serija, cekaju []ledger.Version) promjenaRupa, clanstva ...ledger.Version) (int, error) {
 	if err := s.uzmiBravu(ctx); err != nil {
 		return 0, err
 	}
 	defer s.pustiBravu()
-	ispravne, _, cekaju := s.preskociNeispravne(ctx, prijem{put: "uvoz"}, verzije)
+	ispravne, _, cekaju, err := s.preskociPriUvozu(ctx, verzije, clanstva...)
+	if err != nil {
+		return 0, err
+	}
 	if slozi != nil && len(cekaju) > 0 {
 		p := slozi(ispravne, cekaju)
 		if err := s.promijeniRupe(ctx, &p, promjenaKljuca.prosiri); err != nil {
@@ -184,12 +190,41 @@ type prijem struct {
 	strogo bool
 }
 
+// PostaviPopravakNastanka zadaje vrste zapisa čija se primljena verzija s
+// vremenom nastanka izvan godina od 1. do 9999. ne odbija, nego ulazi s
+// vremenom iz oznake i bez potpisa (ledger.SNastankomIzOznake). Bez poziva se
+// svaka takva odbija. Zove se prije prve razmjene. Aplikacija iste vrste
+// popravi i u knjizi (ledger.Recorder.PopraviNastanak), a zadaje ih svako
+// izdanje koje vrstu poznaje: inače računala nemaju isto. Kad vrstu doda
+// poslije, mora i proširiti pravilo čuvanja (StanjePravila.ProsirenoOd), da se
+// traži i ono što je računalo dotad odbilo.
+func (s *Service) PostaviPopravakNastanka(entiteti ...string) {
+	m := make(map[string]bool, len(entiteti))
+	for _, e := range entiteti {
+		m[e] = true
+	}
+	s.popravljivNastanak = m
+}
+
+// zaKnjigu je primljena verzija onakva kakva ide u knjigu, i je li joj zato
+// popravljeno vrijeme nastanka (PostaviPopravakNastanka)
+func (s *Service) zaKnjigu(v ledger.Version) (ledger.Version, bool) {
+	if !s.popravljivNastanak[v.Entity] {
+		return v, false
+	}
+	return ledger.SNastankomIzOznake(v)
+}
+
 // preskociNeispravne izostavi primljene verzije koje knjiga ovog računala
 // ne prima (ledger.ProvjeriPrimljenu): bez oznake, entiteta ili
 // identifikatora zapisa, s oznakom koja nije ispravnog oblika, sa znakom |
-// u imenu autora ili kanala, s vremenom predaleko u budućnosti, ili s
-// imenom ovog računala i vremenom ispred njegova sata. Zatim izostavi one
-// čiji potpis autora ne prolazi (provjeraPotpisa). Ostale prođu, a
+// u imenu autora ili kanala, s vremenom nastanka izvan godina od 1. do
+// 9999. (osim kad se ono popravlja, zaKnjigu), s oznakom predaleko u
+// budućnosti, ili s imenom ovog računala i oznakom ispred njegova sata. Zatim
+// izostavi one čiji potpis autora ne prolazi (provjeraPotpisa). Potpis se
+// gleda nad verzijom kakva je stigla, a popravljena uz to mora proći i kao
+// verzija bez potpisa: isto kao kad je već popravljena stigne preko drugog
+// računala. Ostale prođu, a
 // razgovor zbog njih ne staje. Neispravnu zapiše u dnevnik jednom po
 // verziji, s putem kojim je stigla i razlogom; verzije preskočene samo
 // zbog vremena zapiše jednim retkom po autoru (zabiljeziKasne), jer ih uz
@@ -199,28 +234,80 @@ type prijem struct {
 // samo ispravne: zbog jedne neispravne pala bi za cijeli paket. Sadržaj ne
 // ide u dnevnik, a autor je pod navodnicima jer ga piše druga strana. To
 // nisu neispravne verzije iz vlastite knjige (zabiljeziNeispravne), pa se
-// ne broje na ploči. Vraća i verzije s krivim potpisom: one su odbijene
-// zauvijek (granica odbijenih) i broje se u zapisu odbijenog. Vraća i
-// verzije koje čekaju: novija verzija istog ključa granicu knjige prijeđe
-// preko njih, pa ih pozivatelj, kad to zaCekanje pusti, trajno upiše u
-// trazi (rupe.go), a sljedeće razmjene ih traže popunom.
+// ne broje na ploči. Vraća i verzije koje su odbijene zauvijek: s krivim
+// potpisom ili s vremenom nastanka koje se ne da upisati. One idu u granicu
+// odbijenih i u rupe, i broje se u zapisu odbijenog. Vraća i verzije koje
+// čekaju: novija verzija istog ključa granicu knjige prijeđe preko njih, pa
+// ih pozivatelj, kad to zaCekanje pusti, trajno upiše u trazi (rupe.go), a
+// sljedeće razmjene ih traže popunom.
 func (s *Service) preskociNeispravne(ctx context.Context, pr prijem, verzije []ledger.Version) (ispravne, krive, cekaju []ledger.Version) {
-	sada := ledger.Sada()
 	potpisi := s.novaProvjeraPotpisa(ctx, verzije, pr.strogo)
+	r := s.razvrstaj(pr, potpisi, verzije)
+	if potpisi.kvar != nil {
+		log.Printf("razmjena: članstva za provjeru potpisa ne daju se pročitati, potpisane verzije čekaju: %v", potpisi.kvar)
+	}
+	s.zabiljeziRazvrstano(ctx, pr, r)
+	return r.ispravne, r.krive, r.zaRupe
+}
+
+// errPodaciMreze: potpisi u datoteci ne daju se provjeriti, jer se članstva ne
+// daju pročitati iz baze, a iz datoteke još ništa nije uvezeno
+var errPodaciMreze = errors.New("podaci mreže trenutačno se ne daju pročitati, pa ništa nije uvezeno. Pokušaj ponovno")
+
+// errDioUvezen: isto, ali usred uvoza, kad je dio zapisa već u knjizi
+var errDioUvezen = errors.New("podaci mreže usred uvoza više se nisu dali pročitati, pa je upisan samo dio. Uvezi istu datoteku ponovno da se upiše i ostatak")
+
+// preskociPriUvozu je preskociNeispravne za uvoz datoteke. Kad se članstva ne
+// daju pročitati, uvoz stane: datoteka neće sama stići opet kao razmjena, a
+// korisnik bi inače vidio da u njoj nema ništa novo. Zato ih čita odmah, a ne
+// tek kad naiđe na potpisanu verziju. Računalo izvan mreže članstava nema, i to
+// nije greška. clanstva su članstva iz drugih serija istog uvoza, samo za
+// provjeru potpisa.
+func (s *Service) preskociPriUvozu(ctx context.Context, verzije []ledger.Version, clanstva ...ledger.Version) (ispravne, krive, cekaju []ledger.Version, err error) {
+	pr := prijem{put: "uvoz"}
+	potpisi := s.novaProvjeraPotpisa(ctx, slices.Concat(verzije, clanstva), pr.strogo)
+	if potpisi.poznata(); potpisi.kvar != nil {
+		return nil, nil, nil, podaciMrezeNecitljivi(potpisi.kvar)
+	}
+	r := s.razvrstaj(pr, potpisi, verzije)
+	s.zabiljeziRazvrstano(ctx, pr, r)
+	return r.ispravne, r.krive, r.zaRupe, nil
+}
+
+// podaciMrezeNecitljivi zapiše uzrok u dnevnik, a korisniku vrati poruku bez njega
+func podaciMrezeNecitljivi(uzrok error) error {
+	log.Printf("uvoz: članstva se ne daju pročitati: %v", uzrok)
+	return errPodaciMreze
+}
+
+// razvrstaj provjeri verzije jednu po jednu. Kad se članstva ne daju
+// pročitati (potpisi.kvar), potpisane verzije tuđih autora su među onima koje
+// čekaju.
+func (s *Service) razvrstaj(pr prijem, potpisi *provjeraPotpisa, verzije []ledger.Version) razvrstano {
+	sada := ledger.Sada()
 	r := razvrstano{s: s, put: pr.put, ispravne: make([]ledger.Version, 0, len(verzije))}
-	for _, v := range verzije {
+	for _, stigla := range verzije {
+		v, popravljena := s.zaKnjigu(stigla)
 		zasto := ledger.ProvjeriPrimljenu(v, s.node.ID, sada)
 		if zasto == nil {
+			zasto = potpisi.provjeri(stigla)
+		}
+		if zasto == nil && popravljena {
 			zasto = potpisi.provjeri(v)
 		}
 		r.dodaj(v, zasto)
 	}
+	return r
+}
+
+// zabiljeziRazvrstano zapiše u dnevnik verzije koje čekaju, a krive pribroji
+// zapisu odbijenog
+func (s *Service) zabiljeziRazvrstano(ctx context.Context, pr prijem, r razvrstano) {
 	s.zabiljeziKasne(pr.put, r.kasne)
 	s.zabiljeziCekaju(pr.put, r.cekaju)
-	if len(r.krive) > 0 {
-		s.zabiljeziOdbijenoBroj(ctx, VrstaVerzija, "", RazlogKrivPotpis, s.imeKljuca(pr.od), len(r.krive))
+	for razlog, broj := range r.brojKrivih {
+		s.zabiljeziOdbijenoBroj(ctx, VrstaVerzija, "", razlog, s.imeKljuca(pr.od), broj)
 	}
-	return r.ispravne, r.krive, r.zaRupe
 }
 
 // razvrstano su primljene verzije po tome zašto ne ulaze u knjigu
@@ -228,6 +315,7 @@ type razvrstano struct {
 	s               *Service
 	put             string
 	ispravne, krive []ledger.Version
+	brojKrivih      map[string]int   // po razlogu u zapisu odbijenog (razlogZauvijek)
 	zaRupe          []ledger.Version // verzije koje čekaju, za zapis rupa (zaCekanje)
 	kasne, cekaju   kasneVerzije     // za dnevnik
 }
@@ -244,10 +332,28 @@ func (r *razvrstano) dodaj(v ledger.Version, zasto error) {
 		r.zaRupe = append(r.zaRupe, v)
 	default:
 		r.s.zabiljeziPreskocenu(r.put, v, zasto)
-		if errors.Is(zasto, errKrivPotpis) {
+		if razlog := razlogZauvijek(zasto); razlog != "" {
 			r.krive = append(r.krive, v)
+			if r.brojKrivih == nil {
+				r.brojKrivih = map[string]int{}
+			}
+			r.brojKrivih[razlog]++
 		}
 	}
+}
+
+// razlogZauvijek je razlog u zapisu odbijenog za verziju ispravne oznake
+// koju ovo računalo neće primiti nikad; prazno za svaki drugi
+func razlogZauvijek(zasto error) string {
+	switch {
+	case errors.Is(zasto, errKrivPotpis):
+		return RazlogKrivPotpis
+	case errors.Is(zasto, ledger.ErrVrijemeIzvan):
+		return RazlogVrijemeIzvan
+	case errors.Is(zasto, ledger.ErrZapisIspredOznake):
+		return RazlogZapisIspred
+	}
+	return ""
 }
 
 // najvisePreskocenih je koliko različitih primljenih neispravnih verzija

@@ -276,6 +276,7 @@ func razlikaZapisa(ocekivano, dobiveno []string) string {
 // zapis razgovora s ishodom
 func snimiTijek(t *testing.T, s, drugi *Service, r razgovor) []string {
 	t.Helper()
+	s.satGranice = func() time.Time { return time.Time{} } // zapis poruka ne ovisi o satu
 	ctx, otkazi := context.WithTimeout(ctxRub, 30*time.Second)
 	defer otkazi()
 	ctxCvora, prekini := context.WithCancel(ctx)
@@ -1157,8 +1158,8 @@ func TestTijekRazgovoraGreskaBaze(t *testing.T) {
 	}
 	// granica se čita, a delta ne: knjiga ima samo stupce granice
 	samoGranica := izvrsi(`ALTER TABLE record_versions RENAME TO knjiga_skrivena`,
-		`CREATE TABLE record_versions (version_id TEXT, node_id TEXT, channel TEXT)`,
-		`INSERT INTO record_versions VALUES ('`+tijekV1+`', 'laptop-a', 'ocitanja/16/2026')`)
+		`CREATE TABLE record_versions (version_id TEXT, node_id TEXT, channel TEXT, created_at TEXT)`,
+		`INSERT INTO record_versions VALUES ('`+tijekV1+`', 'laptop-a', 'ocitanja/16/2026', '2026-10-18')`)
 	vratiCijelu := izvrsi(`DROP TABLE record_versions`, `ALTER TABLE knjiga_skrivena RENAME TO record_versions`)
 	greskaKnjige := "ishod applied=0 sent=0 err=SQL logic error: no such table: record_versions (1)"
 	greskaDelte := "ishod applied=0 sent=0 err=greška pri čitanju verzija: SQL logic error: no such column: entity (1)"

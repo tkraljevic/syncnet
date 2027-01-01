@@ -1,0 +1,162 @@
+{
+  "ulaz": {
+    "sada": "2025-10-09T08:53:20Z",
+    "vrsta": "proba",
+    "polje": "kad",
+    "najviseUnaprijedMs": 300000
+  },
+  "primjeri": [
+    {
+      "opis": "vrijeme zapisa prije oznake",
+      "version_id": "0199c306-6400-7000-8000-000000000001",
+      "entity": "proba",
+      "archived": false,
+      "payload": "{\"kad\":\"2025-10-08T08:52:20Z\"}",
+      "ishod": "prima"
+    },
+    {
+      "opis": "isto vrijeme",
+      "version_id": "0199c306-6400-7000-8000-000000000002",
+      "entity": "proba",
+      "archived": false,
+      "payload": "{\"kad\":\"2025-10-08T08:53:20Z\"}",
+      "ishod": "prima"
+    },
+    {
+      "opis": "točno pet minuta ispred oznake",
+      "version_id": "0199c306-6400-7000-8000-000000000003",
+      "entity": "proba",
+      "archived": false,
+      "payload": "{\"kad\":\"2025-10-08T08:58:20Z\"}",
+      "ishod": "prima"
+    },
+    {
+      "opis": "pet minuta i nanosekunda ispred oznake",
+      "version_id": "0199c306-6400-7000-8000-000000000004",
+      "entity": "proba",
+      "archived": false,
+      "payload": "{\"kad\":\"2025-10-08T08:58:20.000000001Z\"}",
+      "ishod": "zapis-ispred"
+    },
+    {
+      "opis": "pet minuta i milisekunda ispred oznake",
+      "version_id": "0199c306-6400-7000-8000-000000000005",
+      "entity": "proba",
+      "archived": false,
+      "payload": "{\"kad\":\"2025-10-08T08:58:20.001Z\"}",
+      "ishod": "zapis-ispred"
+    },
+    {
+      "opis": "dva sata ispred oznake, a prije sata primatelja",
+      "version_id": "0199c306-6400-7000-8000-000000000006",
+      "entity": "proba",
+      "archived": false,
+      "payload": "{\"kad\":\"2025-10-08T10:53:20Z\"}",
+      "ishod": "zapis-ispred"
+    },
+    {
+      "opis": "godinu ispred oznake",
+      "version_id": "0199c306-6400-7000-8000-000000000007",
+      "entity": "proba",
+      "archived": false,
+      "payload": "{\"kad\":\"2026-10-08T08:53:20Z\"}",
+      "ishod": "zapis-ispred"
+    },
+    {
+      "opis": "točno pet minuta ispred, u drugoj zoni",
+      "version_id": "0199c306-6400-7000-8000-000000000008",
+      "entity": "proba",
+      "archived": false,
+      "payload": "{\"kad\":\"2025-10-08T14:28:20+05:30\"}",
+      "ishod": "prima"
+    },
+    {
+      "opis": "pet minuta i sekunda ispred, u drugoj zoni",
+      "version_id": "0199c306-6400-7000-8000-000000000009",
+      "entity": "proba",
+      "archived": false,
+      "payload": "{\"kad\":\"2025-10-08T03:58:21-05:00\"}",
+      "ishod": "zapis-ispred"
+    },
+    {
+      "opis": "godina 9999 u svojoj zoni, 10000 u UTC-u",
+      "version_id": "0199c306-6400-7000-8000-00000000000a",
+      "entity": "proba",
+      "archived": false,
+      "payload": "{\"kad\":\"9999-12-31T23:30:00-05:00\"}",
+      "ishod": "zapis-ispred"
+    },
+    {
+      "opis": "godina 0",
+      "version_id": "0199c306-6400-7000-8000-00000000000b",
+      "entity": "proba",
+      "archived": false,
+      "payload": "{\"kad\":\"0000-06-01T00:00:00Z\"}",
+      "ishod": "prima"
+    },
+    {
+      "opis": "bez vremena",
+      "version_id": "0199c306-6400-7000-8000-00000000000c",
+      "entity": "proba",
+      "archived": false,
+      "payload": "{\"naziv\":\"a\"}",
+      "ishod": "prima"
+    },
+    {
+      "opis": "vrijeme je null",
+      "version_id": "0199c306-6400-7000-8000-00000000000d",
+      "entity": "proba",
+      "archived": false,
+      "payload": "{\"kad\":null}",
+      "ishod": "prima"
+    },
+    {
+      "opis": "vrijeme je broj",
+      "version_id": "0199c306-6400-7000-8000-00000000000e",
+      "entity": "proba",
+      "archived": false,
+      "payload": "{\"kad\":4102444800}",
+      "ishod": "prima"
+    },
+    {
+      "opis": "tekst koji nije vrijeme",
+      "version_id": "0199c306-6400-7000-8000-00000000000f",
+      "entity": "proba",
+      "archived": false,
+      "payload": "{\"kad\":\"2100-01-01\"}",
+      "ishod": "prima"
+    },
+    {
+      "opis": "sadržaj nije objekt",
+      "version_id": "0199c306-6400-7000-8000-000000000010",
+      "entity": "proba",
+      "archived": false,
+      "payload": "[\"2100-01-01T00:00:00Z\"]",
+      "ishod": "prima"
+    },
+    {
+      "opis": "vrsta kojoj vrijeme nije zadano",
+      "version_id": "0199c306-6400-7000-8000-000000000011",
+      "entity": "stavke",
+      "archived": false,
+      "payload": "{\"kad\":\"2026-10-08T08:53:20Z\"}",
+      "ishod": "prima"
+    },
+    {
+      "opis": "vrsta istog imena s velikim slovom",
+      "version_id": "0199c306-6400-7000-8000-000000000012",
+      "entity": "Proba",
+      "archived": false,
+      "payload": "{\"kad\":\"2026-10-08T08:53:20Z\"}",
+      "ishod": "prima"
+    },
+    {
+      "opis": "uklonjen zapis, sat ispred oznake",
+      "version_id": "0199c306-6400-7000-8000-0000000000ff",
+      "entity": "proba",
+      "archived": true,
+      "payload": "{\"kad\":\"2025-10-08T09:53:20Z\"}",
+      "ishod": "zapis-ispred"
+    }
+  ]
+}

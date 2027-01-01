@@ -117,6 +117,8 @@ mod tests {
         ),
         ("frontier", CONVERSATION_TEST),
         ("frontierBezZnanja", CONVERSATION_TEST),
+        ("frontierSaSatom", CONVERSATION_TEST),
+        ("frontierNemoguciSat", CONVERSATION_TEST),
         ("granicaOdbijenih", CONVERSATION_TEST),
         ("rupe", CONVERSATION_TEST),
         ("delta", CONVERSATION_TEST),

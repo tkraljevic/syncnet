@@ -22,20 +22,20 @@ const serijaStarih = 500
 // kao pri upisu. U redak se upišu samo potpis i ključ, i to samo dok su
 // prazni (uvjet na prazan potpis u UPDATE). Zapis se ne dira.
 //
-// Ne potpisuje retke pod imenom ovog računala koje je primilo od drugih.
-// Od 0.0.70 to se zna: vlastitoj verziji upis stavi primljeno = created_at
-// (upisiVlastitu), a primljenoj vrijeme primanja (Apply). Zato ostaje bez
-// potpisa i vlastita stara verzija koja se vratila razmjenom nakon što je
-// baza ovog računala izgubljena pod 0.0.70 ili novijim, i kad je ključ isti.
+// Potpisuju se samo verzije bez vremena primanja (primljeno IS NULL): one
+// otprije 0.0.70, kad stupca nije bilo, one koje je ovo računalo poslije
+// upisalo bez potpisa (upisiVlastitu) i vlastite kojima je popravljeno
+// vrijeme nastanka (PopraviNastanak). Verzija s vremenom primanja ostaje
+// kakva jest: ili je već potpisana, ili je stigla od drugih (Apply). Tako
+// bez potpisa ostaje i vlastita verzija koja se vratila razmjenom nakon
+// gubitka baze, i kad je ključ isti. Izdanja 0.0.70–0.0.92 vlastitoj su
+// verziji bez potpisa upisivala i vrijeme primanja (jednako vremenu
+// nastanka), pa i ona ostaje bez potpisa.
 //
-// Verzije otprije 0.0.70 nemaju primljeno, pa se iz knjige ne vidi tko ih
-// je napisao. Mogle su nastati ovdje, vratiti se nakon ponovne instalacije
-// (možda pod drugim ključem), ili ih je podmetnuo drugi član: do 0.0.69
-// računalo je od svakoga primalo stariju verziju pod svojim imenom, a i
-// uvoz .cop i .db je prima. Naknadni potpis podmetnutu verziju pretvori u
-// verziju potpisanu ključem ovog računala. Zato se potpisuju samo kad je
-// zadano prijePrimanja. Ono se poziva za svaku takvu potpisanu verziju, da
-// se može zapisati i pregledati. Pozivatelj odlučuje smije li ih potpisati.
+// Za verziju otprije 0.0.70 iz knjige se ne vidi tko ju je napisao, pa o
+// potpisu odlučuje pozivatelj. Bez prijePrimanja se ne potpisuje ništa.
+// Inače se prijePrimanja poziva za svaku potpisanu verziju, da se može
+// zapisati i pregledati.
 //
 // Preskače i retke koje razmjena ne bi primila (ProvjeriPrimljenu: oblik
 // oznake, znak | u imenu ili kanalu, vrijeme ispred sata). Redak koji se ne
@@ -43,7 +43,7 @@ const serijaStarih = 500
 // potpišu. Drugi poziv ne radi ništa, a bez potpisnika ne radi ništa ni
 // prvi. Vraća koliko je redaka potpisano.
 func (r *Recorder) PotpisiVlastiteStare(ctx context.Context, entiteti []string, prijePrimanja func(Version)) (int, error) {
-	if r.potpisnik.Load() == nil || len(entiteti) == 0 {
+	if r.potpisnik.Load() == nil || len(entiteti) == 0 || prijePrimanja == nil {
 		return 0, nil
 	}
 	sada := Sada()
@@ -81,7 +81,7 @@ type serijaPotpisa struct {
 
 // potpisiSeriju potpiše jednu seriju starih vlastitih verzija iza oznake
 // od, u jednoj transakciji. prijePrimanja se zove tek nakon upisa, za svaku
-// potpisanu verziju bez vremena primanja.
+// potpisanu verziju.
 func (r *Recorder) potpisiSeriju(ctx context.Context, entiteti []string, prijePrimanja func(Version), od string, sada time.Time) (serijaPotpisa, error) {
 	var s serijaPotpisa
 	tx, err := r.db.BeginTx(ctx, nil)
@@ -90,7 +90,7 @@ func (r *Recorder) potpisiSeriju(ctx context.Context, entiteti []string, prijePr
 	}
 	defer tx.Rollback()
 
-	serija, bezPrimanja, err := r.citajStare(ctx, tx, entiteti, prijePrimanja != nil, od)
+	serija, err := r.citajStare(ctx, tx, entiteti, od)
 	if err != nil {
 		return s, err
 	}
@@ -102,52 +102,75 @@ func (r *Recorder) potpisiSeriju(ctx context.Context, entiteti []string, prijePr
 		return s, err
 	}
 	for _, v := range potpisane {
-		if bezPrimanja[v.VersionID] {
-			prijePrimanja(v)
-		}
+		prijePrimanja(v)
 	}
 	s.procitano, s.potpisano = len(serija), len(potpisane)
 	return s, nil
 }
 
-// citajStare pročita jednu seriju nepotpisanih vlastitih verzija zadanih
-// entiteta iza oznake od. Verzije bez vremena primanja čita samo uz
-// iBezPrimanja, a u mapi uz oznaku javi koja je takva.
-func (r *Recorder) citajStare(ctx context.Context, tx *sql.Tx, entiteti []string, iBezPrimanja bool, od string) ([]Version, map[string]bool, error) {
-	primanje := `primljeno = created_at`
-	if iBezPrimanja {
-		primanje = `(primljeno = created_at OR primljeno IS NULL)`
+// BrojStarihBezPotpisa vraća koliko je zapisa zadanih entiteta kojima je
+// zadnja verzija napisana pod imenom ovog računala, a nema potpis: takav
+// zapis drugo računalo možda ne primi. Broji i verzije koje naknadni potpis
+// ne dira: one iz izdanja 0.0.70–0.0.92 (primljeno = created_at) i one koje
+// razmjena ne bi primila. Ne broji primljene od drugih ni obrisane zapise:
+// obrisani se ne može ponovno spremiti. Zapis se prestane brojati kad dobije
+// noviju verziju. Verzija čije se vrijeme nastanka ne da pročitati ne broji
+// se, jer je ni naknadni potpis ne bi popravio, i nije zadnja (UvjetVremena).
+// Bez potpisnika vraća nulu.
+func (r *Recorder) BrojStarihBezPotpisa(ctx context.Context, entiteti []string) (n int, err error) {
+	if r.potpisnik.Load() == nil || len(entiteti) == 0 {
+		return 0, nil
 	}
 	args := []any{r.nodeID}
 	for _, e := range entiteti {
 		args = append(args, e)
 	}
-	args = append(args, od, serijaStarih)
-	rows, err := tx.QueryContext(ctx, `SELECT `+columns+`, primljeno IS NULL FROM record_versions
-		WHERE node_id = ? AND potpis = '' AND kljuc_autora = ''
-		AND entity IN (?`+strings.Repeat(",?", len(entiteti)-1)+`)
-		AND `+primanje+` AND version_id > ?
-		ORDER BY version_id LIMIT ?`, args...)
-	if err != nil {
-		return nil, nil, fmt.Errorf("čitanje starih vlastitih verzija: %w", err)
+	if err := r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM record_versions v
+		WHERE v.node_id = ? AND v.archived = 0 AND v.potpis = '' AND v.kljuc_autora = ''
+		AND (v.primljeno IS NULL OR v.primljeno = v.created_at)
+		AND v.entity IN (?`+strings.Repeat(",?", len(entiteti)-1)+`)
+		AND NOT EXISTS (SELECT 1 FROM record_versions n
+			WHERE n.entity = v.entity AND n.entity_id = v.entity_id AND n.version_id > v.version_id
+			AND `+UvjetVremena("n.created_at")+`)
+		AND `+UvjetVremena("v.created_at"), args...).Scan(&n); err != nil {
+		return 0, fmt.Errorf("brojanje vlastitih zapisa bez potpisa: %w", err)
 	}
+	return n, nil
+}
+
+// uvjetStarih je SQL uvjet s argumentima za nepotpisane vlastite verzije
+// zadanih entiteta bez vremena primanja; entiteta mora biti barem jedan.
+// Verziju čije se vrijeme nastanka ne da pročitati izostavi: razmjena je ne
+// prima ni potpisanu.
+func (r *Recorder) uvjetStarih(entiteti []string) (string, []any) {
+	args := []any{r.nodeID}
+	for _, e := range entiteti {
+		args = append(args, e)
+	}
+	return `node_id = ? AND potpis = '' AND kljuc_autora = '' AND primljeno IS NULL
+		AND entity IN (?` + strings.Repeat(",?", len(entiteti)-1) + `) AND NOT ` + izvanGodina, args
+}
+
+// citajStare pročita jednu seriju nepotpisanih vlastitih verzija zadanih
+// entiteta bez vremena primanja, iza oznake od
+func (r *Recorder) citajStare(ctx context.Context, tx *sql.Tx, entiteti []string, od string) ([]Version, error) {
+	uvjet, args := r.uvjetStarih(entiteti)
+	rows, err := tx.QueryContext(ctx, `SELECT `+columns+` FROM record_versions
+		WHERE `+uvjet+` AND version_id > ?
+		ORDER BY version_id LIMIT ?`, append(args, od, serijaStarih)...)
+	if err != nil {
+		return nil, fmt.Errorf("čitanje starih vlastitih verzija: %w", err)
+	}
+	defer rows.Close()
 	var serija []Version
-	bezPrimanja := map[string]bool{}
 	for rows.Next() {
-		var bez bool
-		v, err := procitajVerziju(rows, &bez)
+		v, err := procitajVerziju(rows)
 		if err != nil {
-			rows.Close()
-			return nil, nil, err
+			return nil, err
 		}
 		serija = append(serija, v)
-		bezPrimanja[v.VersionID] = bez
 	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return nil, nil, err
-	}
-	return serija, bezPrimanja, nil
+	return serija, rows.Err()
 }
 
 // upisiPotpiseStarih potpiše i u tx upiše potpis svake verzije serije koju
@@ -185,7 +208,7 @@ func (r *Recorder) upisiPotpiseStarih(ctx context.Context, tx *sql.Tx, serija []
 func (r *Recorder) potpisiStaru(v Version) (string, string, error) {
 	potpis, kljuc, err := r.potpisi(v)
 	if err == nil && (potpis == "" || kljuc == "") {
-		err = fmt.Errorf("potpis verzije %s/%s je prazan", v.Entity, v.EntityID)
+		err = fmt.Errorf("potpis verzije %.80q/%.80q je prazan", v.Entity, v.EntityID)
 	}
 	return potpis, kljuc, err
 }

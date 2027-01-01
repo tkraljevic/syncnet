@@ -8,6 +8,11 @@ Svi izostavljeni testovi su iz paketa `sync` (u goCOP-u `internal/peers`).
 Iz ostalih paketa (`syncnet`, `ledger`, `blobs`, `nettest`, `natsim`,
 `internal/adresabaze`, `internal/tailscale`) preneseni su svi testovi.
 
+Ove brojke i popis vrijede za taj commit. Izmjene do goCOP-a `v0.0.101-alfa`
+prenesene su poslije, sa svojim testovima ili s testovima napisanim ovdje.
+Od testova koji su u goCOP-u otad dodani ovdje nema još 38 iz `internal/peers`,
+6 iz `internal/ledger` i jednog iz `internal/razmjena`. Njih popis ne navodi.
+
 | | Datoteke | Testovi |
 |---|---|---|
 | `sync` u goCOP-u | 156 | 747 |

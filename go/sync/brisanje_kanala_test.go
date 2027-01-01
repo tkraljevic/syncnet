@@ -7,6 +7,8 @@ package sync
 // donijela.
 
 import (
+	"context"
+	"log"
 	"strings"
 	"testing"
 
@@ -164,8 +166,8 @@ func TestBrisanjeNezeljenihKanala(t *testing.T) {
 }
 
 // Dokument treba zapisu koji ostaje kad ga spominje vlastita verzija, a
-// zapis nakon brisanja ostaje: zadnja vlastita verzija je živa, a zadnja
-// verzija nije tuđe brisanje.
+// zapis nakon brisanja ostaje: zadnja vlastita verzija je živa, a zapis ne
+// dobiva vlastiti spomenik.
 func TestDokumentTrebaZapisuKojiOstaje(t *testing.T) {
 	s := rubniCvor(t, "laptop-a")
 	kanal := "prijave/16/2026"
@@ -191,6 +193,8 @@ func TestDokumentTrebaZapisuKojiOstaje(t *testing.T) {
 	upis(ured, "p-ureda", false, "fotografija-1")
 	upis(s.rec, "p-ured-ispravio", false, "fotografija-1")
 	upis(ured, "p-ured-ispravio", false, "fotografija-2")
+	// uredovo brisanje brisanje kanala ponovi vlastitim spomenikom
+	treba := s.trebaZapisuKojiOstaje(kanal, map[zapisKnjige]bool{{"prijave", "p-ured-obrisao"}: true})
 	for _, c := range []struct {
 		id, otisak string
 		treba      bool
@@ -204,12 +208,62 @@ func TestDokumentTrebaZapisuKojiOstaje(t *testing.T) {
 		{"p-ured-ispravio", "fotografija-2", false},
 		{"p-nema", "fotografija-1", false},
 	} {
-		if treba, err := s.trebaZapisuKojiOstaje(ctxRub, c.otisak, "prijave", c.id); err != nil || treba != c.treba {
+		if treba, err := treba(ctxRub, c.otisak, "prijave", c.id); err != nil || treba != c.treba {
 			t.Errorf("%s, %s: treba %v, %v", c.id, c.otisak, treba, err)
 		}
 	}
 	pokvariTablicu(t, s, "record_versions")
-	if _, err := s.trebaZapisuKojiOstaje(ctxRub, "fotografija-1", "prijave", "p-ziva"); err == nil {
+	if _, err := treba(ctxRub, "fotografija-1", "prijave", "p-ziva"); err == nil {
 		t.Error("provjera bez čitljive knjige")
+	}
+}
+
+// Pregled brisanja kanala kaže koliko je među verzijama koje odlaze
+// ispravaka koji se ne vide, a nitko ih nije pregledao
+func TestBrisanjeKanalaBrojiNepregledane(t *testing.T) {
+	s := rubniCvor(t, "cop-nepregledani")
+	probnoBrisanje(t, s)
+	kanal := "ocitanja/16/2020"
+	tudjaVerzija(t, s, kanal, "probni", "r1")
+	tudjaVerzija(t, s, kanal, "probni", "r1")
+	if b, err := s.PregledBrisanja(ctxRub, kanal); err != nil || b.Nepregledanih != 0 {
+		t.Fatalf("uredan kanal: %+v, %v", b, err)
+	}
+	// prva verzija piše da zamjenjuje drugu, kao kad je drugoj sat naprijed
+	if _, err := s.db.Exec(`UPDATE record_versions SET supersedes = (SELECT MAX(version_id) FROM record_versions WHERE channel = ?1)
+		WHERE channel = ?1 AND version_id = (SELECT MIN(version_id) FROM record_versions WHERE channel = ?1)`, kanal); err != nil {
+		t.Fatal(err)
+	}
+	if b := obrisiKanal(t, s, kanal); b.Nepregledanih != 1 || b.Verzija != 2 {
+		t.Errorf("brisanje: %+v, očekivano 2 verzije i 1 nepregledana", b)
+	}
+}
+
+// Zapis koji u knjizi nema nijednu verziju koja se da pročitati ne
+// zaustavlja vraćanje ostalih
+func TestObnovaVlastitihPreskaceZapisBezVerzije(t *testing.T) {
+	s := rubniCvor(t, "laptop-b")
+	vlastitaVerzija(t, s, "", "prijave", "p-losa")
+	necitljivoU(t, s, verzijeEntiteta(t, s, "prijave")[0].VersionID)
+	vlastitaVerzija(t, s, "", "prijave", "p-dobra")
+	var dnevnik strings.Builder
+	stari := log.Writer()
+	log.SetOutput(&dnevnik)
+	t.Cleanup(func() { log.SetOutput(stari) })
+	var vraceno []string
+	s.OnApplied(func(_ context.Context, verzije []ledger.Version) error {
+		for _, v := range verzije {
+			vraceno = append(vraceno, v.EntityID)
+		}
+		return nil
+	})
+	if err := s.obnoviVlastite(ctxRub, []zapisKnjige{{"prijave", "p-losa"}, {"prijave", "p-dobra"}}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(vraceno, ",") != "p-dobra" {
+		t.Errorf("vraćeno: %v", vraceno)
+	}
+	if d := dnevnik.String(); strings.Count(d, "\n") != 1 || !strings.Contains(d, "nisu vraćeni") || !strings.Contains(d, "map[prijave:1]") {
+		t.Errorf("dnevnik: %q", d)
 	}
 }

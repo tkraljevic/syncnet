@@ -11,6 +11,8 @@ pub mod go_quote;
 pub mod go_raw;
 pub mod go_text;
 pub mod go_time;
+pub mod received;
+pub mod record_time;
 pub mod signal;
 pub mod transfer_package;
 pub mod vectors;

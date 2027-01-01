@@ -27,6 +27,12 @@ package syncnet
 // pozvanome prije sinkra, ili adresa na kojoj QUIC nije uspio, javi se
 // ponovno u pokušaju koji slijedi.
 //
+// Prvi valjan paket smije stići i s adrese koja nije potpisani kandidat, jer
+// drugu stranu iza nekih NAT-ova vidi tek ovo računalo. Potpisani kandidat
+// zato ne gubi red: dok se čeka lokalni, zamijeni takvu adresu, a dok QUIC
+// ide na nju, zapamti se. Kad taj QUIC ne uspije, ili 2 s od početka još
+// traje, u istom pokušaju odmah kreće QUIC na zapamćenog kandidata.
+//
 // QUIC zove samo A (računalo s manjim ključem), a B čeka. B ne zna je li
 // A-ov poziv uspio dok veza ne stigne, pa vezu koja je stigla s pozdravom
 // ove sesije (DogadjajPrihvacen) prima u svakoj fazi u kojoj probijanje još
@@ -54,6 +60,7 @@ const (
 	trajanjeUdaraca  = 3 * time.Second
 	odgodaPokusaja   = time.Second // B u 2. pokušaju, A u 3.
 	prednostLokalnog = 500 * time.Millisecond
+	rokNepotpisane   = 2 * time.Second // QUIC na adresu izvan kandidata, kad se javi potpisani kandidat
 	rokOdziva        = 10 * time.Second
 	rokSinkra        = 5 * time.Second
 )
@@ -106,17 +113,18 @@ const (
 
 // Dogadjaj je jedan događaj, s trenutkom u kojem se dogodio
 type Dogadjaj struct {
-	Vrsta   VrstaDogadjaja
-	Sad     time.Time
-	Poruka  TijeloPoruke   // odziv i sinkro, provjereni
-	Adresa  netip.AddrPort // udarac
-	Lokalni bool           // udarac s lokalnog kandidata druge strane
-	Uspjeh  bool           // QUIC
+	Vrsta    VrstaDogadjaja
+	Sad      time.Time
+	Poruka   TijeloPoruke   // odziv i sinkro, provjereni
+	Adresa   netip.AddrPort // udarac
+	Kandidat bool           // udarac s potpisanog kandidata druge strane
+	Lokalni  bool           // udarac s lokalnog kandidata druge strane
+	Uspjeh   bool           // QUIC
 }
 
 // Dogadjaj je valjan paket kao događaj probijanja
 func (v Valjan) Dogadjaj() Dogadjaj {
-	return Dogadjaj{Vrsta: DogadjajUdarac, Sad: v.Kad, Adresa: v.Adresa, Lokalni: v.Lokalni}
+	return Dogadjaj{Vrsta: DogadjajUdarac, Sad: v.Kad, Adresa: v.Adresa, Kandidat: v.Kandidat, Lokalni: v.Lokalni}
 }
 
 // VrstaRadnje je ono što onaj tko vozi stroj treba napraviti
@@ -160,6 +168,9 @@ type Probijanje struct {
 	pocetak       time.Time // početak tekućeg pokušaja, bez odgode
 	rok           time.Time // kad faza ističe
 	javna         netip.AddrPort
+	kandidat      bool           // javna, odnosno adresa QUIC-a, je potpisani kandidat
+	quicOd        time.Time      // kad je krenuo QUIC
+	zapamcen      netip.AddrPort // potpisani kandidat koji se javio dok QUIC ide na drugu adresu
 }
 
 // NovoProbijanjePozivatelja je probijanje računala koje je u sad poslalo
@@ -215,7 +226,7 @@ var prijelazi = map[Faza]map[VrstaDogadjaja]prijelaz{
 	FazaCekaSinkro:  {DogadjajSat: poRoku(bezSinkra), DogadjajSinkro: naSinkro, DogadjajPrihvacen: naPrihvacen},
 	FazaUdara:       {DogadjajSat: poRoku(istekPokusaja), DogadjajSinkro: naSinkro, DogadjajUdarac: naUdarac, DogadjajPrihvacen: naPrihvacen},
 	FazaCekaLokalni: {DogadjajSat: poRoku(bezLokalnog), DogadjajSinkro: naSinkro, DogadjajUdarac: naLokalni, DogadjajPrihvacen: naPrihvacen},
-	FazaQUIC:        {DogadjajSat: poRoku(prekiniPokusaj), DogadjajSinkro: naSinkro, DogadjajQUIC: naQUIC, DogadjajPrihvacen: naPrihvacen},
+	FazaQUIC:        {DogadjajSat: poRoku(istekQUICa), DogadjajSinkro: naSinkro, DogadjajUdarac: naUdaracUzQUIC, DogadjajQUIC: naQUIC, DogadjajPrihvacen: naPrihvacen},
 }
 
 // Prijelaz je novo stanje i radnje nakon događaja d
@@ -325,36 +336,61 @@ func odgodaUdaraca(n int, a bool) time.Duration {
 // čeka se do 500 ms lokalni, kad ih druga strana nudi
 func naUdarac(p Probijanje, d Dogadjaj) (Probijanje, []Radnja) {
 	if d.Lokalni || !p.imaLokalnih {
-		return p.quic(d.Adresa)
+		return p.quic(d.Adresa, d.Kandidat, d.Sad)
 	}
-	p.Faza, p.javna = FazaCekaLokalni, d.Adresa
+	p.Faza, p.javna, p.kandidat = FazaCekaLokalni, d.Adresa, d.Kandidat
 	p.rok = najranije(d.Sad.Add(prednostLokalnog), p.krajPokusaja())
 	return p, nil
 }
 
-// naLokalni: dok se čeka lokalni, javni se ne gleda
+// naLokalni: dok se čeka lokalni, javni se ne gleda; jedino potpisani
+// kandidat zamijeni adresu koja to nije
 func naLokalni(p Probijanje, d Dogadjaj) (Probijanje, []Radnja) {
-	if !d.Lokalni {
-		return p, nil
+	if d.Lokalni {
+		return p.quic(d.Adresa, d.Kandidat, d.Sad)
 	}
-	return p.quic(d.Adresa)
+	if d.Kandidat && !p.kandidat {
+		p.javna, p.kandidat = d.Adresa, true
+	}
+	return p, nil
 }
 
 // bezLokalnog: lokalni nije stigao, pa QUIC ide javnim putem
-func bezLokalnog(p Probijanje, _ time.Time) (Probijanje, []Radnja) { return p.quic(p.javna) }
+func bezLokalnog(p Probijanje, sad time.Time) (Probijanje, []Radnja) {
+	return p.quic(p.javna, p.kandidat, sad)
+}
 
-func (p Probijanje) quic(a netip.AddrPort) (Probijanje, []Radnja) {
+// quic kreće na adresu a do kraja pokušaja; kandidat javlja je li a
+// potpisani kandidat druge strane
+func (p Probijanje) quic(a netip.AddrPort, kandidat bool, sad time.Time) (Probijanje, []Radnja) {
 	p.Faza, p.rok = FazaQUIC, p.krajPokusaja()
+	p.kandidat, p.quicOd, p.zapamcen = kandidat, sad, netip.AddrPort{}
 	return p, []Radnja{{Vrsta: RadnjaQUIC, Adresa: a}}
 }
 
-// naQUIC: uspjela veza završava probijanje; neuspjela vraća pokušaj na
+// naUdaracUzQUIC: dok QUIC ide na adresu koja nije potpisani kandidat,
+// zapamti se prvi potpisani kandidat koji se javi, a taj QUIC od tada
+// traje najviše rokNepotpisane od svog početka
+func naUdaracUzQUIC(p Probijanje, d Dogadjaj) (Probijanje, []Radnja) {
+	if p.kandidat || !d.Kandidat || p.zapamcen.IsValid() {
+		return p, nil
+	}
+	p.zapamcen = d.Adresa
+	p.rok = najranije(p.quicOd.Add(rokNepotpisane), p.krajPokusaja())
+	return p, nil
+}
+
+// naQUIC: uspjela veza završava probijanje. Nakon neuspjele QUIC odmah
+// kreće na zapamćenog kandidata, a kad ga nema, pokušaj se vraća na
 // udarce, pa QUIC kreće ponovno na valjan paket s adrese koja se u ovom
 // pokušaju još nije javila, a u idućem na bilo koju
 func naQUIC(p Probijanje, d Dogadjaj) (Probijanje, []Radnja) {
 	if d.Uspjeh {
 		p.Faza = FazaUspjeh
 		return p, []Radnja{{Vrsta: RadnjaStani}, {Vrsta: RadnjaKraj, Uspjeh: true}}
+	}
+	if p.zapamcen.IsValid() {
+		return p.quic(p.zapamcen, true, d.Sad)
 	}
 	p.Faza = FazaUdara
 	return p, nil
@@ -370,9 +406,16 @@ func naPrihvacen(p Probijanje, _ Dogadjaj) (Probijanje, []Radnja) {
 	return p, []Radnja{{Vrsta: RadnjaStani}, {Vrsta: RadnjaKraj, Uspjeh: true}}
 }
 
-// prekiniPokusaj: pokušaj je istekao dok je QUIC još trajao
-func prekiniPokusaj(p Probijanje, sad time.Time) (Probijanje, []Radnja) {
-	p, r := istekPokusaja(p, sad)
+// istekQUICa: QUIC još traje, a rok mu je prošao. Prije kraja pokušaja to
+// znači da čeka zapamćeni kandidat, pa QUIC kreće na njega; inače je
+// istekao i pokušaj.
+func istekQUICa(p Probijanje, sad time.Time) (Probijanje, []Radnja) {
+	var r []Radnja
+	if p.zapamcen.IsValid() && sad.Before(p.krajPokusaja()) {
+		p, r = p.quic(p.zapamcen, true, sad)
+	} else {
+		p, r = istekPokusaja(p, sad)
+	}
 	return p, append([]Radnja{{Vrsta: RadnjaPrekiniQUIC}}, r...)
 }
 

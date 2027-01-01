@@ -171,6 +171,12 @@ func TestZapisNovijeShemeSeNeUredjuje(t *testing.T) {
 	if _, err := rec.Archive(ctx, db, "shema_a", "z-1", stariZapis{}); !errors.Is(err, ErrNovijaShema) {
 		t.Errorf("ni arhivirati se ne smije: %v", err)
 	}
+	if err := rec.SmijePisati(ctx, db, "shema_a", "z-1"); !errors.Is(err, ErrNovijaShema) {
+		t.Errorf("provjera prije upisa ne kaže što i upis: %v", err)
+	}
+	if err := rec.SmijePisati(ctx, db, "shema_a", "nema-ga"); err != nil {
+		t.Errorf("zapis bez verzija smije se pisati: %v", err)
+	}
 	if len(javljeno) != 1 || javljeno[0].Shema != 3 {
 		t.Errorf("novost nije javljena: %+v", javljeno)
 	}
@@ -183,6 +189,9 @@ func TestZapisNovijeShemeSeNeUredjuje(t *testing.T) {
 		defer shemeMu.Unlock()
 		delete(sheme, "shema_a")
 	})
+	if err := rec.SmijePisati(ctx, db, "shema_a", "z-1"); err != nil {
+		t.Errorf("nakon nadogradnje smije se pisati: %v", err)
+	}
 	if _, err := rec.Record(ctx, db, "shema_a", "z-1", stariZapis{Naziv: "y"}); err != nil {
 		t.Fatal(err)
 	}

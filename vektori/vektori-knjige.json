@@ -1,7 +1,9 @@
 {
   "ulaz": {
     "ovajCvor": "racunalo-a",
-    "sada": "2025-10-09T08:53:20Z"
+    "sada": "2025-10-09T08:53:20Z",
+    "vrstaSVremenom": "odluke",
+    "poljeVremena": "kad"
   },
   "shema": {
     "tablica": "record_versions",
@@ -127,6 +129,16 @@
           "version_id"
         ],
         "uvjet": "",
+        "unique": false
+      },
+      {
+        "ime": "idx_versions_nestale",
+        "stupci": [
+          "entity",
+          "entity_id",
+          "version_id"
+        ],
+        "uvjet": "supersedes > version_id",
         "unique": false
       },
       {
@@ -414,6 +426,225 @@
       "node_id": "Racunalo-a",
       "channel": "primjer/7/2026",
       "ishod": "prima"
+    },
+    {
+      "opis": "nastala u godini 9999 u svojoj zoni, 10000 u UTC-u",
+      "version_id": "0199c82c-c000-7000-8000-000000000001",
+      "entity": "stavke",
+      "entity_id": "s-1",
+      "node_id": "racunalo-b",
+      "channel": "primjer/7/2026",
+      "ishod": "vrijeme-izvan",
+      "created_at": "9999-12-31T23:30:00-05:00"
+    },
+    {
+      "opis": "nastala zadnje sekunde godine 9999 u UTC-u",
+      "version_id": "0199c82c-c000-7000-8000-000000000001",
+      "entity": "stavke",
+      "entity_id": "s-1",
+      "node_id": "racunalo-b",
+      "channel": "primjer/7/2026",
+      "ishod": "prima",
+      "created_at": "9999-12-31T23:59:59Z"
+    },
+    {
+      "opis": "nastala u godini 1 u svojoj zoni, 0 u UTC-u",
+      "version_id": "0199c82c-c000-7000-8000-000000000001",
+      "entity": "stavke",
+      "entity_id": "s-1",
+      "node_id": "racunalo-b",
+      "channel": "primjer/7/2026",
+      "ishod": "vrijeme-izvan",
+      "created_at": "0001-01-01T00:10:00+05:00"
+    },
+    {
+      "opis": "nastala u godini 0",
+      "version_id": "0199c82c-c000-7000-8000-000000000001",
+      "entity": "stavke",
+      "entity_id": "s-1",
+      "node_id": "racunalo-b",
+      "channel": "primjer/7/2026",
+      "ishod": "vrijeme-izvan",
+      "created_at": "0000-06-01T00:00:00Z"
+    },
+    {
+      "opis": "nastala prve sekunde godine 1 u UTC-u",
+      "version_id": "0199c82c-c000-7000-8000-000000000001",
+      "entity": "stavke",
+      "entity_id": "s-1",
+      "node_id": "racunalo-b",
+      "channel": "primjer/7/2026",
+      "ishod": "prima",
+      "created_at": "0001-01-01T00:00:00Z"
+    },
+    {
+      "opis": "nastala prve sekunde godine 10000 u UTC-u",
+      "version_id": "0199c82c-c000-7000-8000-000000000001",
+      "entity": "stavke",
+      "entity_id": "s-1",
+      "node_id": "racunalo-b",
+      "channel": "primjer/7/2026",
+      "ishod": "vrijeme-izvan",
+      "created_at": "9999-12-31T19:00:00-05:00"
+    },
+    {
+      "opis": "nastala zadnje sekunde godine 0 u UTC-u",
+      "version_id": "0199c82c-c000-7000-8000-000000000001",
+      "entity": "stavke",
+      "entity_id": "s-1",
+      "node_id": "racunalo-b",
+      "channel": "primjer/7/2026",
+      "ishod": "vrijeme-izvan",
+      "created_at": "0000-12-31T23:59:59Z"
+    },
+    {
+      "opis": "znak | u autoru i nastala izvan godina",
+      "version_id": "0199c82c-c000-7000-8000-000000000001",
+      "entity": "stavke",
+      "entity_id": "s-1",
+      "node_id": "racunalo|b",
+      "channel": "primjer/7/2026",
+      "ishod": "oblik-autora",
+      "created_at": "0000-06-01T00:00:00Z"
+    },
+    {
+      "opis": "vlastita, unaprijed i nastala izvan godina",
+      "version_id": "0199c863-ae80-7000-8000-000000000001",
+      "entity": "stavke",
+      "entity_id": "s-1",
+      "node_id": "racunalo-a",
+      "channel": "primjer/7/2026",
+      "ishod": "vlastita-unaprijed",
+      "created_at": "0000-06-01T00:00:00Z"
+    },
+    {
+      "opis": "iz budućnosti i nastala izvan godina",
+      "version_id": "0199c863-ae80-7000-8000-000000000001",
+      "entity": "stavke",
+      "entity_id": "s-1",
+      "node_id": "racunalo-b",
+      "channel": "primjer/7/2026",
+      "ishod": "iz-buducnosti",
+      "created_at": "0000-06-01T00:00:00Z"
+    },
+    {
+      "opis": "vlastita, sat unatrag",
+      "version_id": "0199c7f5-d180-7000-8000-000000000001",
+      "entity": "stavke",
+      "entity_id": "s-1",
+      "node_id": "racunalo-a",
+      "channel": "primjer/7/2026",
+      "ishod": "prima"
+    },
+    {
+      "opis": "najkasnije vrijeme koje stane u oznaku",
+      "version_id": "ffffffff-ffff-7000-8000-000000000001",
+      "entity": "stavke",
+      "entity_id": "s-1",
+      "node_id": "racunalo-b",
+      "channel": "primjer/7/2026",
+      "ishod": "iz-buducnosti"
+    },
+    {
+      "opis": "zapis točno pet minuta ispred oznake",
+      "version_id": "0199c82c-c000-7000-8000-000000000001",
+      "entity": "odluke",
+      "entity_id": "s-1",
+      "node_id": "racunalo-b",
+      "channel": "primjer/7/2026",
+      "ishod": "prima",
+      "payload": "{\"kad\":\"2025-10-09T08:58:20Z\"}"
+    },
+    {
+      "opis": "zapis daleko ispred oznake",
+      "version_id": "0199c82c-c000-7000-8000-000000000001",
+      "entity": "odluke",
+      "entity_id": "s-1",
+      "node_id": "racunalo-b",
+      "channel": "primjer/7/2026",
+      "ishod": "zapis-ispred",
+      "payload": "{\"kad\":\"2125-01-01T00:00:00Z\"}"
+    },
+    {
+      "opis": "zapis daleko ispred oznake, vrsta bez zadanog vremena",
+      "version_id": "0199c82c-c000-7000-8000-000000000001",
+      "entity": "stavke",
+      "entity_id": "s-1",
+      "node_id": "racunalo-b",
+      "channel": "primjer/7/2026",
+      "ishod": "prima",
+      "payload": "{\"kad\":\"2125-01-01T00:00:00Z\"}"
+    },
+    {
+      "opis": "vlastita, zapis daleko ispred oznake",
+      "version_id": "0199c82c-c000-7000-8000-000000000001",
+      "entity": "odluke",
+      "entity_id": "s-1",
+      "node_id": "racunalo-a",
+      "channel": "primjer/7/2026",
+      "ishod": "zapis-ispred",
+      "payload": "{\"kad\":\"2125-01-01T00:00:00Z\"}"
+    },
+    {
+      "opis": "bez oznake zapisa i zapis daleko ispred oznake",
+      "version_id": "0199c82c-c000-7000-8000-000000000001",
+      "entity": "odluke",
+      "entity_id": "",
+      "node_id": "racunalo-b",
+      "channel": "primjer/7/2026",
+      "ishod": "bez-oznake",
+      "payload": "{\"kad\":\"2125-01-01T00:00:00Z\"}"
+    },
+    {
+      "opis": "kriva oznaka i zapis daleko ispred oznake",
+      "version_id": "0199C82C-C000-7000-8000-000000000ABC",
+      "entity": "odluke",
+      "entity_id": "s-1",
+      "node_id": "racunalo-b",
+      "channel": "primjer/7/2026",
+      "ishod": "oblik-oznake",
+      "payload": "{\"kad\":\"2125-01-01T00:00:00Z\"}"
+    },
+    {
+      "opis": "znak | u kanalu i zapis daleko ispred oznake",
+      "version_id": "0199c82c-c000-7000-8000-000000000001",
+      "entity": "odluke",
+      "entity_id": "s-1",
+      "node_id": "racunalo-b",
+      "channel": "primjer|7",
+      "ishod": "oblik-autora",
+      "payload": "{\"kad\":\"2125-01-01T00:00:00Z\"}"
+    },
+    {
+      "opis": "vlastita, unaprijed i zapis daleko ispred oznake",
+      "version_id": "0199c863-ae80-7000-8000-000000000001",
+      "entity": "odluke",
+      "entity_id": "s-1",
+      "node_id": "racunalo-a",
+      "channel": "primjer/7/2026",
+      "ishod": "vlastita-unaprijed",
+      "payload": "{\"kad\":\"2125-01-01T00:00:00Z\"}"
+    },
+    {
+      "opis": "iz budućnosti i zapis daleko ispred oznake",
+      "version_id": "0199c863-ae80-7000-8000-000000000001",
+      "entity": "odluke",
+      "entity_id": "s-1",
+      "node_id": "racunalo-b",
+      "channel": "primjer/7/2026",
+      "ishod": "iz-buducnosti",
+      "payload": "{\"kad\":\"2125-01-01T00:00:00Z\"}"
+    },
+    {
+      "opis": "nastala izvan godina i zapis daleko ispred oznake",
+      "version_id": "0199c82c-c000-7000-8000-000000000001",
+      "entity": "odluke",
+      "entity_id": "s-1",
+      "node_id": "racunalo-b",
+      "channel": "primjer/7/2026",
+      "ishod": "vrijeme-izvan",
+      "created_at": "0000-06-01T00:00:00Z",
+      "payload": "{\"kad\":\"2125-01-01T00:00:00Z\"}"
     }
   ],
   "knjiga": [
@@ -4915,6 +5146,188 @@
         "channel": "",
         "potpis": "",
         "kljuc_autora": ""
+      },
+      {
+        "version_id": "0199c82d-1dc0-7000-8000-00000000001b",
+        "entity": "stavke",
+        "entity_id": "s-11",
+        "node_id": "racunalo-a",
+        "supersedes": "0199c82d-2590-7000-8000-00000000001d",
+        "archived": false,
+        "payload": "{\"n\":2}",
+        "created_at": "2025-10-09T08:53:44Z",
+        "schema_version": 1,
+        "channel": "",
+        "potpis": "",
+        "kljuc_autora": ""
+      },
+      {
+        "version_id": "0199c82d-21a8-7000-8000-00000000001c",
+        "entity": "stavke",
+        "entity_id": "s-12",
+        "node_id": "racunalo-a",
+        "supersedes": "0199c82d-2978-7000-8000-00000000001e",
+        "archived": false,
+        "payload": "{\"n\":2}",
+        "created_at": "2025-10-09T08:53:45Z",
+        "schema_version": 1,
+        "channel": "",
+        "potpis": "",
+        "kljuc_autora": ""
+      },
+      {
+        "version_id": "0199c82d-2590-7000-8000-00000000001d",
+        "entity": "stavke",
+        "entity_id": "s-11",
+        "node_id": "racunalo-b",
+        "supersedes": "",
+        "archived": false,
+        "payload": "{\"n\":1}",
+        "created_at": "2025-10-09T08:53:46Z",
+        "schema_version": 1,
+        "channel": "",
+        "potpis": "",
+        "kljuc_autora": ""
+      },
+      {
+        "version_id": "0199c82d-2978-7000-8000-00000000001e",
+        "entity": "stavke",
+        "entity_id": "s-12",
+        "node_id": "racunalo-b",
+        "supersedes": "",
+        "archived": false,
+        "payload": "{\"n\":1}",
+        "created_at": "2025-10-09T08:53:47Z",
+        "schema_version": 1,
+        "channel": "",
+        "potpis": "",
+        "kljuc_autora": ""
+      },
+      {
+        "version_id": "0199c82d-2d60-7000-8000-00000000001f",
+        "entity": "stavke",
+        "entity_id": "s-12",
+        "node_id": "racunalo-a",
+        "supersedes": "0199c82d-2978-7000-8000-00000000001e",
+        "archived": false,
+        "payload": "{\"n\":3}",
+        "created_at": "2025-10-09T08:53:48Z",
+        "schema_version": 1,
+        "channel": "",
+        "potpis": "",
+        "kljuc_autora": ""
+      },
+      {
+        "version_id": "0199c82c-fe80-7000-8000-000000000020",
+        "entity": "stavke",
+        "entity_id": "s-13",
+        "node_id": "racunalo-a",
+        "supersedes": "",
+        "archived": false,
+        "payload": "{\"n\":1}",
+        "created_at": "2025-10-09T08:53:36Z",
+        "schema_version": 1,
+        "channel": "",
+        "potpis": "",
+        "kljuc_autora": ""
+      },
+      {
+        "version_id": "0199c82d-0268-7000-8000-000000000021",
+        "entity": "stavke",
+        "entity_id": "s-13",
+        "node_id": "racunalo-a",
+        "supersedes": "",
+        "archived": false,
+        "payload": "{\"n\":2}",
+        "created_at": "2025-10-09T08:53:37Z",
+        "schema_version": 1,
+        "channel": "",
+        "potpis": "",
+        "kljuc_autora": ""
+      },
+      {
+        "version_id": "03bb2cc3-d800-7000-8000-000000000022",
+        "entity": "stavke",
+        "entity_id": "s-13",
+        "node_id": "racunalo-c",
+        "supersedes": "",
+        "archived": false,
+        "payload": "{\"n\":3}",
+        "created_at": "2025-10-09T08:53:38Z",
+        "schema_version": 1,
+        "channel": "",
+        "potpis": "",
+        "kljuc_autora": ""
+      },
+      {
+        "version_id": "0199c82d-5c40-7000-8000-000000000029",
+        "entity": "stavke",
+        "entity_id": "s-14",
+        "node_id": "racunalo-e",
+        "supersedes": "",
+        "archived": false,
+        "payload": "{\"kod\":\"q\"}",
+        "created_at": "2025-10-09T08:54:00Z",
+        "schema_version": 1,
+        "channel": "",
+        "potpis": "",
+        "kljuc_autora": ""
+      },
+      {
+        "version_id": "0199c82d-6028-7000-8000-00000000002a",
+        "entity": "stavke",
+        "entity_id": "s-14",
+        "node_id": "racunalo-e",
+        "supersedes": "",
+        "archived": false,
+        "payload": "\"{\\\"kod\\\":\\\"q\\\"}\"",
+        "created_at": "2025-10-09T08:54:01Z",
+        "schema_version": 1,
+        "channel": "",
+        "potpis": "",
+        "kljuc_autora": ""
+      },
+      {
+        "version_id": "0199c82d-6410-7000-8000-00000000002b",
+        "entity": "stavke",
+        "entity_id": "s-14",
+        "node_id": "racunalo-e",
+        "supersedes": "",
+        "archived": false,
+        "payload": "{\"kod\":\"q\"}",
+        "created_at": "2025-10-09T08:54:02Z",
+        "schema_version": 1,
+        "channel": "primjer/7/2026",
+        "potpis": "",
+        "kljuc_autora": ""
+      },
+      {
+        "version_id": "0199c82d-67f8-7000-8000-00000000002c",
+        "entity": "stavke",
+        "entity_id": "s-14",
+        "node_id": "racunalo-e",
+        "supersedes": "",
+        "archived": false,
+        "payload": "{\"kod\":\"q\"}",
+        "created_at": "2025-10-09T08:54:03Z",
+        "schema_version": 1,
+        "channel": "primjer/7/2026",
+        "potpis": "",
+        "kljuc_autora": ""
+      },
+      {
+        "version_id": "0199c82d-6be0-7000-8000-00000000002d",
+        "entity": "stavke",
+        "entity_id": "s-14",
+        "node_id": "racunalo-e",
+        "supersedes": "",
+        "archived": false,
+        "payload": "{\"n\":1}",
+        "created_at": "2025-10-09T08:54:04Z",
+        "schema_version": 1,
+        "channel": "",
+        "potpis": "",
+        "kljuc_autora": ""
       }
     ],
     "primjeri": [
@@ -4932,6 +5345,7 @@
         "zadrziPo": null,
         "obrisano": [
           "0199c82c-c000-7000-8000-000000000001",
+          "0199c82c-c3e8-7000-8000-000000000002",
           "0199c82c-cbb8-7000-8000-000000000004",
           "0199c82c-cfa0-7000-8000-000000000005",
           "0199c82c-d388-7000-8000-000000000006",
@@ -4940,7 +5354,12 @@
           "0199c82c-eaf8-7000-8000-00000000000e",
           "0199c82c-f2c8-7000-8000-000000000010",
           "0199c82c-f6b0-7000-8000-000000000011",
-          "0199c82c-fa98-7000-8000-000000000012"
+          "0199c82c-fa98-7000-8000-000000000012",
+          "0199c82d-21a8-7000-8000-00000000001c",
+          "0199c82c-fe80-7000-8000-000000000020",
+          "0199c82d-5c40-7000-8000-000000000029",
+          "0199c82d-6028-7000-8000-00000000002a",
+          "0199c82d-6410-7000-8000-00000000002b"
         ]
       },
       {
@@ -4949,7 +5368,8 @@
         "cuvajZapise": null,
         "zadrziPo": null,
         "obrisano": [
-          "0199c82c-c000-7000-8000-000000000001"
+          "0199c82c-c000-7000-8000-000000000001",
+          "0199c82c-c3e8-7000-8000-000000000002"
         ]
       },
       {
@@ -4959,6 +5379,7 @@
         "zadrziPo": null,
         "obrisano": [
           "0199c82c-c000-7000-8000-000000000001",
+          "0199c82c-c3e8-7000-8000-000000000002",
           "0199c82c-cbb8-7000-8000-000000000004"
         ]
       },
@@ -4977,7 +5398,12 @@
           "0199c82c-df40-7000-8000-00000000000b",
           "0199c82c-f2c8-7000-8000-000000000010",
           "0199c82c-f6b0-7000-8000-000000000011",
-          "0199c82c-fa98-7000-8000-000000000012"
+          "0199c82c-fa98-7000-8000-000000000012",
+          "0199c82d-21a8-7000-8000-00000000001c",
+          "0199c82c-fe80-7000-8000-000000000020",
+          "0199c82d-5c40-7000-8000-000000000029",
+          "0199c82d-6028-7000-8000-00000000002a",
+          "0199c82d-6410-7000-8000-00000000002b"
         ]
       },
       {
@@ -4992,10 +5418,30 @@
         ],
         "obrisano": [
           "0199c82c-c000-7000-8000-000000000001",
+          "0199c82c-c3e8-7000-8000-000000000002",
           "0199c82c-cbb8-7000-8000-000000000004",
           "0199c82c-df40-7000-8000-00000000000b",
           "0199c82c-eaf8-7000-8000-00000000000e",
-          "0199c82c-fa98-7000-8000-000000000012"
+          "0199c82d-21a8-7000-8000-00000000001c",
+          "0199c82c-fe80-7000-8000-000000000020",
+          "0199c82d-6028-7000-8000-00000000002a",
+          "0199c82d-6410-7000-8000-00000000002b"
+        ]
+      },
+      {
+        "opis": "zadnja živa i zadnja arhivirana verzija svakog zapisanog sadržaja, u svakom kanalu",
+        "starijeOd": "2025-10-09T09:53:20Z",
+        "cuvajZapise": null,
+        "zadrziPo": [
+          {
+            "entity": "stavke",
+            "put": "$"
+          }
+        ],
+        "obrisano": [
+          "0199c82c-df40-7000-8000-00000000000b",
+          "0199c82c-eaf8-7000-8000-00000000000e",
+          "0199c82d-6410-7000-8000-00000000002b"
         ]
       },
       {
@@ -5010,6 +5456,7 @@
         ],
         "obrisano": [
           "0199c82c-c000-7000-8000-000000000001",
+          "0199c82c-c3e8-7000-8000-000000000002",
           "0199c82c-cbb8-7000-8000-000000000004",
           "0199c82c-cfa0-7000-8000-000000000005",
           "0199c82c-d388-7000-8000-000000000006",
@@ -5018,7 +5465,82 @@
           "0199c82c-eaf8-7000-8000-00000000000e",
           "0199c82c-f2c8-7000-8000-000000000010",
           "0199c82c-f6b0-7000-8000-000000000011",
-          "0199c82c-fa98-7000-8000-000000000012"
+          "0199c82c-fa98-7000-8000-000000000012",
+          "0199c82d-21a8-7000-8000-00000000001c",
+          "0199c82c-fe80-7000-8000-000000000020",
+          "0199c82d-5c40-7000-8000-000000000029",
+          "0199c82d-6028-7000-8000-00000000002a",
+          "0199c82d-6410-7000-8000-00000000002b"
+        ]
+      },
+      {
+        "opis": "pravilo bez puta čuva sve verzije te vrste",
+        "starijeOd": "2025-10-09T09:53:20Z",
+        "cuvajZapise": null,
+        "zadrziPo": [
+          {
+            "entity": "stavke",
+            "put": ""
+          }
+        ],
+        "obrisano": [
+          "0199c82c-eaf8-7000-8000-00000000000e"
+        ]
+      },
+      {
+        "opis": "pravilo bez puta za drugu vrstu zapisa ne čuva ništa",
+        "starijeOd": "2025-10-09T09:53:20Z",
+        "cuvajZapise": null,
+        "zadrziPo": [
+          {
+            "entity": "drugo",
+            "put": ""
+          }
+        ],
+        "obrisano": [
+          "0199c82c-c000-7000-8000-000000000001",
+          "0199c82c-c3e8-7000-8000-000000000002",
+          "0199c82c-cbb8-7000-8000-000000000004",
+          "0199c82c-cfa0-7000-8000-000000000005",
+          "0199c82c-d388-7000-8000-000000000006",
+          "0199c82c-db58-7000-8000-000000000008",
+          "0199c82c-df40-7000-8000-00000000000b",
+          "0199c82c-f2c8-7000-8000-000000000010",
+          "0199c82c-f6b0-7000-8000-000000000011",
+          "0199c82c-fa98-7000-8000-000000000012",
+          "0199c82d-21a8-7000-8000-00000000001c",
+          "0199c82c-fe80-7000-8000-000000000020",
+          "0199c82d-5c40-7000-8000-000000000029",
+          "0199c82d-6028-7000-8000-00000000002a",
+          "0199c82d-6410-7000-8000-00000000002b"
+        ]
+      },
+      {
+        "opis": "nestao ispravak nakon pregleda",
+        "starijeOd": "2025-10-09T09:53:20Z",
+        "cuvajZapise": null,
+        "zadrziPo": null,
+        "pregledano": [
+          "0199c82d-1dc0-7000-8000-00000000001b"
+        ],
+        "obrisano": [
+          "0199c82c-c000-7000-8000-000000000001",
+          "0199c82c-c3e8-7000-8000-000000000002",
+          "0199c82c-cbb8-7000-8000-000000000004",
+          "0199c82c-cfa0-7000-8000-000000000005",
+          "0199c82c-d388-7000-8000-000000000006",
+          "0199c82c-db58-7000-8000-000000000008",
+          "0199c82c-df40-7000-8000-00000000000b",
+          "0199c82c-eaf8-7000-8000-00000000000e",
+          "0199c82c-f2c8-7000-8000-000000000010",
+          "0199c82c-f6b0-7000-8000-000000000011",
+          "0199c82c-fa98-7000-8000-000000000012",
+          "0199c82d-1dc0-7000-8000-00000000001b",
+          "0199c82d-21a8-7000-8000-00000000001c",
+          "0199c82c-fe80-7000-8000-000000000020",
+          "0199c82d-5c40-7000-8000-000000000029",
+          "0199c82d-6028-7000-8000-00000000002a",
+          "0199c82d-6410-7000-8000-00000000002b"
         ]
       }
     ]

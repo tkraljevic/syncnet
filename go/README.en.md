@@ -6,7 +6,7 @@ The Go implementation of syncnet. The module is
 `github.com/tkraljevic/syncnet/go`.
 
 > **Alpha.** The names in the public interface are not final and will
-> change. There are no releases.
+> change. Module release tags look like `go/v0.1.0-alfa`.
 
 ## Origin
 
@@ -15,7 +15,8 @@ The code was extracted from the program
 renaming. Function and type names are the same as in goCOP (for example
 `PostaviProtokol`, `Ograda`), so that behaviour and names do not change in
 the same step. Only import paths, package names and what the module needed
-to stand on its own were changed. Names and comments are in Croatian.
+to stand on its own were changed. Names and comments are in Croatian. Later
+changes, up to goCOP `v0.0.101-alfa`, were carried over afterwards.
 
 | Package | What it holds | In goCOP |
 |---|---|---|
@@ -42,13 +43,16 @@ go vet ./...
 go test -race -timeout 20m ./...
 ```
 
-The vector tests read `vektori-zice.json` and `vektori-knjige.json` from
+The vector tests read `vektori-zice.json`, `vektori-knjige.json` and
+`vektori-vremena-zapisa.json` from
 the directory `vektori` in the repository root.
 
-`TestVektoriKnjige` writes the ledger vectors:
+`TestVektoriKnjige` writes the ledger vectors, and `TestVektoriVremenaZapisa`
+the vectors for the time in the record:
 
 ```sh
 SYNCNET_VEKTORI_PISI=1 go test ./sync -run TestVektoriKnjige
+SYNCNET_VEKTORI_PISI=1 go test ./ledger -run TestVektoriVremenaZapisa
 ```
 
 Without `-run` the same variable also rewrites the wire vectors.

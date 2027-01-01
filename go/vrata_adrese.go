@@ -260,16 +260,19 @@ func promijeni(brojac map[netip.Addr]int, a netip.Addr, za int) {
 	}
 }
 
-// odbijNaUlazu javlja vezu koja nije dobila mjesto za rukovanje. Kad ih
-// stigne mnogo odjednom, javlja se jedna po jedna, a ostale se za to vrijeme
-// samo zatvore, da zapis ne usporava vrata.
+// odbijNaUlazu javlja vezu odbijenu prije rukovanja: nije dobila mjesto, ili
+// njezinu adresu ne pušta nijedna priprema WEB synca. Ne čeka javljanje, da
+// ono ne usporava vrata ni petlju QUIC poslužitelja. Javlja jedna gorutina,
+// jedno odbijanje za drugim; ostala se dotad samo broje, a nijedno se ne
+// izgubi.
 func (o *Ograda) odbijNaUlazu() {
-	if o.odbijeno == nil || !o.javlja.CompareAndSwap(false, true) {
+	if o.odbijeno == nil || o.naUlazu.Add(1) != 1 {
 		return
 	}
 	go func() {
-		defer o.javlja.Store(false)
-		o.odbij(VrataRukovanje, nil)
+		for ceka := int64(1); ceka > 0; ceka = o.naUlazu.Add(-1) {
+			o.odbij(VrataRukovanje, nil)
+		}
 	}()
 }
 

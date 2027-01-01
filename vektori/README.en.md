@@ -143,10 +143,15 @@ Since 26 Nov 2026 the file also holds:
   scrypt (N = 2^16, r = 8, p = 1) over the code (without the hyphen) and the
   salt, with the prefix `gocop-primanje/1|`.
 
+Since 23 Dec 2026 the file also holds `frontierSaSatom` and
+`frontierNemoguciSat`: the same message as `frontier`, with the sender's
+clock in the field `sat`. In the second one the clock is outside the possible
+years, so it reads the same as `frontier`.
+
 ## vektori-knjige.json
 
 What the version ledger answers for given rows. The Go module in this
-repository produced these vectors on 22 Dec 2026. The time `ulaz.sada` is
+repository produced these vectors, last on 25 Dec 2026. The time `ulaz.sada` is
 the same as in the other vectors, and this computer is `racunalo-a`. The
 names and payloads are made up. Results refer to versions by their id
 (`version_id`).
@@ -163,8 +168,14 @@ names and payloads are made up. Results refer to versions by their id
   `bez-oznake` (version id, entity or entity id is missing),
   `oblik-oznake` (malformed id), `oblik-autora` (the character `|` in the
   author or the channel), `vlastita-unaprijed` (own version ahead of the
-  clock) or `iz-buducnosti` (from the future). When more than one reason
-  applies, they are checked in exactly this order;
+  clock), `iz-buducnosti` (from the future), `vrijeme-izvan` (created at a
+  time outside the years 1 to 9999 in UTC) or `zapis-ispred` (the time in the
+  record is far ahead of the id). When more than one reason applies, they are
+  checked in exactly this order: only a version whose id is in order, so one
+  with either of the last two reasons, may enter the rejected frontier. A row
+  without `created_at` has a valid time. Only the type `ulaz.vrstaSVremenom`
+  carries a time in the record, in the payload field `ulaz.poljeVremena`. A
+  row without `payload` has no payload;
 - `knjiga`: the rows for the next three parts. The time is RFC 3339, and it
   is written to the database as described below. The payload is text. Some
   rows are invalid. A malformed id, the character `|` or an empty entity
@@ -207,27 +218,48 @@ names and payloads are made up. Results refer to versions by their id
   versions stored and the database afterwards. `vrsta_created_at` is
   `typeof(created_at)`. The same batch a second time stores nothing. The
   column `primljeno` is not in the result, because it holds the receiver's
-  real clock, in the same form as `created_at`. A computer's own version
-  gets the same time in both columns when it is written, and only versions
-  older than that column have `NULL`;
+  real clock, in the same form as `created_at`. A computer's own
+  signed version gets the same time in both columns when it is written.
+  `NULL` is in a computer's own version written without a signature and in
+  versions older than that column;
 - `vrijeme`: `vlastita` is what the database holds for a computer's own
-  version made when the clock showed `sat`. `citanje` is how a text already
-  in `created_at` is read; `greska` means that the version cannot be read;
+  signed version made when the clock showed `sat`. `citanje` is how a text
+  already in `created_at` is read; `greska` means that the version cannot be
+  read;
 - `sazimanje`: what compaction deletes from the given ledger. The rules are
   below.
 
 Compaction deletes a version whose `created_at` is strictly before
 `starijeOd`, unless it is:
 
-- the last version of its record (`entity` and `entity_id`);
+- the last version of its record (`entity` and `entity_id`), or the last
+  among those that count for the frontier;
 - the highest version of its author and channel, or the highest among those
   that count for the frontier;
 - a version of a record whose `entity_id` is in `cuvajZapise`, whatever its
   entity;
+- a lost correction whose id is not in `pregledano`. That is a version whose
+  `supersedes` is greater than its own `version_id` and equal to the last
+  version of the record: it was written to replace a version from a computer
+  whose clock was ahead, so it stayed before that version in the order. Once
+  the record gets a newer version, the correction is no longer lost;
 - the last one in a group that a rule in `zadrziPo` keeps. A group is the
-  versions of the same record of type `entity` with the same value at the
-  JSON path `put`, live and archived separately. Versions without that
-  value and those whose payload is not JSON form one group together.
+  versions of the same record of type `entity` in the same channel, with the
+  same value at the JSON path `put`, live and archived separately. Versions
+  without that value form one group together. With the path `$` the payload
+  is compared as written, so an object and a string holding the same text
+  are not one group. A version whose payload SQLite cannot read
+  as JSON (also one nested too deeply) is grouped only with those that have
+  the same payload. In a group too, the last among those that count for the
+  frontier is kept besides the last one;
+- of type `entity` from a rule in `zadrziPo` whose `put` is empty. That type
+  is not compacted at all.
+
+When the last version is from the future, other computers would not accept it
+today. The last one they do accept is therefore kept besides it, so a
+computer that has just joined gets the record at once, and deleting invalid
+versions leaves something to restore the record from. Once the time of the
+last version comes, the next compaction keeps only that one.
 
 Four more things to watch:
 
@@ -253,11 +285,26 @@ The frontier and the form for sending use the computer's real clock. That
 is why ids from the future in the ledger carry the year 2100, and only
 `provjeraPrimljene` checks the five-minute edge.
 
+## vektori-vremena-zapisa.json
+
+Which versions are accepted when a record carries its own time in the payload
+(`PROTOCOL.md`, section 11, "Time in the record"). The Go module in this
+repository produced them on 25 Dec 2026. Go and Rust read the same file.
+
+`ulaz` gives the only record type for which a time is set (`vrsta`), the payload
+field that holds it (`polje`, RFC 3339) and how far ahead of the identifier it
+may be (`najviseUnaprijedMs`). The outcome is `prima` (accepted) or
+`zapis-ispred` (record ahead of its identifier). It is the same when the
+receiver's clock is a hundred years later. A time that is not RFC 3339 text is
+not read, so such a version passes.
+
 ## The Rust implementation
 
 Rust checks all the vectors from `vektori-zice.json` and
-`vektori-razgovora.json`. It has no ledger yet, so it does not read
-`vektori-knjige.json` for now. `rust/src/wire/vectors.rs` says for each
+`vektori-razgovora.json`. It has no ledger yet, so from `vektori-knjige.json`
+it reads only `provjeraPrimljene`, in `rust/src/wire/received.rs`. It checks
+`vektori-vremena-zapisa.json` in
+`rust/src/wire/record_time.rs`. `rust/src/wire/vectors.rs` says for each
 vector which test checks it. The same file holds the list of what Rust
 cannot produce, by name and with a reason, and today that list is empty.
 The test fails if `vektori-zice.json` or `vektori-razgovora.json` holds a

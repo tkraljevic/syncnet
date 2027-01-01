@@ -915,10 +915,56 @@ impl Revocation {
     /// the key (`public_key_to_base64` of the key's bytes), never the text a record
     /// carried: Go reads a key with `\n` in it or with extra bits in its last character as
     /// the same key, so a record's own text can differ from the one the revocation names.
+    ///
+    /// Looks only at the kind, the key and the time. It does not ask who signed the
+    /// revocation, and it does not know who issued the membership, so it is not the whole
+    /// rule of PROTOKOL §7. To decide about a membership use `revokes_membership`.
     pub fn revokes(&self, subject_pub_b64: &str, issued_at: i64) -> bool {
         self.scope() == RevocationScope::Membership
             && self.public_key == subject_pub_b64
             && issued_at <= self.issued_at
+    }
+
+    /// Says whether this revocation takes the membership away, by the whole rule of
+    /// PROTOKOL §7, as Go decides it (`opozivClanstva`):
+    ///
+    /// - a membership the network key issued is revoked by the network key, up to the
+    ///   revocation's `issued_at`;
+    /// - a membership an admitter issued is revoked by the network key or by that
+    ///   admitter, whatever the two times are;
+    /// - a membership an admitter issued also ends when the network key revokes the ovlast
+    ///   it carries.
+    ///
+    /// The signature is checked here, the revocation's `id` is not. The caller passes only
+    /// revocations whose record id starts with `<vrsta>:<publicKey>:` (PROTOKOL §7). The
+    /// membership must already have passed [`Membership::verify`]
+    /// (`Expired` within the grace period counts as passed): this does not look at its own
+    /// signature. The caller asks about every revocation it holds, and the membership
+    /// holds only if none of them revokes it.
+    pub fn revokes_membership(&self, m: &Membership, network_pub: &VerifyingKey) -> bool {
+        match (self.scope(), &m.admitter) {
+            (RevocationScope::Membership, None) => {
+                self.revokes(&m.device_key, m.issued_at) && self.signed_by(network_pub)
+            }
+            (RevocationScope::Membership, Some(ovlast)) => {
+                self.public_key == m.device_key
+                    && (self.signed_by(network_pub)
+                        || parse_public_key(&ovlast.device_key).is_ok_and(|k| self.signed_by(&k)))
+            }
+            (RevocationScope::Ovlast, Some(ovlast)) => {
+                self.public_key == ovlast.device_key
+                    && ovlast.issued_at <= self.issued_at
+                    && self.signed_by(network_pub)
+            }
+            _ => false,
+        }
+    }
+
+    /// The revocation names this key as its signer, written as Go writes it, and the
+    /// signature holds under it.
+    fn signed_by(&self, key: &VerifyingKey) -> bool {
+        self.signer_key == public_key_to_base64(key.as_bytes())
+            && verify_ed25519_b64(key, &self.signed_bytes(), &self.signature).is_ok()
     }
 }
 
@@ -1222,6 +1268,109 @@ mod tests {
             !app_rev.revokes(&public_key_to_base64(member_vk.as_bytes()), mem.issued_at),
             "an app-specific revocation does not revoke a device key"
         );
+    }
+
+    /// Who may revoke a membership, and up to which time (PROTOKOL §7, Go's
+    /// `opozivClanstva`): one signed by the network key and one signed by an admitter.
+    #[test]
+    fn revokes_membership_by_the_whole_rule() {
+        let key = |b: u8| SigningKey::from_bytes(&[b; 32]);
+        let text = |k: &SigningKey| public_key_to_base64(k.verifying_key().as_bytes());
+        let (net_sk, admin, other, member) = (key(21), key(22), key(23), key(24));
+        let net = NetworkKey::from_signing_key("Mreza", net_sk.clone());
+        let t = 1_760_000_000i64;
+        let validity = Validity {
+            issued_at: t + 10,
+            valid_for_secs: 1800,
+        };
+        let member_vk = member.verifying_key();
+        let ovlast = net
+            .issue_ovlast("primatelj", &admin.verifying_key(), "ured", t, 3600)
+            .unwrap();
+        let by_admitter =
+            Membership::admit_as(&admin, ovlast, "clan", &member_vk, validity).unwrap();
+        by_admitter.verify(&net.public, &member_vk, t + 20).unwrap();
+        let by_network = Membership {
+            admitter: None,
+            ..by_admitter.clone()
+        };
+
+        let revocation = |kind: &str, subject: &SigningKey, issued_at: i64, signer: &SigningKey| {
+            Revocation {
+                id: String::new(),
+                kind: kind.to_owned(),
+                target_id: "clan".to_owned(),
+                public_key: text(subject),
+                issued_at,
+                revoked_at: issued_at,
+                issued_at_nanos: 0,
+                revoked_at_nanos: 0,
+                revoked_by: "ured".to_owned(),
+                signer_key: String::new(),
+                signature: String::new(),
+            }
+            .sign(signer)
+        };
+        // kind, whose key, time, signer; revokes the network's, revokes the admitter's
+        #[rustfmt::skip]
+        let table = [
+            ("clanstvo", &member, t + 10, &net_sk, true, true),
+            ("clanstvo", &member, t + 9, &net_sk, false, true),
+            ("clanstvo", &member, t - 900, &net_sk, false, true),
+            ("clanstvo", &member, t + 10, &admin, false, true),
+            ("clanstvo", &member, t - 900, &admin, false, true),
+            ("clanstvo", &member, t + 10, &other, false, false),
+            ("clanstvo", &member, t + 10, &member, false, false),
+            ("clanstvo", &other, t + 10, &net_sk, false, false),
+            ("clanstvo", &admin, t + 10, &net_sk, false, false),
+            ("ovlast", &admin, t, &net_sk, false, true),
+            ("ovlast", &admin, t - 1, &net_sk, false, false),
+            ("ovlast", &admin, t, &admin, false, false),
+            ("ovlast", &member, t + 10, &net_sk, false, false),
+            ("list_grant", &member, t + 10, &net_sk, false, false),
+        ];
+        for (i, (kind, subject, issued_at, signer, network, admitter)) in
+            table.into_iter().enumerate()
+        {
+            let r = revocation(kind, subject, issued_at, signer);
+            assert_eq!(
+                (
+                    r.revokes_membership(&by_network, &net.public),
+                    r.revokes_membership(&by_admitter, &net.public)
+                ),
+                (network, admitter),
+                "row {i}: {kind}"
+            );
+        }
+
+        // the named signer must be the one that signed, and the content the one signed
+        let good = revocation("clanstvo", &member, t + 10, &net_sk);
+        let named = Revocation {
+            signer_key: text(&net_sk),
+            ..revocation("clanstvo", &member, t + 10, &other)
+        };
+        let changed = Revocation {
+            revoked_at: t + 11,
+            ..good.clone()
+        };
+        for r in [named, changed] {
+            assert!(!r.revokes_membership(&by_network, &net.public));
+            assert!(!r.revokes_membership(&by_admitter, &net.public));
+        }
+        // signed by the network key, but another key is named as the signer
+        let mut misnamed = Revocation {
+            signer_key: text(&other),
+            ..good.clone()
+        };
+        misnamed.signature = STANDARD.encode(net_sk.sign(&misnamed.signed_bytes()).to_bytes());
+        assert!(!misnamed.revokes_membership(&by_network, &net.public));
+        assert!(!misnamed.revokes_membership(&by_admitter, &net.public));
+        // the id is for the caller to look at
+        let id = Revocation {
+            id: "drugo".to_owned(),
+            ..good
+        };
+        assert!(id.revokes_membership(&by_network, &net.public));
     }
 
     /// Which kind revokes what, as the Go probe measured it: a revocation of each kind,

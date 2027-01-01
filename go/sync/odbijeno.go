@@ -7,12 +7,15 @@ package sync
 // razmjene idu samo kvarovi koji se sami ne poprave (KvaroviRazmjene).
 
 import (
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/tkraljevic/syncnet/go"
@@ -31,6 +34,9 @@ const (
 	VrstaDjelomicno = "djelomicno"
 	// VrstaVerzija: primljena verzija nije upisana u knjigu
 	VrstaVerzija = "verzija"
+	// VrstaUKnjizi: verzija je u knjizi, a ne šalje se drugima. Ne piše se u
+	// zapis: to je stanje knjige, pa u popisu uvijek nosi današnji dan
+	VrstaUKnjizi = "u-knjizi"
 )
 
 // Putovi vrata u zapisu
@@ -49,6 +55,8 @@ const (
 	RazlogNepoznatZapis     = "nepoznat-zapis"
 	RazlogNovijaShema       = "novija-shema"
 	RazlogKrivPotpis        = "kriv-potpis"
+	RazlogVrijemeIzvan      = "vrijeme-izvan" // vrijeme nastanka se ne da upisati ni pročitati
+	RazlogZapisIspred       = "zapis-ispred"  // vrijeme u sadržaju daleko je ispred vremena u oznaci
 	RazlogPrevelikaPoruka   = "prevelika-poruka"
 	cuvajOdbijenoDana       = 30
 	kvaroviOdbijenogUnatrag = 24 * time.Hour
@@ -72,14 +80,21 @@ func (s *Service) zabiljeziOdbijeno(ctx context.Context, vrsta, put, razlog, rac
 // krivim potpisom iz jedne poruke)
 func (s *Service) zabiljeziOdbijenoBroj(ctx context.Context, vrsta, put, razlog, racunalo string, broj int) {
 	sada := time.Now().UTC()
+	if err := s.dodajOdbijeno(ctx, vrsta, put, razlog, racunalo, broj, sada); err != nil {
+		log.Printf("razmjena: zapis odbijenog nije spremljen: %v", err)
+	}
+}
+
+// dodajOdbijeno doda broj događaja u zbroj dana kad je bio zadnji
+func (s *Service) dodajOdbijeno(ctx context.Context, vrsta, put, razlog, racunalo string, broj int, zadnje time.Time) error {
 	if _, err := s.db.ExecContext(ctx, `INSERT INTO razmjena_odbijeno (dan, vrsta, put, razlog, racunalo, broj, zadnje)
 		VALUES (?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (dan, vrsta, put, razlog, racunalo) DO UPDATE SET broj = broj + excluded.broj, zadnje = excluded.zadnje`,
-		sada.Format(time.DateOnly), vrsta, put, razlog, racunalo, broj, sada); err != nil {
-		log.Printf("razmjena: zapis odbijenog nije spremljen: %v", err)
-		return
+		zadnje.Format(time.DateOnly), vrsta, put, razlog, racunalo, broj, zadnje); err != nil {
+		return err
 	}
-	s.ocistiOdbijeno(ctx, sada)
+	s.ocistiOdbijeno(ctx, zadnje)
+	return nil
 }
 
 // ocistiOdbijeno briše retke starije od 30 dana, najviše jednom na dan
@@ -94,12 +109,131 @@ func (s *Service) ocistiOdbijeno(ctx context.Context, sada time.Time) {
 	}
 }
 
-// naVratima je ono što ograda vrata radi kad ne pusti vezu: zapiše razlog
-// i računalo s tim ključem, kad ga ovaj čvor zna
+// naVratima je ono što ograda vrata radi kad ne pusti vezu: broji razlog i
+// računalo s tim ključem, kad ga ovaj čvor zna. Vezu odbijenu na vratima
+// može poslati bilo tko, pa vrata ne čekaju bazu (zbrojVrata).
 func (s *Service) naVratima(put string) func(syncnet.RazlogVrata, ed25519.PublicKey) {
 	return func(r syncnet.RazlogVrata, kljuc ed25519.PublicKey) {
-		s.zabiljeziOdbijeno(context.Background(), VrstaVrata, put, string(r), s.imeKljuca(kljuc))
+		if s.vrataOdbila.dodaj(odbijenoNaVratima{put, string(r), s.imeKljuca(kljuc)}) {
+			go s.upisujVrata()
+		}
 	}
+}
+
+// razmakUpisaVrata je najmanji razmak dvaju upisa odbijenih na vratima
+const razmakUpisaVrata = 5 * time.Second
+
+// odbijenoNaVratima je ono po čemu se odbijene veze zbrajaju
+type odbijenoNaVratima struct{ put, razlog, racunalo string }
+
+// brojVeza je koliko je veza odbijeno i kad zadnja
+type brojVeza struct {
+	broj   int
+	zadnje time.Time
+}
+
+// zbrojVrata su veze odbijene na vratima koje još nisu u bazi. Prva se
+// upiše odmah, a ostale kao zbroj, najviše jednom u razmakUpisaVrata.
+// Pregled (Odbijeno) im doda one koje čekaju. Što čeka u trenutku gašenja
+// programa, izgubi se.
+type zbrojVrata struct {
+	mu    sync.Mutex
+	broj  map[odbijenoNaVratima]brojVeza
+	tece  bool       // upisujVrata radi
+	upisi sync.Mutex // jedan redak odjednom: tko čita, pričeka redak koji se upisuje
+}
+
+// dodaj broji jednu vezu i javlja treba li pokrenuti upis
+func (z *zbrojVrata) dodaj(o odbijenoNaVratima) bool {
+	z.mu.Lock()
+	defer z.mu.Unlock()
+	z.pribroji(o, brojVeza{1, time.Now().UTC()})
+	prvi := !z.tece
+	z.tece = true
+	return prvi
+}
+
+// pribroji doda veze u zbroj; poziva se pod mu
+func (z *zbrojVrata) pribroji(o odbijenoNaVratima, b brojVeza) {
+	if z.broj == nil {
+		z.broj = map[odbijenoNaVratima]brojVeza{}
+	}
+	ima := z.broj[o]
+	if ima.zadnje.After(b.zadnje) {
+		b.zadnje = ima.zadnje
+	}
+	z.broj[o] = brojVeza{ima.broj + b.broj, b.zadnje}
+}
+
+// cekaju je preslika onoga što još nije upisano
+func (z *zbrojVrata) cekaju() map[odbijenoNaVratima]brojVeza {
+	z.mu.Lock()
+	defer z.mu.Unlock()
+	return maps.Clone(z.broj)
+}
+
+// uzmi vadi zbroj jednog retka da ga se upiše
+func (z *zbrojVrata) uzmi(o odbijenoNaVratima) brojVeza {
+	z.mu.Lock()
+	defer z.mu.Unlock()
+	b := z.broj[o]
+	delete(z.broj, o)
+	return b
+}
+
+// vrati vraća zbroj koji se nije dao upisati
+func (z *zbrojVrata) vrati(o odbijenoNaVratima, b brojVeza) {
+	z.mu.Lock()
+	defer z.mu.Unlock()
+	z.pribroji(o, b)
+}
+
+// gotovo javlja da upis staje: nema više što upisati, ili zadnji nije
+// uspio. Tada iduća odbijena veza pokreće nov upis svega što čeka.
+func (z *zbrojVrata) gotovo(uspio bool) bool {
+	z.mu.Lock()
+	defer z.mu.Unlock()
+	z.tece = uspio && len(z.broj) > 0
+	return !z.tece
+}
+
+// upisujVrata upiše odbijene na vratima, a nakon razmaka opet, dok ih ima.
+// Razmak čeka odgođeni poziv, a ne gorutina, pa između upisa ništa ne radi.
+func (s *Service) upisujVrata() {
+	uspio := s.upisiVrata(context.Background())
+	time.AfterFunc(razmakUpisaVrata, func() {
+		if !s.vrataOdbila.gotovo(uspio) {
+			s.upisujVrata()
+		}
+	})
+}
+
+// upisiVrata upiše odbijene na vratima koje još nisu u bazi. Kad se redak
+// ne da upisati, stane, a sve što nije upisano i dalje čeka.
+func (s *Service) upisiVrata(ctx context.Context) bool {
+	for o := range s.vrataOdbila.cekaju() {
+		if err := s.upisiRedakVrata(ctx, o); err != nil {
+			ceka := 0
+			for _, b := range s.vrataOdbila.cekaju() {
+				ceka += b.broj
+			}
+			log.Printf("razmjena: zapis odbijenog nije spremljen, broj veza koje čekaju upis: %d: %v", ceka, err)
+			return false
+		}
+	}
+	return true
+}
+
+func (s *Service) upisiRedakVrata(ctx context.Context, o odbijenoNaVratima) error {
+	z := &s.vrataOdbila
+	z.upisi.Lock()
+	defer z.upisi.Unlock()
+	b := z.uzmi(o)
+	err := s.dodajOdbijeno(ctx, VrstaVrata, o.put, o.razlog, o.racunalo, b.broj, b.zadnje)
+	if err != nil {
+		z.vrati(o, b)
+	}
+	return err
 }
 
 // imeKljuca je oznaka računala koje ovaj čvor zna pod tim ključem; "" za
@@ -220,11 +354,17 @@ func (s *Service) novost(n ledger.Novost, program string) {
 	s.zabiljeziOdbijeno(context.Background(), VrstaDjelomicno, "", razlog+" "+n.Entity, "")
 }
 
-// Odbijeno je zapis zadnjih dana, od najnovijeg dana, u danu od najčešćeg
+// Odbijeno je zapis zadnjih dana, od najnovijeg dana, u danu od najčešćeg.
+// Broji i veze odbijene na vratima koje još čekaju upis, i verzije s
+// nečitljivim vremenom koje su u knjizi (VrstaUKnjizi, pripremiNecitljive), a
+// sam ne piše.
 func (s *Service) Odbijeno(ctx context.Context, dana int) ([]ZapisOdbijenog, error) {
-	od := time.Now().UTC().AddDate(0, 0, 1-dana).Format(time.DateOnly)
+	s.vrataOdbila.upisi.Lock()
+	defer s.vrataOdbila.upisi.Unlock()
+	sada := time.Now().UTC()
+	od := sada.AddDate(0, 0, 1-dana).Format(time.DateOnly)
 	rows, err := s.db.QueryContext(ctx, `SELECT dan, vrsta, put, razlog, racunalo, broj, zadnje
-		FROM razmjena_odbijeno WHERE dan >= ? ORDER BY dan DESC, broj DESC, vrsta, razlog, racunalo`, od)
+		FROM razmjena_odbijeno WHERE dan >= ?`, od)
 	if err != nil {
 		return nil, err
 	}
@@ -237,7 +377,36 @@ func (s *Service) Odbijeno(ctx context.Context, dana int) ([]ZapisOdbijenog, err
 		}
 		out = append(out, z)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for o, b := range s.vrataOdbila.cekaju() {
+		out = uzZapis(out, ZapisOdbijenog{b.zadnje.Format(time.DateOnly), VrstaVrata, o.put, o.razlog, o.racunalo, b.broj, b.zadnje}, od)
+	}
+	if n := int(s.necitljivih.Load()); n > 0 {
+		out = append(out, ZapisOdbijenog{sada.Format(time.DateOnly), VrstaUKnjizi, "", RazlogVrijemeIzvan, "", n, sada})
+	}
+	slices.SortFunc(out, func(a, b ZapisOdbijenog) int {
+		return cmp.Or(cmp.Compare(b.Dan, a.Dan), cmp.Compare(b.Broj, a.Broj), cmp.Compare(a.Vrsta, b.Vrsta),
+			cmp.Compare(a.Razlog, b.Razlog), cmp.Compare(a.Racunalo, b.Racunalo))
+	})
+	return out, nil
+}
+
+// uzZapis zapisima iz baze doda z, koji nije u bazi, kad je od dana od dalje:
+// u redak istog dana, vrste, puta, razloga i računala, ili kao svoj redak
+func uzZapis(zapisi []ZapisOdbijenog, z ZapisOdbijenog, od string) []ZapisOdbijenog {
+	i := slices.IndexFunc(zapisi, func(x ZapisOdbijenog) bool {
+		return x.Dan == z.Dan && x.Vrsta == z.Vrsta && x.Put == z.Put && x.Razlog == z.Razlog && x.Racunalo == z.Racunalo
+	})
+	switch {
+	case i >= 0:
+		zapisi[i].Broj += z.Broj
+		zapisi[i].Zadnje = z.Zadnje
+	case z.Dan >= od:
+		zapisi = append(zapisi, z)
+	}
+	return zapisi
 }
 
 // KvaroviRazmjene su upozorenja za pločicu razmjene o kvarovima koji se

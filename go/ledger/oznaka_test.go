@@ -284,3 +284,85 @@ func TestCitanjeNecitljivogRetka(t *testing.T) {
 		t.Errorf("nečitljiv redak: %v", vv)
 	}
 }
+
+// Verziju s vremenom nastanka izvan godina od 1. do 9999. (u UTC-u) knjiga
+// ne prima. Redak s takvim vremenom, koji je ušao prije te provjere, ne
+// zaustavi čitanje ostalih, ne troši ograničenje poruke i broji se kao
+// neispravan, pa se da obrisati.
+func TestVrijemeNastankaIzvanGodina(t *testing.T) {
+	ctx := context.Background()
+	const kanal = "ocitanja/16/2026"
+	sada := time.Now()
+	sati := func(n int) string { return oznakaU(sada.Add(time.Duration(n-100)*time.Hour), "000000000001") }
+	vrijeme := func(s string) time.Time {
+		t.Helper()
+		v, err := time.Parse(time.RFC3339, s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	kasno, rano := vrijeme("9999-12-31T23:30:00-05:00"), vrijeme("0001-01-01T00:10:00+05:00")
+	verzija := func(id string, kad time.Time) Version {
+		return Version{VersionID: id, Entity: "readings", EntityID: "z-" + id, NodeID: "cvor-a", Channel: kanal, CreatedAt: kad, SchemaVersion: 1}
+	}
+	for _, p := range []struct {
+		kad    time.Time
+		razlog error
+	}{
+		{kasno, ErrVrijemeIzvan}, {rano, ErrVrijemeIzvan},
+		{vrijeme("9999-12-31T23:30:00Z"), nil}, {vrijeme("0001-01-01T00:10:00Z"), nil},
+	} {
+		if err := ProvjeriPrimljenu(verzija(sati(1), p.kad), "", sada); !errors.Is(err, p.razlog) {
+			t.Errorf("%v: %v", p.kad, err)
+		}
+	}
+
+	db := openTestDB(t)
+	r := New(db, "laptop-a")
+	if n, err := r.Apply(ctx, []Version{verzija(sati(1), kasno), verzija(sati(2), rano)}); n != 0 || err != nil {
+		t.Fatalf("knjiga je primila %d, %v", n, err)
+	}
+	daleko := vrijeme("9999-12-31T23:30:00-05:00").UTC()
+	davno := rano.UTC().AddDate(-1, 0, 0)
+	for i, kad := range []time.Time{daleko, davno, daleko, sada.UTC(), sada.UTC()} {
+		ubaciMimoProvjere(t, db, verzija(sati(i+1), kad))
+	}
+	for ime, citaj := range map[string]func() ([]Version, error){
+		"Since": func() ([]Version, error) { return r.Since(ctx, "", 0) },
+		"Delta": func() ([]Version, error) { return r.Delta(ctx, map[string]string{}, nil, 2) },
+	} {
+		if vv, err := citaj(); err != nil || len(vv) != 2 || vv[0].VersionID != sati(4) || vv[1].VersionID != sati(5) {
+			t.Errorf("%s: %v, %v", ime, vv, err)
+		}
+	}
+	if n, primjeri, err := r.NeispravneUKnjizi(ctx, sada, 10); err != nil || n != 3 || len(primjeri) != 3 {
+		t.Errorf("neispravne: %d %v %v", n, primjeri, err)
+	}
+	// potpisivanje starih verzija takvu preskoči i nastavi iza nje
+	if _, err := db.Exec(`UPDATE record_versions SET primljeno = NULL`); err != nil {
+		t.Fatal(err)
+	}
+	a := New(db, "cvor-a")
+	a.PostaviPotpisnika(func(Version) (string, string, error) { return "UA==", "Sw==", nil })
+	// iza verzije 4 stoji tuđa s nečitljivim vremenom: 4 je i dalje zadnja
+	tudja := verzija(sati(6), daleko)
+	tudja.EntityID, tudja.NodeID = "z-"+sati(4), "cvor-b"
+	ubaciMimoProvjere(t, db, tudja)
+	// broje se samo 4 i 5; tri s nemogućim vremenom ne
+	if n, err := a.BrojStarihBezPotpisa(ctx, []string{"readings"}); err != nil || n != 2 {
+		t.Errorf("starih bez potpisa: %d %v", n, err)
+	}
+	if _, err := db.Exec(`DELETE FROM record_versions WHERE version_id = ?`, tudja.VersionID); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := a.PotpisiVlastiteStare(ctx, []string{"readings"}, func(Version) {}); err != nil || n != 2 {
+		t.Errorf("potpisivanje starih: %d %v", n, err)
+	}
+	if n, err := obrisiNeispravne(r, ctx, sada, false); err != nil || n != 3 {
+		t.Errorf("brisanje neispravnih: %d %v", n, err)
+	}
+	if n, _, err := r.NeispravneUKnjizi(ctx, sada, 10); err != nil || n != 0 {
+		t.Errorf("nakon brisanja: %d %v", n, err)
+	}
+}

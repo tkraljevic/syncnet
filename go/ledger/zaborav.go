@@ -48,12 +48,16 @@ func (r *Recorder) ObrisiSVerzijama(ctx context.Context, entity string, ids []st
 	if len(ids) == 0 {
 		return ukupno, nil
 	}
+	ispred, err := r.oznakeIspred(ctx, r.db)
+	if err != nil {
+		return ukupno, fmt.Errorf("brisanje verzija (%s): %w", entity, err)
+	}
 	conn, err := r.db.Conn(ctx)
 	if err != nil {
 		return ukupno, fmt.Errorf("brisanje verzija (%s): %w", entity, err)
 	}
 	defer conn.Close() //nolint:errcheck // veza se vraća u bazen
-	if err := sastaviCuvane(ctx, conn); err != nil {
+	if err := sastaviCuvane(ctx, conn, ispred); err != nil {
 		return ukupno, fmt.Errorf("brisanje verzija (%s), verzije koje ostaju: %w", entity, err)
 	}
 	defer conn.ExecContext(context.Background(), `DROP TABLE IF EXISTS temp.cuvane_verzije`) //nolint:errcheck // privremena tablica nestaje i sa zatvaranjem veze
@@ -94,8 +98,8 @@ func obrisiDioSVerzijama(ctx context.Context, conn *sql.Conn, entity string, ids
 
 // sastaviCuvane upiše u privremenu tablicu veze verzije koje se ne brišu:
 // najveću verziju svakog autora u svakom kanalu i najveću verziju granice.
-func sastaviCuvane(ctx context.Context, conn *sql.Conn) error {
-	granica, args := najveceUGranici()
+func sastaviCuvane(ctx context.Context, conn *sql.Conn, ispred string) error {
+	granica, args := najveceUGranici(ispred)
 	for _, upit := range []struct {
 		sql  string
 		args []any

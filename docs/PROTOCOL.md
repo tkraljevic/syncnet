@@ -71,6 +71,7 @@ The library has no defaults of its own. The application sets:
 | the channel wants rule | what is sent and what is received |
 | extra capability tags and steps | extensions of the conversation |
 | the record type that carries memberships | author signature: which key may write under which name (section 11) |
+| record types that carry a time in the payload, and how it is read | which versions are not accepted (section 11, "Time in the record") |
 | surface rule | which of several versions of the same record is visible (section 11, "Conflict between two edits") |
 
 The **protocol name** has at most 32 characters: lowercase letters and
@@ -196,6 +197,43 @@ JSON objects, one after another.
    `Confirm`: `{"approved": true|false, "payload": …}`. Nothing is stored
    until both sides confirm.
 
+   The side that admits the other one to the network sends its `Confirm`
+   only after the other side's `Confirm` with `approved` true has arrived.
+   Only then does it issue the membership, record it and send it. If the
+   other side is already a member or is in another network, no membership
+   is issued. It is a member when its `mine` field shows a membership
+   that is valid and not revoked, for its name and for the key it proved
+   in the handshake. If the computer has lost the right to admit in the
+   meantime, it confirms without `for_you`. When the other side refuses, or
+   recording fails, the answer is `approved` false. A recorded membership
+   stays even if the connection breaks after that, and pairing again hands
+   over the same one as long as its expiry is not near.
+
+   The time limit for confirming is 120 s from the decision of the person
+   on that side. Within it, the side that does not wait sends its
+   `Confirm` and receives the other's. The side that admits receives the
+   other's within it, and has a new 120 s to send its own. The side that
+   does not wait sends nothing more after its `Confirm`, and closes the
+   connection as soon as it has read the other's. The side that admits
+   therefore checks, before issuing, whether the connection is still open.
+   If it is not, nothing is issued. After sending, it waits at most 5 s for
+   the connection to be closed properly; if that does not happen, it does
+   not know whether the membership arrived.
+
+   A computer that is already in that network and gets a newer membership
+   in `for_you` records it when it is valid for its name and key.
+
+   So that the two sides do not wait for each other, a caller that may
+   admit members announces this in its `Hello`: `meta` has the key `prima`
+   with the value `1`. Any non-empty value counts as the announcement.
+   That name in `meta` belongs to the protocol, so the
+   application must not use it for its own data. The caller waits only if
+   it announced this. The callee waits only if the caller did not announce
+   it. The side that does not wait sends `Confirm` as soon as its person
+   decides, and without `for_you`. The callee announces nothing, because
+   anyone who connects gets its `Hello`. The announcement is a claim and
+   grants no right. A program that does not know it always sends first.
+
 `payload` in `Confirm` carries what pairing hands over. It is a JSON
 object, and empty fields are omitted:
 
@@ -204,7 +242,7 @@ object, and empty fields are omitted:
 | `network_name` | text | network name |
 | `network_key` | text | network public key (section 4) |
 | `mine` | membership (section 7) | the sender's membership |
-| `for_you` | membership (section 7) | new membership for the other side; only when the sender may admit members and the application allows it |
+| `for_you` | membership (section 7) | membership for the other side; only when the sender may admit members, the application allows it and the other side has already confirmed |
 
 When `approved` is false, `payload` is omitted. When the sender has
 confirmed but is not in any network, goCOP sends `"payload":null`. The
@@ -215,8 +253,8 @@ Limits: `Hello` 64 KiB, code step 4 KiB, `Confirm` 1 MiB.
 Note: both sides send `Hello` (computer name, display name, release and
 `meta`) before the code agreement. While a computer waits for pairing,
 anyone who connects to the pairing port gets this data, even without the
-code. This is a known open question that needs to be solved before the first
-release. For now the protocol does not change because of it.
+code. In version 1 this stays as a known limitation
+([THREAT-MODEL.md](THREAT-MODEL.md), section 4, limitation 1).
 
 ## 7. Membership, authorization and revocation
 
@@ -350,6 +388,33 @@ and the same key. The rest of the identifier and the `id` field are then
 ignored. A revocation under an identifier that does not start this way
 revokes nothing. A revocation is valid when `potpisnik` is a key that may
 revoke and the signature is valid for that key.
+
+A revocation and a membership are valid by their own signature, not by the
+author of the version that carries them. When that version does not enter
+the ledger, the computer writes a valid revocation or membership from it
+as its own version, so it takes effect at once and travels on. A
+membership is written this way only if the ledger has neither the same one
+nor one for the same name and key that was issued at the same time or
+later and is still valid. Memberships that differ only in how they are
+written are the same one: times are compared to the second and the
+signature by its bytes. A membership whose expiry is before its issue time
+is not written, and neither is a membership or a revocation with a time
+outside the years 1 to 9999 in UTC. A record already in the ledger does
+not change.
+
+The computer writes a revocation, a membership or a grant to admit members
+even when the ledger record under the same id has a newer schema. The
+record with the newer schema stays in the ledger, and the signature decides
+what is valid. An older program does not change any other record with a
+newer schema.
+
+The same holds for application records that the application has registered
+as standing on their own (`PrijaviSamostalne`), for example a decision signed
+with the network key. The application says whether such a record is valid.
+The computer writes it as its own version in the shared channel only if the
+ledger does not have the same one, and also when the record under the same
+id has a newer schema. For such records, compaction must compare the whole
+payload, not only the signature in it.
 
 ### Renewal
 
@@ -725,6 +790,13 @@ side offers a `lokalna` candidate and the first valid packet arrives from
 another address, the computer waits up to 500 ms for a packet from the
 local one.
 
+A valid packet may also arrive from an address that is not among the
+candidates. The computer then tries QUIC to it, but a candidate takes
+precedence: if it is heard from before that connection is established, it
+gets its turn in the same attempt, as soon as the connection fails and no
+later than 2 s after it started. At most 16 addresses of the other side are
+remembered, and among them there is room for every candidate.
+
 The rendezvous server forwards the message untouched and drops it when
 `od` is not the key of the connection it arrived on. When `za` is the key
 of the rendezvous server itself, the message is not forwarded: the
@@ -868,7 +940,20 @@ therefore writes the version payload this way from the start, compact and
 with these characters escaped. Otherwise the same record does not have the
 same bytes on two computers.
 
-The deadline is 60 s to send one message and 120 s to receive one.
+The deadline is 60 s for sending and 120 s for receiving. It runs only
+while no data moves: every chunk sent or received restarts it, so a large
+message may take longer over a slow link. A whole conversation takes at
+most 1 h.
+
+Each computer measures the deadline on its own and does not announce it.
+Implementations up to December 2026 measured the whole message, 60 s for
+sending and 120 s for receiving. A message that takes longer therefore gets
+through only when both sides measure the deadline this way. When only the
+sender does, a message of up to 120 s gets through to an older receiver.
+
+The receiving deadline also runs while the last bytes of a computer's own
+message are still leaving the buffer of the operating system. On a very
+slow link, part of the 120 s is therefore spent on its own sending.
 
 The largest received message depends on the message kind the
 conversation is waiting for:
@@ -977,6 +1062,7 @@ only versions that wait, and the next one starts after them (section 14.1).
 | `wants` | `{all, rules}` | what the sender wants; no field means everything |
 | `program` | text | application release |
 | `gradnja` | text | full build tag |
+| `sat` | integer | the sender's clock at the time of sending, in Unix milliseconds; for display only |
 | `mogucnosti` | list of text | `ime/N` tags (section 12) |
 | `vrste` | map text → integer | record type → highest schema the sender understands |
 | `cekaNadogradnju` | integer | how many records at the sender are waiting for a newer application |
@@ -987,6 +1073,15 @@ All fields except `frontier` are omitted when empty. The types of the
 fields `mogucnosti`, `vrste` and `cekaNadogradnju` must never change: a
 different type would break reading of the whole message in an older
 release.
+
+`sat` only lets both computers warn that their clocks differ. When the
+clocks agree but versions from the other computer still arrive with a time
+in the future, its clock has probably been corrected without restarting the
+program, and the warning says so. The value is
+from 1 to 253402300799999 (the end of the year 9999). Any other value, also
+one of another type, counts as a missing field and does not end the
+conversation. What is received, sent or rejected, and in what order, must not
+depend on this field.
 
 ### `granica-odbijenih`
 
@@ -1046,7 +1141,7 @@ No `payload`. `reason` and `kod` are in the envelope.
 | `entity` | text | record type |
 | `entity_id` | text | record identifier; it does not change (below, "Record identifier") |
 | `node_id` | text | author |
-| `supersedes` | text | the version this one replaced |
+| `supersedes` | text | the version this one replaced: the last one before it, or the one the application's rule picks |
 | `archived` | bool | the record is removed |
 | `payload` | JSON | the whole record as the application sees it |
 | `created_at` | time, RFC 3339 | the author's clock; informational only, not for order |
@@ -1062,18 +1157,120 @@ The receiver does not accept a version:
   lowercase, hyphens in place, UUID version 7 and the RFC 9562 variant (the
   first character of the fourth group is 8, 9, a or b);
 - with the character `|` in `node_id` or `channel`;
+- whose `created_at`, converted to UTC, is outside the years 1 to 9999, unless
+  it is repaired (below, "Repairing the creation time");
 - whose time in the identifier is more than 5 minutes ahead of the
   receiver's clock;
+- whose time in the payload is more than 5 minutes ahead of the time in the
+  identifier, when such a time is set for the record type (below, "Time in
+  the record");
 - that carries the receiver's name as author while its time is ahead of
   the receiver's clock.
 
 An invalid version is skipped, and the conversation continues. By the
 same rules, the sender does not send what the receiver would not accept.
 
+A version in which only `created_at` or the time in the payload is wrong has
+an identifier that the receiver can rely on. So the receiver rejects it like a version with an
+invalid signature: it goes into the rejected frontier (section 14.2) and into
+what the computer rejected itself (section 14.3), also when it is in a channel
+that the computer does not follow.
+
+The ledger may hold a version with an invalid `created_at` from before this
+check. The computer treats it as if it had rejected it: it does not send it,
+does not count it in the ledger frontier, does not take it as the last
+version of a record, and does not vouch for it. It does not delete the row
+or change its time, because the author's signature covers it; the exception is
+the record types that the application sets (below, "Repairing the creation
+time"). A revocation,
+a membership and an authorization from such a row still hold on that
+computer by their own signature. When a revocation or a membership arrives
+again, the computer then writes it as its own version (section 7), so that
+it travels on.
+
 A version is closed: an older release drops a field it does not know and
 forwards the version without it. New data about a record therefore goes
 into `payload`. The exception is the author signature fields, described
 below.
+
+### Time in the record
+
+Some records carry their own time in the payload, and an order depends on
+it: of several decisions about the same thing, the one with the latest time
+holds. Any computer can put the same payload into a version of its own with a
+valid identifier, so checking the identifier is not enough.
+
+So the application says which record type carries a time and how it is read.
+A version of such a type is invalid when that time is more than 5 minutes
+ahead of the time in its own identifier. Exactly 5 minutes is still valid. The
+rule also holds for a version that deletes the record.
+
+- The two times compared both come from the version itself, not from the
+  receiver's clock. So the outcome is the same on every computer and does not
+  change when that time comes.
+- The time is compared as a moment, whatever time zone it is written in, and
+  with the fraction of a second that it carries.
+- A version without that time, or with a time that the application cannot
+  read, passes this rule. The application decides what to do with it.
+- Reading may depend only on the version, not on a clock or a database.
+- Every release of the application that knows the type must set the same time
+  for it. Otherwise two computers do not decide the same.
+
+A computer does not write such a version itself either. When its clock is
+more than 5 minutes behind the time in the payload, the write fails.
+
+The ledger may hold such a version from before the rule. The computer does not
+send it, but does not delete it on its own either. It still moves the ledger
+frontier, like other versions that are not sent because of their payload
+(section 14.1). History pruning also keeps the last version of the record that
+other computers would accept.
+
+A computer without the rule accepts such a version and sends it on. One that
+has the rule skips only that version and applies the rest of the same message.
+The rule does not change the conversation, so it needs no capability tag. With
+`granica-odbijenih/1` the other side learns that the version was rejected and
+does not send it again.
+
+The vectors are in `vektori-vremena-zapisa.json`.
+
+### Repairing the creation time
+
+A version whose `created_at` is outside the years 1 to 9999 is not accepted, so
+the record stays as it was before it. When that version is a deletion or takes
+a right away, what the author removed comes back. So the application may set
+the record types for which that time is repaired. Without this, every such
+version is rejected.
+
+The repair replaces `created_at` with the time from the version identifier and
+removes `potpis` and `kljuc_autora`. Everything else stays the same, and no new
+version is made. A version whose identifier gives no usable time is not
+repaired.
+
+- The new time depends only on the identifier, not on a clock. So the version
+  is the same on every computer and by every path: an exchange, an archive and
+  a package, and also when it arrives a second time.
+- A row already in the ledger is repaired too. A row does not change otherwise,
+  except that a missing signature is added to it. It changes here because a
+  computer that already holds it would else have a different version than one
+  that receives it now. It is done at startup, before the ledger is read.
+- The author's signature covers the old time, so it does not hold over the
+  repaired version. The signature is first checked over the version as it
+  arrived: with an invalid one it is rejected. The repaired version is then a
+  version without a signature and must pass as any such version does. When that
+  type is not accepted without a signature from an author who signs, it waits.
+- The author repairs its own version in the ledger and signs it again. That
+  signature also holds over the version repaired elsewhere, so there it is only
+  added, and a version that waits is then accepted. Until the author repairs
+  it, only a computer that held it from before, or got it by a path that does
+  not require a signature, has it.
+- Every release of the application that knows the type must set it, both for
+  receiving and for the ledger. When it adds the type later, the computer
+  must ask again for what it rejected itself until then (section 14.3).
+
+A computer on which the type is not set rejects the original version and
+accepts the repaired one like any other. The conversation does not change, so
+it needs no capability tag. The Rust implementation does not have the repair
+yet.
 
 ### Record identifier
 
@@ -1084,7 +1281,8 @@ computers that each create the same thing on their own then get the same
 identifier instead of two records that clash on the same code. If the key
 changes later, the identifier stays the same.
 
-A version is never rewritten, not even on the computer that wrote it. A
+A version is never rewritten, not even on the computer that wrote it, except
+for a creation time that is repaired (above). A
 changed identifier in one computer's ledger does not reach the others,
 and the author signature does not allow such an edit anyway. The record
 would then have two identifiers on two computers.
@@ -1235,10 +1433,11 @@ wants, application acceptance and the largest allowed version (section
   version whose key is not bound at that point is pending. A membership
   from versions that go into the second check binds the key even when
   its own version is pending there and is not applied. Go applies a
-  bundle in batches of at most 2000 versions, memberships first, and
-  does the second check for each batch separately. A membership that is
-  pending in one batch therefore does not bind the key for versions in
-  later batches.
+  bundle in batches of at most 2000 versions, ordered by `version_id`,
+  and does the second check for each batch separately. A membership from
+  any batch binds the key in all of them. When applying stops between
+  batches, what was not applied stays above the receiver's frontier, so
+  the next exchange brings it.
 - When the key is not yet bound to the name, the version is pending. It
   is not applied and does not go into the rejected frontier, so the
   sender sends it again as long as the receiver's frontier for that
@@ -1252,10 +1451,12 @@ wants, application acceptance and the largest allowed version (section
 - A version without a signature is received as before, for now. An
   application may require something stricter for its own record types.
   Then an unsigned version of such a type is pending when both sides have
-  `potpis-verzije/1`, the author is not the receiver, and the receiver
-  already had a signed version from that author in its ledger before
-  this receive pass. A signed version from the same author in the same
-  delta does not count. Such a sender does not strip signatures. An
+  `potpis-verzije/1` and the receiver already had a signed version from
+  that author in its ledger before this receive pass. A signed version
+  from the same author in the same delta does not count. The same holds
+  when the author is the receiver itself, except for a version that is
+  already in its ledger with the same version identifier and the same
+  content: that one passes and changes nothing. Such a sender does not strip signatures. An
   unsigned version from it was therefore created before signing started,
   passed through a computer without the tag, or was written by someone
   without the author key.
@@ -1276,12 +1477,14 @@ An author may also sign afterwards its own versions written before it
 started signing, with the same bytes and its own key, but only those it
 wrote itself, not those it received under its own name. It then sends
 them signed, and a receiver that requires a signature for that record
-type accepts them. Go can tell these apart only since it started storing
-the receive time with each version. It cannot tell apart older versions
-under its own name. It therefore signs afterwards all such versions of
-the record types for which it requires a signature, except when under
-that name there is a membership with a different key or the memberships
-cannot be read.
+type accepts them. Go stores the receive time with every version it
+receives, and leaves it empty for its own version written without a
+signature. It signs afterwards only versions under its own name that have
+no receive time, and only of the record types for which it requires a
+signature. Versions written before Go started storing the receive time do
+not have it either, so for them the ledger does not show who wrote them.
+Go therefore signs nothing afterwards when under that name there is a
+membership with a different key or the memberships cannot be read.
 
 ### Conflict between two edits
 
@@ -1302,11 +1505,44 @@ this order is shown. An older version that arrives later does not move
 the record back. A deletion is a version like any other: when it is the
 last one, the record is gone, and a newer live version brings it back.
 
+The author gives a new version an identifier by its own clock. If that
+identifier is not greater than the following two, the author takes one
+after the greater of them:
+
+- the greatest among the versions of the same record whose time is at most
+  24 hours ahead of the author's clock;
+- the greatest among the author's own versions in the same channel whose
+  time is at most 10 minutes ahead of the author's clock.
+
+This way an edit or a deletion holds even when the previous version was
+written by a computer whose clock is fast, and the author's next record
+does not end up below the frontier that the other side already has. The
+first identifier after the author's own one has the same time and a number
+greater by one in the 12 bits after the version. When that number is at its
+maximum, the time is one millisecond greater and the number is zero. An
+identifier after a version of the same record has a time two milliseconds
+greater: this way it also comes after a deletion that another computer
+repeats one millisecond after the original one. The rest of the identifier
+is random. A moved identifier does not move the clock by which the author
+checks received versions.
+
+A list that comes with the program itself is written by every new computer,
+even when the network has already changed or deleted those records. So that
+they do not go back to the default, such a version does not get an identifier
+by the clock but one from long ago. The application sets a day earlier than
+anything ever written in it, the same in all its releases. The time in the
+identifier is as far before that day as the write is after it. So a default
+record is below every edit and every deletion, and of two default records the
+one written earlier wins. A computer writes them before anything has left it:
+later they would be below its frontier and other computers would not ask for
+them. A record that the ledger already has is not written as a default.
+
 So the edit whose clock says it is later wins, not the edit that was
 actually made later:
 
 - A clock that runs up to 5 minutes fast beats edits that were actually
-  made later within that interval.
+  made later within that interval, if their author did not have that
+  version yet.
 - The receiver does not apply a version whose time is more than 5
   minutes ahead of its own clock, and does not remember it as rejected.
   Its frontier does not move. Going by its own clock, the sender does not
@@ -1315,8 +1551,13 @@ actually made later:
   skips it again. When its time comes, it is applied and wins over
   everything written in the meantime with a lower time.
 - The edit that loses is not shown. It stays in the ledger and travels
-  on until history pruning removes it. The library does not notify
-  anyone about this.
+  on until history pruning removes it. The exception is an edit that is
+  below the version it replaced in the order, because that version was
+  written with a fast clock. Pruning does not remove it until it is marked
+  as reviewed on that computer, the record is edited again, or that other
+  version leaves the ledger. The library lists such edits, and the
+  application shows them to a person. The application may itself mark an
+  edit that carries the same content as the version that is shown.
 - A version carries the whole record. Two edits to different fields of
   the same record are not merged: one of them is shown.
 - The author signature does not change the order. It only says who wrote
@@ -1324,6 +1565,12 @@ actually made later:
   or write it under someone else's name. This does not hold for an
   unsigned version. The author can still use its own clock to put its
   edit ahead of someone else's.
+- The author signature does not prove either that the author knew of earlier
+  decisions about the record: they may not have reached it yet. So a later
+  signed version does not mean that the author saw the earlier decision and
+  changed it. Whoever must keep a decision writes its own version that states
+  it. It does not confirm someone else's last version with its signature,
+  because that version may not contain the decision.
 
 The ledger does not enforce the rule. The ledger keeps and sends all
 versions, and the application builds the surface from the versions that
@@ -1347,6 +1594,12 @@ the clock, the order of receiving or data that only one computer holds.
 The same goes for one's own edit: an application that puts it on the
 surface outside the rule will show it on the author's computer even when
 it is below someone else's edit in the order.
+
+When under such a rule the last version does not count, a new version
+continues from the one that does. It names that one in `supersedes`, carries
+over from it the fields the program does not know, and checks its schema
+before the edit. The identifier of the new version must still come after all
+versions of the record.
 
 A rule does not create new versions: every computer would write its own,
 and they would conflict again. An application that builds the surface
@@ -1442,7 +1695,8 @@ closes without a message.
 For each pair of author and channel, the frontier is the highest version
 identifier that the computer has. It includes only versions whose identifier
 is well formed and at most five minutes ahead of the clock, without the
-character `|` in the author or the channel. It does not look at the record
+character `|` in the author or the channel, and whose creation time is within
+the years 1 to 9999 (section 11). It does not look at the record
 type or the payload: a version that is not sent because of them still moves the
 frontier.
 
@@ -1786,13 +2040,15 @@ when unpacked, at most 262 144 ZIP items.
 | content per conversation | 200 items, 48 MiB; each up to 64 MiB |
 | requested gaps per message | 4096 keys |
 | time in the version identifier of a received version | at most 5 min ahead of the clock |
+| time in the payload, when the application sets one | at most 5 min ahead of the time in the identifier |
 | credentials in the certificate | 16 KiB |
 | signal frame | 64 KiB |
 | protocol name | 32 characters |
 | incoming exchanges at once | 4 |
-| outgoing exchanges at once | 4 |
+| outgoing exchanges at once | 4 for all automatic rounds together, 4 for each exchange with everyone started by a person |
 | handshakes at once | 32; 4 from one address, 8 from one public network |
-| message deadline | sending 60 s, receiving 120 s |
+| message deadline, while no data moves | sending 60 s, receiving 120 s |
+| whole conversation | 1 h |
 | grace period for an expired membership | 30 days |
 | rejected frontier | 24 h, in memory only |
 | automatic exchange interval | first after 30 s, then every 5 min |

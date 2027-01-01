@@ -8,6 +8,8 @@ package sync
 import (
 	"context"
 	"time"
+
+	"github.com/tkraljevic/syncnet/go/ledger"
 )
 
 // danaObnovljeneOvlasti je koliko dana pločica javlja obnovljenu ovlast
@@ -21,11 +23,7 @@ func (s *Service) VlastitiRokovi(ctx context.Context) (clanstvo, ovlast *Rok) {
 		return nil, nil
 	}
 	sada := time.Now()
-	m, err := s.izabranoClanstvo(ctx, s.node.ID)
-	if err != nil {
-		m = s.myMembership(ctx) // isteklo i bez pričuve: rok iz zadnjeg koje je stiglo
-	}
-	if m != nil {
+	if m := s.myMembership(ctx); m != nil { // i isteklo bez pričuve
 		r := rokZa(m.ExpiresAt, sada, true)
 		clanstvo = &r
 	}
@@ -169,6 +167,6 @@ func (s *Service) javljaOvlast(o Primatelj, od time.Time, kljucMreze bool) bool 
 // verzije, tj. je li obnovljena
 func (s *Service) imaRanijuOvlast(ctx context.Context, id string) bool {
 	var n int
-	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM record_versions WHERE entity = ? AND entity_id = ? AND archived = 0`, EntityOvlasti, id).Scan(&n)
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM record_versions WHERE entity = ? AND entity_id = ? AND archived = 0 AND `+ledger.UvjetVremena("created_at"), EntityOvlasti, id).Scan(&n)
 	return err == nil && n > 1
 }

@@ -2,6 +2,7 @@ package ledger
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"strings"
 	"testing"
@@ -212,5 +213,36 @@ func TestBrisanjeVerzijeKadSeKnjigaNeDaProcitati(t *testing.T) {
 	err = rec.DeleteVersion(ctx, v)
 	if err == nil || !strings.HasPrefix(err.Error(), "čitanje verzije za brisanje: ") {
 		t.Errorf("greška čitanja: %v", err)
+	}
+}
+
+// DeleteVersionUz poziva dodatnu provjeru u transakciji brisanja i poštuje
+// njezino odbijanje, kao i kvar baze pri čitanju ili brisanju.
+func TestDeleteVersionUzProvjeruIKvar(t *testing.T) {
+	db := openTestDB(t)
+	rec := New(db, "ured")
+	ctx := context.Background()
+	v1, err := rec.Record(ctx, db, "stations", "st-1", probni{"Primjerovo", 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rec.Record(ctx, db, "stations", "st-1", probni{"Primjerovo", 200}); err != nil {
+		t.Fatal(err)
+	}
+	odbij := errors.New("prikazana verzija")
+	if err := rec.DeleteVersionUz(ctx, v1, func(*sql.Tx, Version) error { return odbij }); !errors.Is(err, odbij) {
+		t.Fatalf("dodatna provjera: %v", err)
+	}
+	if _, err := db.Exec(`CREATE TRIGGER ne_brisi BEFORE DELETE ON record_versions BEGIN SELECT RAISE(ABORT, 'ne'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if err := rec.DeleteVersionUz(ctx, v1, func(*sql.Tx, Version) error { return nil }); err == nil {
+		t.Error("odbijen DELETE prošao bez greške")
+	}
+	if _, err := db.Exec(`DROP TRIGGER ne_brisi; ALTER TABLE record_versions RENAME TO rv_x`); err != nil {
+		t.Fatal(err)
+	}
+	if err := rec.DeleteVersionUz(ctx, v1, nil); err == nil || !strings.HasPrefix(err.Error(), "čitanje verzije za brisanje: ") {
+		t.Errorf("nema tablice: %v", err)
 	}
 }

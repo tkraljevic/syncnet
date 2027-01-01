@@ -21,8 +21,11 @@ package sync
 //
 // Nepotpisana verzija prolazi kao i prije, dok traje prijelaz. Iznimka su
 // prava i mreža (strogiEntiteti): kad je pošiljatelj javio oznaku
-// potpis-verzije/1, nepotpisana verzija tuđeg autora koji već potpisuje
-// također čeka. Takav pošiljatelj potpis ne skida, pa je takvu verziju
+// potpis-verzije/1, nepotpisana verzija autora koji već potpisuje također
+// čeka, i kad je autor ovo računalo (tada bez rupe, kao gore). Prolazi samo
+// vlastita koja je pod istom oznakom i s istim sadržajem već u ovoj knjizi:
+// ona ništa ne mijenja, a inače bi se u dnevnik pisala pri svakoj razmjeni
+// koja je donese. Takav pošiljatelj potpis ne skida, pa je takvu verziju
 // autor napisao prije nego što je počeo potpisivati, ili ju je potpisao, a
 // potpis je skinulo starije računalo na putu. Primatelj to ne može
 // razlikovati (rane potpisane verzije autora možda nema, a oznake idu po
@@ -39,6 +42,7 @@ package sync
 // potpisa.
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
@@ -69,8 +73,8 @@ func ceka(zasto error) bool {
 }
 
 // PostaviStrogePotpise zadaje entitete prava i mreže čija nepotpisana
-// verzija tuđeg autora koji već potpisuje ne ulazi u knjigu, kad ju je
-// poslalo računalo koje potpis prenosi
+// verzija autora koji već potpisuje ne ulazi u knjigu, kad ju je poslalo
+// računalo koje potpis prenosi
 func (s *Service) PostaviStrogePotpise(entiteti ...string) {
 	m := make(map[string]bool, len(entiteti))
 	for _, e := range entiteti {
@@ -87,8 +91,10 @@ type provjeraPotpisa struct {
 	ctx     context.Context
 	verzije []ledger.Version
 	// strogo: pošiljatelj je javio potpis-verzije/1 (errNepotpisanaOdPotpisnika)
-	strogo    bool
-	clanstva  *poznataClanstva
+	strogo   bool
+	clanstva *poznataClanstva
+	// kvar je greška čitanja članstava, kad su trebala, a nisu se dala pročitati
+	kvar      error
 	vezano    map[string]bool
 	potpisuje map[string]bool
 }
@@ -111,13 +117,32 @@ func (p *provjeraPotpisa) provjeri(v ledger.Version) error {
 	return nil
 }
 
-// nepotpisana: prolazi, osim verzije prava ili mreže tuđeg autora koji
-// već potpisuje, kad ju je poslalo računalo koje potpis prenosi
+// nepotpisana: prolazi, osim verzije prava ili mreže autora koji već
+// potpisuje, kad ju je poslalo računalo koje potpis prenosi. Pod imenom
+// ovog računala prolazi i ona koja je već u knjizi (vecUKnjizi).
 func (p *provjeraPotpisa) nepotpisana(v ledger.Version) error {
-	if !p.strogo || !p.s.strogiEntiteti[v.Entity] || v.NodeID == p.s.node.ID || !p.autorPotpisuje(v.NodeID) {
+	if !p.strogo || !p.s.strogiEntiteti[v.Entity] || !p.autorPotpisuje(v.NodeID) {
+		return nil
+	}
+	if v.NodeID == p.s.node.ID && p.vecUKnjizi(v) {
 		return nil
 	}
 	return errNepotpisanaOdPotpisnika
+}
+
+// vecUKnjizi: verzija je pod istom oznakom već u knjizi i u svemu što
+// potpis autora pokriva jednaka je spremljenoj. Uspoređuje se onakva kakva
+// bi išla u knjigu (zaKnjigu). Kad se knjiga ne da pročitati, kao da je
+// nema: verzija čeka i stići će ponovno.
+func (p *provjeraPotpisa) vecUKnjizi(v ledger.Version) bool {
+	spremljene, err := p.s.rec.Verzije(p.ctx, []string{v.VersionID})
+	if err != nil || len(spremljene) != 1 {
+		return false
+	}
+	zaKnjigu, _ := p.s.zaKnjigu(v)
+	stigla, errStigla := syncnet.BajtoviVerzije(p.s.protokol(), PodaciVerzije(zaKnjigu), "")
+	ima, errIma := syncnet.BajtoviVerzije(p.s.protokol(), PodaciVerzije(spremljene[0]), "")
+	return errStigla == nil && errIma == nil && bytes.Equal(stigla, ima)
 }
 
 // vezan: ključ je ikad imao članstvo s valjanim potpisom pod imenom autora,
@@ -143,7 +168,7 @@ func (p *provjeraPotpisa) vezan(autor, kljuc string) bool {
 
 // poznata su članstva iz knjige i tablice i ona iz iste poruke. Bez mreže
 // ili kad se ne daju pročitati nema nijednog, pa potpisana verzija tuđeg
-// autora čeka.
+// autora čeka, a zašto kaže kvar.
 func (p *provjeraPotpisa) poznata() *poznataClanstva {
 	if p.clanstva != nil {
 		return p.clanstva
@@ -153,7 +178,7 @@ func (p *provjeraPotpisa) poznata() *poznataClanstva {
 	case errors.Is(err, errNijeClan):
 		c = &poznataClanstva{s: p.s}
 	case err != nil:
-		log.Printf("razmjena: članstva za provjeru potpisa ne daju se pročitati, potpisane verzije čekaju: %v", err)
+		p.kvar = err
 		c = &poznataClanstva{s: p.s}
 	}
 	c.sva = append(c.sva, clanstvaIzPoruke(p.verzije)...)

@@ -13,8 +13,9 @@ package ledger
 //
 // potpis i kljuc_autora su potpis autora verzije i javni ključ kojim je
 // potpisana, oba base64; prazni za verziju bez potpisa. primljeno je kad je
-// ovo računalo verziju primilo, NULL za sve otprije stupca; vlastitoj
-// verziji to je created_at. Postojećim bazama dodaje ih ista migracija kao channel.
+// ovo računalo verziju primilo; potpisanoj vlastitoj verziji to je
+// created_at. NULL je za sve otprije stupca i za vlastitu verziju upisanu
+// bez potpisa. Postojećim bazama dodaje ih ista migracija kao channel.
 //
 // Bazi starijoj od stupca channel aplikacija ga mora dodati prije nego što
 // izvede Schema: idx_versions_channel inače ne nastane, a naredba padne.
@@ -47,4 +48,7 @@ CREATE INDEX IF NOT EXISTS idx_versions_shema ON record_versions(entity, schema_
 -- i brisanja su rijetka; obnova površine njime nađe obrisan zapis koji još
 -- stoji u tablici bez čitanja svih verzija očitanja
 CREATE INDEX IF NOT EXISTS idx_versions_arhivirane ON record_versions(entity, entity_id, version_id) WHERE archived = 1;
+-- verzija koja je u poretku ispred one koju zamjenjuje nastane samo uz krivi
+-- sat; djelomičan indeks nađe nestale ispravke bez prolaska knjige
+CREATE INDEX IF NOT EXISTS idx_versions_nestale ON record_versions(entity, entity_id, version_id) WHERE supersedes > version_id;
 `

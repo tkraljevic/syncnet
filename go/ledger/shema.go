@@ -23,6 +23,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"reflect"
 	"sort"
 	"strings"
@@ -35,6 +36,9 @@ var (
 	bezPrijenosa = map[string]bool{}            // entiteti kojima se polja ne prenose
 	umirovljena  = map[string]map[string]bool{} // entitet → polja koja je program namjerno ukinuo
 	poznatiEnt   = map[string]bool{}            // entiteti koje program zna; prazno znači sve
+	vremena      = map[string]VrijemeZapisa{}   // entiteti koji u sadržaju nose svoje vrijeme
+	prethodne    = map[string]Prethodna{}       // entiteti kojima nova verzija ne nastavlja uvijek zadnju
+	nestali      = map[string]Nestao{}          // entiteti s vlastitim pravilom za nestao ispravak
 )
 
 // PostaviShemu zadaje shemu entiteta. Podiže se samo kad stariji program
@@ -145,6 +149,9 @@ var ErrNovijaShema = &NovijaShemaError{}
 
 // spojiNepoznata vraća tijelo nove verzije dopunjeno poljima prethodne
 // verzije koja program ne poznaje. Kad nema što dopuniti, vraća tijelo kako je.
+// Ime koje se od poznatog razlikuje samo veličinom slova nije nepoznato:
+// JSON se čita bez obzira na nju, pa bi se uz novu vrijednost prenijela i
+// stara vrijednost istog polja.
 func spojiNepoznata(entity string, prethodna, tijelo []byte, payload any) []byte {
 	if len(prethodna) == 0 {
 		return tijelo
@@ -165,9 +172,10 @@ func spojiNepoznata(entity string, prethodna, tijelo []byte, payload any) []byte
 	if json.Unmarshal(prethodna, &stara) != nil || json.Unmarshal(tijelo, &nova) != nil || nova == nil {
 		return tijelo
 	}
+	nase := maps.Clone(nova) // bez prenesenih: dva prenesena smiju se razlikovati samo veličinom slova
 	dopunjeno := false
 	for k, v := range stara {
-		if _, ima := nova[k]; ima || poznata[k] || ukinuta[k] {
+		if imaIme(nase, k) || imaIme(poznata, k) || imaIme(ukinuta, k) {
 			continue
 		}
 		nova[k] = v
@@ -181,6 +189,20 @@ func spojiNepoznata(entity string, prethodna, tijelo []byte, payload any) []byte
 		return tijelo
 	}
 	return b
+}
+
+// imaIme javlja ima li mapa polje tog imena, bez obzira na veličinu slova,
+// kako ga traži i encoding/json
+func imaIme[V any](polja map[string]V, ime string) bool {
+	if _, ima := polja[ime]; ima {
+		return true
+	}
+	for p := range polja {
+		if strings.EqualFold(p, ime) {
+			return true
+		}
+	}
+	return false
 }
 
 var poljaPoTipu sync.Map // reflect.Type → map[string]bool
@@ -348,13 +370,14 @@ func (r *Recorder) Novosti() []Novost {
 // schema_version > 1 stoji doslovno: SQLite djelomični indeks
 // idx_versions_shema uzima samo kad uvjet upita doslovno slijedi iz uvjeta
 // indeksa. Kandidate poznatog entiteta daje taj indeks, a zadnju verziju
-// svakoga idx_versions_entity.
-const (
-	zapisaNepoznatog  = `SELECT COUNT(DISTINCT entity_id) FROM record_versions WHERE entity = ?`
+// svakoga idx_versions_entity. Verzije s nečitljivim vremenom ne broje se
+// (UvjetVremena).
+var (
+	zapisaNepoznatog  = `SELECT COUNT(DISTINCT entity_id) FROM record_versions WHERE entity = ? AND NOT ` + izvanGodina
 	zapisaNovijeSheme = `SELECT COUNT(*) FROM (SELECT DISTINCT entity_id FROM record_versions
 		WHERE entity = ?1 AND schema_version > 1 AND schema_version > ?2) k
 		WHERE (SELECT g.schema_version > ?2 AND g.archived = 0 FROM record_versions g
-			WHERE g.entity = ?1 AND g.entity_id = k.entity_id ORDER BY g.version_id DESC LIMIT 1)`
+			WHERE g.entity = ?1 AND g.entity_id = k.entity_id AND ` + UvjetVremena("g.created_at") + ` ORDER BY g.version_id DESC LIMIT 1)`
 )
 
 // CekaNadogradnju broji zapise u knjizi koje ovaj program ne razumije do
@@ -391,7 +414,7 @@ func upitCekanja(n Novost) (string, []any) {
 // djelomičnom indeksu, pa je brzo) i entitete kojih program nema.
 func (r *Recorder) UcitajNovosti(ctx context.Context) error {
 	rows, err := r.db.QueryContext(ctx, `SELECT entity, schema_version, COUNT(*) FROM record_versions
-		WHERE schema_version > 1 GROUP BY entity, schema_version`)
+		WHERE schema_version > 1 AND NOT `+izvanGodina+` GROUP BY entity, schema_version`)
 	if err != nil {
 		return err
 	}

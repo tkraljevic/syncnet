@@ -19,6 +19,44 @@ u vektorima pojavi nešto čega nema ni na jednom popisu.
 
 Fuzz ciljevi su u mapi [fuzz](fuzz/README.md).
 
+## Promjene javnog oblika
+
+Ovdje pišu promjene zbog kojih aplikacija mora mijenjati svoj kod. Uz one prije
+prvog izdanja (`v0.1.0-alfa`) piše datum.
+
+25. 12. 2026.:
+
+- Novo je `wire::received::check`: smije li primljena verzija u knjigu.
+  Aplikacija koja prima verzije zove ga za svaku prije upisa, a neispravnu
+  izostavi i nastavi razgovor. Koje vrste zapisa nose svoje vrijeme kaže u
+  `wire::record_time::RecordTimes`. Potpis autora provjerava se zasebno.
+
+23. 12. 2026.:
+
+- `PairingSessionSlot::take_pending` prima kod koji je čovjek usporedio i vraća
+  `Result`. Uz drugi kod vraća `PairingError::OtherCode`, a uparivanje i dalje
+  čeka odluku. Kod se uzima sa zaslona na kojem je čovjek potvrdio, a ne
+  ponovno iz `snapshot`. Uparivanje se odbija sa `stop_listening`, bez koda.
+- `PairingSessionSlot::dial` odmah prekida čekanje, i kad poziv ne uspije.
+  Drugi poziv na istu adresu dok prvi traje vraća grešku, a poziv na drugu
+  adresu zamijeni prvi.
+- `PairingSessionSlot::start_listening` prekida vlastiti poziv koji traje, a
+  `stop_listening` ga ne dira. `stop_listening` se smije zvati iz bilo koje
+  dretve, i izvan Tokija.
+- `PairingError` ima nove vrijednosti `AlreadyPairing`, `Superseded`,
+  `NoPendingPairing` i `OtherCode`. Kao vrijednost ih vraća samo
+  `take_pending`; `dial` i `start_listening` i dalje vraćaju tekst greške.
+- Aplikacija koja u uparivanju izdaje članstvo zove `finish_after_peer` umjesto
+  `finish`: članstvo složi tek kad druga strana potvrdi. Treba li ova strana
+  čekati, kaže `waits_for_peer`. Pozivatelj koji smije primati to najavi u
+  `PairIdentity::meta` ključem `META_ADMITS`.
+- `PairingError` uz to ima `MustNotWait`, `Application` i
+  `AnswerNotAcknowledged`. Uz zadnju je članstvo složeno, ali se ne zna je li
+  stiglo.
+- `Revocation::revokes_membership` kaže opoziva li opoziv zadano članstvo.
+  Aplikacija mu daje samo opozive čija oznaka zapisa počinje s
+  `<vrsta>:<publicKey>:`.
+
 ## Što još ostaje za dovršiti
 
 - logika razgovora inačice 1 i opća knjiga dolaze u sljedećoj fazi. Biblioteka

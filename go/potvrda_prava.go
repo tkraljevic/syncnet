@@ -94,12 +94,16 @@ func (p PotvrdaPrava) Oznaka() string {
 	return PrefiksPotvrda(p.Entitet, p.Zapis) + p.VersionID + ":" + p.Odluka
 }
 
-// PotpisiPotvrdu potpisuje odluku ključem mreže, s današnjim vremenom
+// PotpisiPotvrdu potpisuje odluku ključem mreže, s vremenom koje nosi, a bez
+// njega s današnjim
 func (n NetworkKey) PotpisiPotvrdu(p PotvrdaPrava) (PotvrdaPrava, error) {
 	if !n.CanSign() {
 		return p, ErrBezKljucaMreze
 	}
-	p.Mreza, p.Kad = PublicKeyString(n.Public), time.Now().UTC().Truncate(time.Second)
+	if p.Kad.IsZero() {
+		p.Kad = time.Now()
+	}
+	p.Mreza, p.Kad = PublicKeyString(n.Public), p.Kad.UTC().Truncate(time.Second)
 	p.ID = p.Oznaka()
 	p.Potpis = base64.StdEncoding.EncodeToString(ed25519.Sign(n.private, p.signedBytes()))
 	return p, nil
@@ -116,6 +120,17 @@ func (p PotvrdaPrava) Vrijedi(mreza ed25519.PublicKey) bool {
 	}
 	potpis, err := base64.StdEncoding.DecodeString(p.Potpis)
 	return err == nil && ed25519.Verify(mreza, p.signedBytes(), potpis)
+}
+
+// UIzdanomObliku je ista potvrda onako kako je piše onaj tko je potpisuje:
+// vrijeme u UTC-u i na sekundu, a potpis u uobičajenom base64. Potpis to ne
+// pokriva, pa se po ovom obliku zna da su dvije potvrde iste.
+func (p PotvrdaPrava) UIzdanomObliku() PotvrdaPrava {
+	p.Kad = p.Kad.UTC().Truncate(time.Second)
+	if b, err := base64.StdEncoding.DecodeString(p.Potpis); err == nil {
+		p.Potpis = base64.StdEncoding.EncodeToString(b)
+	}
+	return p
 }
 
 // OtisakVerzije je otisak sadržaja verzije i toga je li spomenik. JSON se

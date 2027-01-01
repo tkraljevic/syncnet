@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 
@@ -117,7 +118,7 @@ func (s *Service) ispravneZaPregled(versions []ledger.Version) ([]ledger.Version
 	sada := ledger.Sada()
 	ispravne := make([]ledger.Version, 0, len(versions))
 	for _, v := range versions {
-		if ledger.ProvjeriPrimljenu(v, s.node.ID, sada) == nil {
+		if v, _ = s.zaKnjigu(v); ledger.ProvjeriPrimljenu(v, s.node.ID, sada) == nil {
 			ispravne = append(ispravne, v)
 		}
 	}
@@ -175,6 +176,15 @@ func (s *Service) uKnjizi(ctx context.Context, versions []ledger.Version) (map[s
 		}
 	}
 	return ima, nil
+}
+
+// kojihNema su verzije čije oznake knjiga još nema
+func (s *Service) kojihNema(ctx context.Context, versions []ledger.Version) ([]ledger.Version, error) {
+	ima, err := s.uKnjizi(ctx, versions)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(slices.Clone(versions), func(v ledger.Version) bool { return ima[v.VersionID] }), nil
 }
 
 // dodajUKnjizi upiše u ima oznake verzija iz dio koje knjiga već ima

@@ -66,6 +66,7 @@ Biblioteka nema svoje zadane vrijednosti. Aplikacija zadaje:
 | pravilo „želim li ovaj kanal” | što se šalje i što se prima |
 | dodatne oznake mogućnosti i korake | proširenja razgovora |
 | vrstu zapisa koja nosi članstva | potpis autora: koji ključ smije pisati pod kojim imenom (odjeljak 11) |
+| vrste zapisa koje u sadržaju nose vrijeme i kako se ono čita | koje se verzije ne primaju (odjeljak 11, „Vrijeme u zapisu”) |
 | pravilo površine | što se od više verzija istog zapisa vidi (odjeljak 11, „Sukob dviju izmjena”) |
 
 **Ime protokola** ima najviše 32 znaka: mala slova i brojke, a crtica samo
@@ -176,6 +177,38 @@ jedan za drugim.
    `Confirm`: `{"approved": true|false, "payload": …}`. Ništa se ne sprema
    dok obje strane ne potvrde.
 
+   Strana koja drugu prima u mrežu svoj `Confirm` šalje tek kad stigne
+   `Confirm` druge strane s `approved` true. Tek tada izda članstvo,
+   zapiše ga i pošalje. Ako je druga strana već članica ili je u drugoj
+   mreži, članstvo se ne izdaje. Članica je kad u polju `mine` pokaže
+   članstvo koje vrijedi i nije opozvano, za svoje ime i za ključ koji je
+   dokazala u rukovanju. Računalo koje je pravo primanja u
+   međuvremenu izgubilo potvrdi bez `for_you`. Kad druga strana odbije,
+   ili zapis ne uspije, odgovor je `approved` false. Zapisano članstvo
+   ostaje i kad se veza nakon toga prekine, a ponovno uparivanje preda
+   isto dok mu rok nije blizu.
+
+   Rok potvrde je 120 s od odluke čovjeka na toj strani. Strana koja ne
+   čeka u njemu pošalje svoj `Confirm` i primi tuđi. Strana koja prima u
+   njemu primi tuđi, a za slanje svojeg ima novih 120 s. Strana koja ne
+   čeka nakon svog `Confirm` ne šalje više ništa, a vezu zatvori čim pročita tuđi.
+   Strana koja prima zato prije izdavanja pogleda je li veza još otvorena.
+   Ako nije, ništa ne izda. Nakon slanja čeka najviše 5 s da se veza
+   uredno zatvori, a ako se to ne dogodi, ne zna je li članstvo stiglo.
+
+   Računalo koje je već u toj mreži, a `for_you` mu donese novije
+   članstvo, zapiše ga kad vrijedi za njegovo ime i ključ.
+
+   Da obje strane ne bi čekale jedna drugu, pozivatelj koji smije primati
+   članove to najavi u svom `Hello`: `meta` ima ključ `prima` s
+   vrijednošću `1`. Najavom se smatra svaka neprazna vrijednost. To ime u
+   `meta` pripada protokolu, pa ga aplikacija ne smije koristiti za svoje
+   podatke. Pozivatelj čeka samo ako je to najavio. Pozvana strana čeka samo ako pozivatelj to nije najavio. Tko
+   ne čeka, šalje `Confirm` čim njegov čovjek odluči, i bez `for_you`.
+   Pozvana strana ne najavljuje ništa, jer njezin `Hello` dobije svatko
+   tko se spoji. Najava je tvrdnja i ne daje nikakvo pravo. Program koji
+   je ne zna uvijek šalje prvi.
+
 `payload` u `Confirm` nosi ono što uparivanje predaje. To je JSON objekt,
 a prazna polja izostaju:
 
@@ -184,7 +217,7 @@ a prazna polja izostaju:
 | `network_name` | tekst | ime mreže |
 | `network_key` | tekst | javni ključ mreže (odjeljak 4) |
 | `mine` | članstvo (odjeljak 7) | članstvo pošiljatelja |
-| `for_you` | članstvo (odjeljak 7) | novo članstvo za drugu stranu; samo kad pošiljatelj smije primati članove i aplikacija to dopusti |
+| `for_you` | članstvo (odjeljak 7) | članstvo za drugu stranu; samo kad pošiljatelj smije primati članove, aplikacija to dopusti i druga je strana već potvrdila |
 
 Kad je `approved` false, `payload` izostaje. Kad je pošiljatelj potvrdio,
 a nije ni u jednoj mreži, goCOP šalje `"payload":null`. Primatelj mora
@@ -194,9 +227,9 @@ Granice: `Hello` 64 KiB, korak koda 4 KiB, `Confirm` 1 MiB.
 
 Napomena: obje strane pošalju `Hello` (ime računala, ime za prikaz,
 izdanje i `meta`) prije dogovora koda. Dok računalo čeka uparivanje, te
-podatke dobije svatko tko se spoji na port uparivanja, i bez koda. To je
-poznato i otvoreno pitanje koje treba riješiti prije prvog izdanja.
-Protokol se zbog toga zasad ne mijenja.
+podatke dobije svatko tko se spoji na port uparivanja, i bez koda. U
+inačici 1 to ostaje kao poznato ograničenje
+([MODEL-PRIJETNJI.md](MODEL-PRIJETNJI.md), točka 4, ograničenje 1).
 
 ## 7. Članstvo, ovlast i opoziv
 
@@ -320,6 +353,28 @@ sadržaj nosi istu vrstu i isti ključ. Ostatak oznake i polje `id` tada se
 ne gledaju. Opoziv pod oznakom koja tako ne počinje ne opoziva ništa.
 Opoziv vrijedi kad je `potpisnik` ključ koji smije opozivati i kad potpis
 vrijedi za taj ključ.
+
+Opoziv i članstvo vrijede po svojem potpisu, a ne po autoru verzije koja
+ih nosi. Kad ta verzija ne uđe u knjigu, računalo valjan opoziv ili
+članstvo iz nje upiše kao svoju verziju, pa vrijedi odmah i ide dalje.
+Članstvo se tako upisuje samo ako knjiga nema isto, ni jednako ili kasnije
+izdano za isto ime i ključ koje još vrijedi. Isto je i ono koje se
+razlikuje samo po zapisu: vremena se uspoređuju na sekundu, a potpis po
+bajtovima. Članstvo kojem je rok prije trenutka izdavanja ne upisuje se,
+kao ni članstvo ni opoziv s vremenom izvan godina od 1. do 9999. u UTC-u.
+Zapis koji je već u knjizi ne mijenja se.
+
+Opoziv, članstvo i ovlast za primanje računalo upisuje i kad je zapis pod
+istom oznakom u knjizi novije sheme. Zapis novije sheme ostaje u knjizi, a
+što vrijedi, kaže potpis. Svaki drugi zapis novije sheme stariji program ne
+mijenja.
+
+Isto vrijedi za zapise aplikacije koje je ona prijavila kao samostalne
+(`PrijaviSamostalne`), npr. odluku potpisanu ključem mreže. Vrijedi li takav
+zapis, kaže aplikacija. Računalo ga upiše kao svoju verziju u zajednički
+kanal samo ako knjiga nema isti takav, i kad je pod istom oznakom zapis
+novije sheme. Sažimanje knjige kod takvih zapisa mora gledati cijeli
+sadržaj, a ne samo potpis u njemu.
 
 ### Obnova
 
@@ -663,6 +718,12 @@ Broj pokušaja ovisi o `nat` obiju strana. Kad je kod jedne `blokiran` ili
 Inače su tri. Kad druga strana nudi `lokalna` kandidata, a prvi valjan
 paket stigne s druge adrese, čeka se do 500 ms paket s lokalne.
 
+Valjan paket smije stići i s adrese koja nije među kandidatima. Računalo
+tada proba QUIC na nju, ali kandidat ima prednost: ako se javi dok ta veza
+još nije uspostavljena, dolazi na red u istom pokušaju, čim ona ne uspije,
+a najkasnije 2 s od njezina početka. Pamti se najviše 16 adresa druge
+strane, a među njima ostaje mjesto za svakog kandidata.
+
 Sastajalište poruku prosljeđuje netaknutu i odbaci je kad `od` nije ključ
 veze s koje je stigla. Kad je `za` ključ samog sastajališta, poruka se ne
 prosljeđuje: sastajalište je prima kao primatelj.
@@ -794,7 +855,18 @@ ponovljeni ključevi. Izvedba zato sadržaj verzije od početka piše tako,
 zbijeno i s bijegom za te znakove, inače isti zapis na dva računala nema
 iste bajtove.
 
-Rok je 60 s za slanje i 120 s za primanje jedne poruke.
+Rok je 60 s za slanje i 120 s za primanje. Teče samo dok podaci stoje:
+svaki poslani ili primljeni komad pokreće ga iznova, pa velika poruka
+sporom vezom smije putovati i dulje. Cijeli razgovor traje najviše 1 h.
+
+Rok svako računalo mjeri samo i ne javlja ga drugom. Izvedbe do prosinca
+2026. mjerile su cijelu poruku, 60 s slanje i 120 s primanje. Poruka koja
+putuje dulje zato prolazi tek kad rok ovako mjere obje strane. Kad ga
+ovako mjeri samo pošiljatelj, starijem primatelju prolazi poruka do 120 s.
+
+Rok primanja teče i dok zadnji bajtovi vlastite poruke još izlaze iz
+međuspremnika operacijskog sustava. Na vrlo sporoj vezi zato dio od 120 s
+otpadne na vlastito slanje.
 
 Najveća primljena poruka ovisi o vrsti koju razgovor čeka:
 
@@ -892,6 +964,7 @@ samo verzije koje čekaju, a sljedeća kreće iza njih (odjeljak 14.1).
 | `wants` | `{all, rules}` | što pošiljatelj želi; bez polja znači sve |
 | `program` | tekst | izdanje aplikacije |
 | `gradnja` | tekst | puna oznaka gradnje |
+| `sat` | cijeli broj | sat pošiljatelja u trenutku slanja, u Unix milisekundama; samo za prikaz |
 | `mogucnosti` | popis teksta | oznake `ime/N` (odjeljak 12) |
 | `vrste` | mapa tekst → cijeli broj | vrsta zapisa → najviša shema koju pošiljatelj razumije |
 | `cekaNadogradnju` | cijeli broj | koliko zapisa kod pošiljatelja čeka noviju aplikaciju |
@@ -901,6 +974,14 @@ samo verzije koje čekaju, a sljedeća kreće iza njih (odjeljak 14.1).
 Sva polja osim `frontier` izostaju kad su prazna. Tipovi polja
 `mogucnosti`, `vrste` i `cekaNadogradnju` ne smiju se nikad promijeniti:
 drugi tip srušio bi čitanje cijele poruke kod starijeg izdanja.
+
+`sat` služi samo tome da oba računala mogu upozoriti na razliku satova.
+Kad se satovi slažu, a verzije drugog računala i dalje stižu s vremenom iz
+budućnosti, vjerojatno mu je sat ispravljen, a program nije ponovno
+pokrenut, pa upozorenje kaže to.
+Vrijednost je od 1 do 253402300799999 (kraj godine 9999). Svaka druga,
+i ona drugog tipa, vrijedi kao da polja nema i ne prekida razgovor. O tom
+polju ne smije ovisiti što se prima, šalje ili odbija ni kojim redom.
 
 ### `granica-odbijenih`
 
@@ -959,7 +1040,7 @@ Bez `payload`. `reason` i `kod` su u omotnici.
 | `entity` | tekst | vrsta zapisa |
 | `entity_id` | tekst | oznaka zapisa; ne mijenja se (niže, „Oznaka zapisa”) |
 | `node_id` | tekst | autor |
-| `supersedes` | tekst | verzija koju je ova zamijenila |
+| `supersedes` | tekst | verzija koju je ova zamijenila: zadnja prije nje, ili ona koju izabere pravilo aplikacije |
 | `archived` | bool | zapis je uklonjen |
 | `payload` | JSON | cijeli zapis kako ga vidi aplikacija |
 | `created_at` | vrijeme, RFC 3339 | sat autora; samo obavijest, ne za poredak |
@@ -975,16 +1056,108 @@ Primatelj ne prima verziju:
   crtice na mjestu, inačica 7 i varijanta RFC 9562 (prvi znak četvrte
   skupine je 8, 9, a ili b);
 - sa znakom `|` u `node_id` ili `channel`;
+- kojoj je `created_at`, preračunat u UTC, izvan godina od 1. do 9999., osim
+  kad se on popravlja (niže, „Popravak vremena nastanka”);
 - čije je vrijeme u oznaci više od 5 minuta ispred sata primatelja;
+- kojoj je vrijeme u sadržaju više od 5 minuta ispred vremena u oznaci, kad
+  je vrsti zapisa zadano takvo vrijeme (niže, „Vrijeme u zapisu”);
 - koja nosi ime primatelja kao autora, a vrijeme joj je ispred njegova
   sata.
 
 Neispravna verzija se preskoči, a razgovor ide dalje. Pošiljatelj istim
 pravilima ne šalje ono što primatelj ne bi primio.
 
+Verzija kojoj ne valja samo `created_at` ili vrijeme u sadržaju ima oznaku
+na koju se primatelj može osloniti. Zato je odbija kao i verziju s krivim
+potpisom: ide u granicu odbijenih (odjeljak 14.2) i u ono što je računalo
+samo odbilo (odjeljak 14.3), i kad je u kanalu koji računalo ne prati.
+
+Knjiga može imati verziju s neispravnim `created_at` od prije ove provjere.
+Računalo se prema njoj ponaša kao da ju je odbilo: ne šalje je, ne broji je
+u granicu knjige i ne uzima je kao zadnju verziju zapisa, a za nju ne jamči.
+Redak ne briše i ne mijenja mu vrijeme, jer ga potpis autora pokriva; iznimka
+su vrste koje aplikacija zada (niže, „Popravak vremena nastanka”).
+Opoziv, članstvo i ovlast iz takvog retka i dalje vrijede na tom računalu po
+svojem potpisu. Opoziv ili članstvo koji stignu ponovno računalo tada upiše
+kao svoju verziju (odjeljak 7), da idu dalje.
+
 Verzija je zatvorena: polje koje starije izdanje ne poznaje ono odbaci i
 verziju dalje šalje bez njega. Novi podatak o zapisu zato ide u `payload`.
 Iznimka su polja potpisa autora, opisana niže.
+
+### Vrijeme u zapisu
+
+Neki zapisi u sadržaju nose svoje vrijeme, a o njemu ovisi poredak: od više
+odluka o istoj stvari vrijedi ona s najkasnijim vremenom. Isti sadržaj
+svako računalo može staviti u svoju verziju s ispravnom oznakom, pa
+provjera oznake nije dovoljna.
+
+Zato aplikacija kaže koja vrsta zapisa nosi vrijeme i kako se ono čita.
+Verzija takve vrste ne vrijedi kad je to vrijeme više od 5 minuta ispred
+vremena u njezinoj vlastitoj oznaci. Točno 5 minuta još vrijedi. Pravilo
+vrijedi i za verziju koja briše zapis.
+
+- Uspoređuju se dva vremena iz same verzije, a ne sat primatelja. Ishod je
+  zato isti na svakom računalu i ne mijenja se kad to vrijeme dođe.
+- Vrijeme se uspoređuje kao trenutak, bez obzira na vremensku zonu u kojoj
+  je zapisano, i s dijelovima sekunde koje nosi.
+- Verzija bez tog vremena, ili s vremenom koje aplikacija ne zna pročitati,
+  po ovom pravilu prolazi. Što s njom, odlučuje aplikacija.
+- Čitanje smije ovisiti samo o verziji, ne o satu ni o bazi.
+- Svako izdanje aplikacije koje vrstu poznaje mora joj zadati isto vrijeme.
+  Inače dva računala ne odluče isto.
+
+Računalo ni samo ne upiše takvu verziju. Kad mu sat za vremenom u sadržaju
+kasni više od 5 minuta, upis ne uspije.
+
+Takva verzija može biti u knjizi od prije pravila. Računalo je ne šalje, ali
+je ne briše samo. Granicu knjige i dalje pomiče, kao i druge verzije koje se
+zbog sadržaja ne šalju (odjeljak 14.1). Čišćenje povijesti uz nju ostavi i
+zadnju verziju zapisa koju bi druga računala primila.
+
+Računalo koje pravilo nema takvu verziju primi i šalje dalje. Tko pravilo
+ima, preskoči samo nju, a ostalo iz iste poruke upiše. Razgovor se zbog
+pravila ne mijenja, pa oznaka mogućnosti ne treba. Uz
+`granica-odbijenih/1` druga strana sazna da je verzija odbijena i ne šalje
+je ponovno.
+
+Vektori su u `vektori-vremena-zapisa.json`.
+
+### Popravak vremena nastanka
+
+Verzija kojoj je `created_at` izvan godina od 1. do 9999. ne prima se, pa
+zapis ostane kakav je bio prije nje. Kad je ona brisanje ili oduzimanje
+prava, vrati se ono što je autor maknuo. Aplikacija zato smije zadati vrste
+zapisa kojima se to vrijeme popravlja. Bez toga se svaka takva verzija
+odbija.
+
+Popravak zamijeni `created_at` vremenom iz oznake verzije i ukloni `potpis`
+i `kljuc_autora`. Sve ostalo ostaje isto, i nova verzija ne nastaje. Verzija
+iz čije se oznake vrijeme ne da uzeti ne popravlja se.
+
+- Novo vrijeme ovisi samo o oznaci, ne o satu. Verzija je zato ista na
+  svakom računalu i svakim putem: razmjenom, arhivom i paketom, i kad stigne
+  drugi put.
+- Popravlja se i redak koji je u knjizi od prije. Redak se inače
+  ne mijenja, osim što mu se dopiše potpis koji nedostaje. Ovdje se mijenja
+  jer bi računalo koje ga već ima inače imalo drukčiju verziju od onoga koje
+  je tek primi. Radi se pri pokretanju, prije čitanja knjige.
+- Potpis autora pokriva staro vrijeme, pa nad popravljenom verzijom ne
+  vrijedi. Potpis se najprije provjeri nad verzijom kakva je stigla: s krivim
+  se odbija. Popravljena je zatim verzija bez potpisa i mora proći kao svaka
+  takva. Kad se od autora koji potpisuje ta vrsta bez potpisa ne prima, ona
+  čeka.
+- Autor svoju verziju u knjizi popravi i ponovno potpiše. Taj potpis vrijedi i
+  nad verzijom popravljenom drugdje, pa se ondje samo dopiše, a verzija koja
+  čeka tada uđe. Dok je autor ne popravi, ima je samo računalo koje ju je
+  držalo od prije ili dobilo putem na kojem se potpis ne traži.
+- Svako izdanje aplikacije koje vrstu poznaje mora je zadati, i za primanje i
+  za knjigu. Kad je doda poslije, računalo mora ponovno tražiti ono što je
+  dotad samo odbilo (odjeljak 14.3).
+
+Računalo koje vrstu nema zadanu izvornu verziju odbije, a popravljenu primi
+kao svaku drugu. Razgovor se ne mijenja, pa oznaka mogućnosti ne treba.
+Izvedba u Rustu popravka još nema.
 
 ### Oznaka zapisa
 
@@ -994,7 +1167,8 @@ izvodi iz tog ključa u trenutku nastanka. Dva računala koja svako za sebe
 otvore istu stvar tako dobiju istu oznaku, a ne dva zapisa koja se sudare
 na istoj šifri. Kad se ključ poslije promijeni, oznaka ostaje ista.
 
-Verzija se nikad ne prepisuje, ni na računalu koje ju je napisalo.
+Verzija se nikad ne prepisuje, ni na računalu koje ju je napisalo, osim
+vremena nastanka kad se popravlja (gore).
 Promijenjena oznaka u knjizi jednog računala ne stiže na ostala, a potpis
 autora takvu izmjenu ionako ne dopušta. Zapis bi tada na dva računala
 imao dvije oznake.
@@ -1147,9 +1321,10 @@ najveće verzije (odjeljak 10, korak 5).
   ključ. Verzija čiji ključ tada nije vezan čeka. Članstvo iz verzija
   koje idu u drugu provjeru veže ključ i kad njegova verzija tu i sama
   čeka, pa se ne upiše. Go paket upisuje u serijama od najviše 2000
-  verzija, članstva prva, i drugu provjeru radi za svaku seriju zasebno.
-  Članstvo koje u jednoj seriji čeka zato ne veže ključ verzijama iz
-  kasnijih serija.
+  verzija, poredane po `version_id`, i drugu provjeru radi za svaku seriju
+  zasebno. Članstvo iz bilo koje serije pritom veže ključ u svima. Kad
+  upis stane između serija, ono što nije upisano ostaje iznad granice
+  primatelja, pa ga donese sljedeća razmjena.
 - Kad ključ još nije vezan uz ime, verzija čeka. Ne upisuje se i ne ide u
   granicu odbijenih, pa je pošiljatelj šalje ponovno sve dok je granica
   primatelja za taj ključ granice ispod nje. Zato primatelj za taj ključ
@@ -1160,9 +1335,11 @@ najveće verzije (odjeljak 10, korak 5).
   rupu koju traži (odjeljak 14.3), a ne kao odbijenu.
 - Verzija bez potpisa za sada se prima kao i prije. Aplikacija smije za
   svoje vrste zapisa tražiti strože. Tada verzija takve vrste bez potpisa
-  čeka kad obje strane imaju `potpis-verzije/1`, autor nije primatelj, a
-  primatelj u knjizi prije ovog primanja ima potpisanu verziju tog
-  autora. Potpisana verzija istog autora iz iste delte se ne računa.
+  čeka kad obje strane imaju `potpis-verzije/1`, a primatelj u knjizi
+  prije ovog primanja ima potpisanu verziju tog autora. Potpisana verzija
+  istog autora iz iste delte se ne računa. Isto vrijedi i kad je autor
+  sam primatelj, osim za verziju koju već ima u knjizi pod istom oznakom
+  i s istim sadržajem: ona prolazi i ništa ne mijenja.
   Takav pošiljatelj potpis ne skida. Verzija bez potpisa od njega zato je
   nastala prije potpisivanja, prošla je kroz računalo bez oznake ili ju
   je netko napisao bez ključa autora.
@@ -1181,11 +1358,13 @@ Autor smije naknadno potpisati i svoje verzije napisane prije nego što je
 počeo potpisivati, istim bajtovima i svojim ključem, ali samo one koje je
 sam napisao, ne one koje je pod svojim imenom primio. Tada ih šalje
 potpisane, a primatelj koji traži potpis za tu vrstu zapisa prima ih.
-Go to razlikuje tek otkad uz verziju pamti vrijeme primanja. Starije
-verzije pod svojim imenom ne može razlikovati. Zato naknadno potpiše sve
-takve verzije onih vrsta zapisa za koje traži potpis, osim kad pod tim
-imenom postoji članstvo s drugim ključem ili se članstva ne daju
-pročitati.
+Go uz svaku primljenu verziju pamti vrijeme primanja, a uz vlastitu
+upisanu bez potpisa ne upiše ga. Naknadno potpisuje samo verzije pod
+svojim imenom koje to vrijeme nemaju, i to onih vrsta zapisa za koje traži
+potpis. Vrijeme primanja nemaju ni verzije upisane prije nego što ga je
+Go počeo pamtiti, pa se za njih ne vidi tko ih je napisao. Zato Go
+naknadno ne potpisuje ništa kad pod tim imenom postoji članstvo s drugim
+ključem ili se članstva ne daju pročitati.
 
 ### Sukob dviju izmjena
 
@@ -1204,11 +1383,38 @@ poretku. Starija verzija koja stigne poslije ne vraća zapis unatrag.
 Brisanje je verzija kao i svaka druga: kad je zadnje, zapisa nema, a
 novija živa verzija ga vraća.
 
+Autor novoj verziji daje oznaku po svom satu. Ako ta oznaka nije veća od
+sljedećih dviju, uzima oznaku iza veće od njih:
+
+- najveće među verzijama istog zapisa kojima je vrijeme najviše 24 sata
+  ispred autorova sata;
+- najveće među svojim verzijama u istom kanalu kojima je vrijeme najviše
+  10 minuta ispred autorova sata.
+
+Tako izmjena ili brisanje vrijedi i kad je prethodnu verziju napisalo
+računalo kojem sat žuri, a idući zapis istog autora ne ostane ispod granice
+koju druga strana već ima. Prva iza svoje oznake ima isto vrijeme i za jedan
+veći broj u 12 bita iza inačice. Kad je taj broj najveći, vrijeme je
+milisekundu veće, a broj je nula. Oznaka iza verzije istog zapisa ima
+vrijeme dvije milisekunde veće: tako stoji i iza brisanja koje drugo
+računalo ponovi milisekundu iza izvornog. Ostatak oznake je slučajan.
+Pomaknuta oznaka ne pomiče sat po kojem autor provjerava primljene verzije.
+
+Popis koji nosi sam program upiše svako novo računalo, i kad je mreža te
+zapise već promijenila ili obrisala. Da ih ne vrati na zadano, takva verzija
+ne dobiva oznaku po satu, nego iz davnine. Aplikacija zada dan raniji od
+svega što je u njoj ikad upisano, isti u svim svojim izdanjima. Vrijeme u
+oznaci je onoliko prije tog dana koliko je upis poslije njega. Zato je
+zadani zapis ispod svake izmjene i svakog brisanja, a od dva zadana vrijedi
+onaj koji je upisan prije. Računalo ih upiše dok od njega još ništa nije
+otišlo: poslije bi bili ispod njegove granice i druga ih računala ne bi
+tražila. Zapis koji knjiga već ima ne upisuje se kao zadani.
+
 Pobjeđuje, dakle, izmjena čiji sat kaže da je kasnija, a ne ona koja je
 stvarno nastala kasnije:
 
 - Sat koji žuri do 5 minuta pobjeđuje izmjene koje su u tom razmaku
-  stvarno nastale poslije.
+  stvarno nastale poslije, ako njihov autor tu verziju još nije imao.
 - Verziju s vremenom više od 5 minuta ispred svog sata primatelj ne
   upisuje i ne pamti kao odbijenu. Granica mu se ne pomakne. Pošiljatelj
   takvu verziju po svom satu ne šalje i za nju ne jamči dok joj vrijeme
@@ -1216,13 +1422,23 @@ stvarno nastala kasnije:
   je tada opet preskoči. Kad joj vrijeme dođe, upiše se i pobijedi sve što
   je u međuvremenu napisano s manjim vremenom.
 - Izmjena koja izgubi ne vidi se. Ostaje u knjizi i putuje dalje, dok je
-  čišćenje povijesti ne makne. Biblioteka o tome nikoga ne obavještava.
+  čišćenje povijesti ne makne. Iznimka je izmjena koja je u poretku ispod
+  verzije koju je zamijenila, jer je onoj sat žurio. Nju čišćenje ne miče
+  dok na tom računalu nije označena pregledanom, dok zapis nije ponovno
+  izmijenjen ili dok ta druga verzija ne ode iz knjige. Biblioteka daje
+  popis takvih izmjena, a aplikacija ih pokazuje čovjeku. Izmjenu koja nosi
+  isto što i verzija koja se vidi aplikacija smije označiti sama.
 - Verzija nosi cijeli zapis. Dvije izmjene različitih polja istog zapisa
   se ne spajaju: vidi se jedna.
 - Potpis autora poredak ne mijenja. Kaže samo tko je verziju napisao, pa
   posrednik potpisanu verziju ne može pomaknuti naprijed ni napisati je
   pod tuđim imenom. Za nepotpisanu verziju to ne vrijedi. Autor i dalje
   svojim satom stavlja svoju izmjenu ispred tuđe.
+- Potpis autora ne dokazuje ni da je autor znao za ranije odluke o zapisu:
+  možda do njega još nisu stigle. Zato kasnija potpisana verzija ne znači
+  da je autor raniju odluku vidio i promijenio. Tko odluku mora sačuvati,
+  upiše svoju verziju u kojoj ona piše. Ne potvrđuje svojim potpisom
+  zadnju tuđu verziju, jer u njoj te odluke možda nema.
 
 Pravilo ne provodi knjiga. Knjiga drži i šalje sve verzije, a površinu
 slaže aplikacija iz verzija koje joj biblioteka preda nakon upisa. Zato
@@ -1244,6 +1460,11 @@ verzije stigle. Smije gledati samo verzije u knjizi, a ne sat, redoslijed
 primanja ni podatke koje drži samo jedno računalo. Isto vrijedi za
 vlastitu izmjenu: aplikacija koja je stavi na površinu mimo pravila
 pokazat će je na računalu autora i kad je u poretku ispod tuđe.
+
+Kad po takvom pravilu ne vrijedi zadnja verzija, nova se nastavlja na onu
+koja vrijedi. Nju upisuje u `supersedes`, iz nje prenosi polja koja program
+ne poznaje i njezinu shemu gleda prije izmjene. Oznaka nove i dalje mora
+doći iza svih verzija zapisa.
 
 Pravilo ne stvara nove verzije: svako računalo napisalo bi svoju, i one
 bi se opet sukobile. Aplikacija koja površinu slaže iz povijesti mora reći
@@ -1335,7 +1556,8 @@ Certifikat s drugim imenom protokola nema kod: veza se zatvara bez poruke.
 
 Granica je, za svaki par autora i kanala, najveća oznaka verzije koju
 računalo ima. U nju ulaze samo verzije s oznakom ispravnog oblika i
-vremenom najviše pet minuta ispred sata, bez znaka `|` u autoru i kanalu.
+vremenom najviše pet minuta ispred sata, bez znaka `|` u autoru i kanalu i
+s vremenom nastanka u godinama od 1. do 9999. (odjeljak 11).
 Vrsta zapisa i sadržaj se ne gledaju: i verzija koja se zbog njih ne šalje
 pomiče granicu.
 
@@ -1651,13 +1873,15 @@ zajedno 2 GiB kad se raspakiraju, najviše 262 144 stavke ZIP-a.
 | sadržaj po razgovoru | 200 stavki, 48 MiB; pojedini do 64 MiB |
 | traženih rupa po poruci | 4096 ključeva |
 | vrijeme u oznaci primljene verzije | najviše 5 min ispred sata |
+| vrijeme u sadržaju, kad ga aplikacija zada | najviše 5 min ispred vremena u oznaci |
 | vjerodajnice u certifikatu | 16 KiB |
 | okvir signala | 64 KiB |
 | ime protokola | 32 znaka |
 | dolazne razmjene odjednom | 4 |
-| odlazne razmjene odjednom | 4 |
+| odlazne razmjene odjednom | 4 za sve automatske krugove zajedno, 4 za svaku razmjenu sa svima koju pokrene čovjek |
 | rukovanja odjednom | 32; 4 s jedne adrese, 8 s jedne javne mreže |
-| rok poruke | slanje 60 s, primanje 120 s |
+| rok poruke, dok podaci stoje | slanje 60 s, primanje 120 s |
+| cijeli razgovor | 1 h |
 | pričuva isteklog članstva | 30 dana |
 | granica odbijenih | 24 h, samo u memoriji |
 | razmak automatske razmjene | prvi put nakon 30 s, zatim svakih 5 min |

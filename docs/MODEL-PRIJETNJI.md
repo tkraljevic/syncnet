@@ -316,9 +316,9 @@ verzija u dosegu ima te kad su im članstva izdana i kad ističu.
 14. **Ništa nije šifrirano u mirovanju**, osim kopije ključa mreže
     (točka 3).
 15. **Granice protiv preopterećenja** (odjeljak 18): 32 rukovanja odjednom,
-    4 s jedne adrese i 8 s jedne javne mreže; 4 dolazne i 4 odlazne
-    razmjene; rok poruke 60 s za slanje i 120 s za primanje; okvir signala
-    64 KiB. Napadač bez članstva može zauzeti mjesta za rukovanje, a član
+    4 s jedne adrese i 8 s jedne javne mreže; 4 dolazne i 4 automatske
+    odlazne razmjene; rok 60 s za slanje i 120 s za primanje, dok podaci stoje, i
+    najviše 1 h za cijeli razgovor; okvir signala 64 KiB. Napadač bez članstva može zauzeti mjesta za rukovanje, a član
     može poslati velike poruke do granica iz odjeljka 9. Rust u `lan.rs` ima
     32 rukovanja i 4 razmjene. Rust nema ogradu po adresi ni po mreži;
     Go je ima (`vrata_adrese.go`).

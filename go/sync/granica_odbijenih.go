@@ -258,10 +258,12 @@ func (o *pamcenjeOdbijenih) upisi(kljuc string, ograda stanjeOgrade, sad time.Ti
 }
 
 // odbaci zapamti verziju koju je odbila ograda prihvata u kanalu koji ovaj
-// čvor prati (zaUpis). Neispravna (ledger.Ispravna) ne ulazi: nju ne odbija
-// ograda, nego je knjiga ne prima.
+// čvor prati (zaUpis) ili koja ne ulazi nikad (preskociNeispravne).
+// Neispravna (ledger.Neispravnost) ne ulazi, jer se na njezinu oznaku ne
+// može osloniti; iznimka je ona kojoj je oznaka u redu
+// (ledger.NeispravnaSOznakom).
 func (r *razgovorSCvorom) odbaci(v ledger.Version) {
-	if !ledger.Ispravna(v) {
+	if zasto := ledger.Neispravnost(v); zasto != nil && !ledger.NeispravnaSOznakom(zasto) {
 		return
 	}
 	if r.odbijeno == nil {

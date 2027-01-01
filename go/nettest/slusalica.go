@@ -85,7 +85,7 @@ func (s *Slusalica) Nazovi(ctx context.Context, odakle net.Addr) (net.Conn, erro
 	if s.zatvorena {
 		return nil, greska("dial", odakle, s.adresa, net.ErrClosed)
 	}
-	klijent, posluzitelj := ParSKasnjenjem(odakle, s.adresa, s.kasnjenje())
+	klijent, posluzitelj := ParSBrzinom(odakle, s.adresa, s.kasnjenje(), s.brzina())
 	s.cekaju = append(s.cekaju, posluzitelj)
 	s.cond.Broadcast()
 	return klijent, nil
@@ -105,4 +105,12 @@ func (s *Slusalica) kasnjenje() time.Duration {
 		return 0
 	}
 	return s.mreza.Kasnjenje
+}
+
+// brzina je brzina nove veze: zadana na mreži, a bez mreže neograničena
+func (s *Slusalica) brzina() int {
+	if s.mreza == nil {
+		return 0
+	}
+	return s.mreza.Brzina
 }

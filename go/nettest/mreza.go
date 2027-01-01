@@ -26,6 +26,9 @@ type Mreza struct {
 	// Kasnjenje je jednosmjerno kašnjenje novih veza, pa pitanje i odgovor
 	// traju dva kašnjenja. Postavlja se prije prvog poziva.
 	Kasnjenje time.Duration
+	// Brzina je koliko bajtova u sekundi nosi svaki smjer novih veza; 0 je bez
+	// ograničenja. Postavlja se prije prvog poziva.
+	Brzina int
 
 	mu        sync.Mutex
 	slusalice map[string]*Slusalica

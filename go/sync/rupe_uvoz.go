@@ -10,6 +10,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -19,10 +20,10 @@ import (
 )
 
 // odlukeUvoza su odluke accepta pri uvozu: po ključu najmanja i najveća
-// odbijena verzija (bacio) i stanje ograde pročitano prije prve odluke, po
-// kojem se pod bravom vidi je li ograda u međuvremenu popustila
-// (podOgradom). cekaju su verzije koje čekaju članstvo ili potpisanu
-// inačicu (zaCekanje).
+// odbijena verzija (bacio; i ona koja ne ulazi nikad, uzKrive) i stanje
+// ograde pročitano prije prve odluke, po kojem se pod bravom vidi je li
+// ograda u međuvremenu popustila (podOgradom). cekaju su verzije koje čekaju
+// članstvo ili potpisanu inačicu (zaCekanje).
 type odlukeUvoza struct {
 	bacio  map[string]baceno
 	ograda stanjeOgrade
@@ -45,6 +46,18 @@ func (s *Service) zaUvoz(versions []ledger.Version, filter func(string) bool) ([
 		}
 	}
 	return wanted, odluke
+}
+
+// uzKrive doda odlukama verzije paketa koje ne ulaze nikad
+// (preskociNeispravne), a knjiga ih nema (kojihNema), u kanalima koje ovaj
+// čvor uzima, kao u razgovoru
+func (o odlukeUvoza) uzKrive(krive []ledger.Version, filter func(string) bool) odlukeUvoza {
+	for _, v := range krive {
+		if filter == nil || filter(v.Channel) {
+			o.bacio = uzBaceno(o.bacio, ledger.FrontierKey(v.NodeID, v.Channel), v.VersionID)
+		}
+	}
+	return o
 }
 
 // uvjetCekanja je ono po čemu verzija koja čeka ide u zapis rupa
@@ -181,8 +194,9 @@ func (s *Service) uzmiZaCekanje(v ledger.Version, upis map[string]string, u uvje
 }
 
 // ispodCekanjaSQL je najveća verzija ključa (autor, kanal) u knjizi ispod
-// zadane
-const ispodCekanjaSQL = `SELECT coalesce(max(version_id), '') FROM record_versions WHERE node_id = ? AND channel = ? AND version_id < ?`
+// zadane, bez onih s nečitljivim vremenom (ledger.UvjetVremena)
+var ispodCekanjaSQL = `SELECT coalesce(max(version_id), '') FROM record_versions WHERE node_id = ? AND channel = ? AND version_id < ?
+	AND ` + ledger.UvjetVremena("created_at")
 
 // ispodUKnjizi je po ključu najveća verzija u knjizi ispod najmanje koja
 // čeka (c). Kad se knjiga ne da pročitati, prazno, pa traženje počinje
@@ -293,28 +307,39 @@ func (s *Service) granicaZaRupe(ctx context.Context) map[string]string {
 }
 
 // uveziSRupama upiše uvezene verzije kao razmjena: najprije pod bravom
-// rupe (prosiri), pa verzije u serijama od 2000, članstva prva
-// (clanstvaNaPocetak). Kad se rupe ne daju zapisati prije prve serije, ne
-// upisuje ništa. Kad u kasnijoj seriji padne zapis rupa za verzije koje
-// tek tu čekaju (primijeniPodBravom), uvoz staje s greškom, a ranije
-// serije ostaju upisane i broje se u vraćenom broju.
+// rupe (prosiri), pa verzije u serijama od 2000, redom nastanka
+// (redomNastanka). Zato i kad uvoz stane ili se program ugasi između dviju
+// serija, ono što nije upisano ostaje iznad granice knjige, pa ga razmjena
+// donese redovno, bez zapisa rupa. Članstva iz uvoza svakoj seriji služe samo
+// za provjeru potpisa (clanstvaZaSerije), a upisuju se svojim redom.
+//
+// Kad se prije prve serije članstva ne daju pročitati ili rupe zapisati, ne
+// upisuje ništa. Kad se u kasnijoj seriji članstva ne daju pročitati ili padne
+// zapis rupa za verzije koje tek tu čekaju (primijeniPodBravom), uvoz staje s
+// greškom, a ranije serije ostaju upisane i broje se u vraćenom broju.
 // Verzije koje čekaju tek u provjeri serije bilježe se po istom uvjetu kao
 // prije uvoza (zaCekanje), uz granicu knjige prije prve serije, a kao
 // upisano se i tu broji sve što je prošlo prvu provjeru (wanted; vidi
 // promjenaUvoza).
 func (s *Service) uveziSRupama(ctx context.Context, wanted []ledger.Version, p promjenaRupa) (int, error) {
-	if err := s.rupePodBravom(ctx, p, promjenaKljuca.prosiri); err != nil {
+	clanstva, err := s.clanstvaZaSerije(ctx, wanted)
+	if err == nil {
+		err = s.rupePodBravom(ctx, p, promjenaKljuca.prosiri)
+	}
+	if err != nil {
 		return 0, err
 	}
 	u := uvjetCekanja{granica: s.granicaZaRupe(ctx)}
 	slozi := func(serija, cekaju []ledger.Version) promjenaRupa {
 		return promjenaCekanja(serija, s.zaCekanje(ctx, cekaju, wanted, u), u.granica, s.ogradaSada())
 	}
-	wanted = clanstvaNaPocetak(wanted)
 	ukupno := 0
-	for start := 0; start < len(wanted); start += 2000 {
-		applied, err := s.primijeniPodBravom(ctx, wanted[start:min(start+2000, len(wanted))], slozi)
+	for serija := range slices.Chunk(redomNastanka(wanted), 2000) {
+		applied, err := s.primijeniPodBravom(ctx, serija, slozi, clanstva...)
 		ukupno += applied
+		if ukupno > 0 && errors.Is(err, errPodaciMreze) {
+			err = errDioUvezen
+		}
 		if err != nil {
 			return ukupno, err
 		}
@@ -333,17 +358,30 @@ func (s *Service) rupePodBravom(ctx context.Context, p promjenaRupa, korak korak
 
 // rupeIzArhive su rupe izvoznika iz arhive knjige (archive_meta 'rupe').
 // Arhiva bez njih (stariji program) ne zna za rupe, pa joj se vjeruje kao
-// prije; pokvaren zapis znači da izvoznik ne jamči ni za što.
+// prije. Zapis koji postoji, a pokvaren je ili se ne da pročitati, znači da
+// izvoznik ne jamči ni za što.
 func rupeIzArhive(ctx context.Context, in *sql.DB, versions []ledger.Version) map[string]raspon {
 	var sirovo string
-	if in.QueryRowContext(ctx, `SELECT value FROM archive_meta WHERE key = 'rupe'`).Scan(&sirovo) != nil {
+	err := in.QueryRowContext(ctx, `SELECT value FROM archive_meta WHERE key = 'rupe'`).Scan(&sirovo)
+	if err != nil && bezZapisaRupa(ctx, in, err) {
 		return nil
 	}
 	var rupe map[string]raspon
-	if json.Unmarshal([]byte(sirovo), &rupe) != nil {
+	if err != nil || json.Unmarshal([]byte(sirovo), &rupe) != nil {
 		return sveNesigurno(versions)
 	}
 	return ocistiRupe(rupe, versions)
+}
+
+// bezZapisaRupa kaže znači li greška čitanja rupa da ih arhiva uopće ne
+// nosi: nema retka 'rupe' ili nema ni tablice archive_meta
+func bezZapisaRupa(ctx context.Context, in *sql.DB, err error) bool {
+	if errors.Is(err, sql.ErrNoRows) {
+		return true
+	}
+	var ima bool
+	err = in.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'archive_meta')`).Scan(&ima)
+	return err == nil && !ima
 }
 
 // rupeIzPaketa su rupe izdavača COP paketa; paket inačice 3 ih nema.
@@ -406,22 +444,30 @@ func inacicaCopa(rupe map[string]raspon) int {
 	return CopInacica
 }
 
-// clanstvaNaPocetak su iste verzije, članstva prva, a ostale istim redom.
-// Svaka serija uvoza ponovno provjerava potpise (primijeniPodBravom), a
-// ključ autora vezan je uz ime tek kad je njegovo članstvo u knjizi ili u
-// istoj seriji. Računalo potpisuje i prije ulaska u mrežu, pa njegovo
-// članstvo može biti novije od njegovih verzija.
-func clanstvaNaPocetak(verzije []ledger.Version) []ledger.Version {
-	out := make([]ledger.Version, 0, len(verzije))
+// redomNastanka su iste verzije poredane po oznaci (version_id), istom
+// usporedbom bajtova kojom knjiga računa granicu. Granica ključa tako poslije
+// svake serije uvoza završava ispod svega što još nije upisano.
+func redomNastanka(verzije []ledger.Version) []ledger.Version {
+	return slices.SortedStableFunc(slices.Values(verzije), func(a, b ledger.Version) int { return strings.Compare(a.VersionID, b.VersionID) })
+}
+
+// clanstvaZaSerije su članstva među verzijama uvoza koje su prošle prvu
+// provjeru, a u knjizi ih još nema. Svaka serija ponovno provjerava potpise
+// (primijeniPodBravom), a ključ autora vezan je uz ime tek kad se zna njegovo
+// članstvo. Računalo potpisuje i prije ulaska u mrežu, pa mu članstvo može
+// biti u kasnijoj seriji od njegovih verzija. Članstvo čija je oznaka u knjizi
+// ne daje se: ili se čita iz knjige, ili pod tom oznakom stoji drugi zapis, pa
+// u knjigu neće ni ući.
+func (s *Service) clanstvaZaSerije(ctx context.Context, verzije []ledger.Version) ([]ledger.Version, error) {
+	var out []ledger.Version
 	for _, v := range verzije {
 		if v.Entity == EntityMemberships {
 			out = append(out, v)
 		}
 	}
-	for _, v := range verzije {
-		if v.Entity != EntityMemberships {
-			out = append(out, v)
-		}
+	ima, err := s.uKnjizi(ctx, out)
+	if err != nil {
+		return nil, podaciMrezeNecitljivi(err)
 	}
-	return out
+	return slices.DeleteFunc(out, func(v ledger.Version) bool { return ima[v.VersionID] }), nil
 }
