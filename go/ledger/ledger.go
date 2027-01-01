@@ -1283,15 +1283,15 @@ var ErrZadnjiUpisCvora = errors.New("zapis nije obrisan: to je zadnje što je je
 // nema vrstu, područje ni godinu
 var ErrZadnjiZajednickiUpisCvora = errors.New("zapis nije obrisan: to je zadnje što je jedno računalo upisalo u zajedničke podatke, npr. ustroj ili registre, pa bi ga razmjena vratila. Obrisati se može kad to računalo upiše bilo što novije u zajedničke podatke")
 
-// stanjeZaBrisanje je upit s argumentima za DeleteVersion: je li verzija
-// spomenik, njezin kanal, je li zadnja verzija svog zapisa i zadnja verzija
-// svog autora u svom kanalu; novija verzija s nečitljivim vremenom ne broji
-// se (UvjetVremena). Zadnja autora je i ona na kojoj stoji granica razmjene
-// (uvjetPrimanja), i kad je iza nje neispravna, npr. iz budućnosti.
+// stanjeZaBrisanje je upit s argumentima za DeleteVersion: verzija, je li
+// zadnja verzija svog zapisa i zadnja verzija svog autora u svom kanalu;
+// novija verzija s nečitljivim vremenom ne broji se (UvjetVremena). Zadnja
+// autora je i ona na kojoj stoji granica razmjene (uvjetPrimanja), i kad je iza
+// nje neispravna, npr. iz budućnosti.
 func stanjeZaBrisanje(versionID, ispred string) (string, []any) {
 	uvjet, args := uvjetPrimanja(Sada(), ispred)
 	primljiva, argsZapisa := zadnjaPrimljiva("v", ispred)
-	return `SELECT v.archived, v.channel,
+	return `SELECT v.entity, v.entity_id, v.node_id, v.archived, v.payload, v.channel, v.schema_version,
 	NOT EXISTS (SELECT 1 FROM record_versions z WHERE z.entity = v.entity AND z.entity_id = v.entity_id AND z.version_id > v.version_id AND ` + UvjetVremena("z.created_at") + `)
 		OR v.version_id IS ` + primljiva + `,
 	NOT EXISTS (SELECT 1 FROM record_versions g WHERE g.node_id = v.node_id AND g.channel = v.channel AND g.version_id > v.version_id AND ` + UvjetVremena("g.created_at") + `)
@@ -1307,35 +1307,71 @@ func stanjeZaBrisanje(versionID, ispred string) (string, []any) {
 // se ni zadnji upis autora u kanalu, jer bi ga razmjena vratila, ni nestao
 // ispravak koji nitko nije pregledao.
 func (r *Recorder) DeleteVersion(ctx context.Context, versionID string) error {
-	var archived, zadnjaZapisa, zadnjaAutora bool
-	var kanal string
-	ispred, err := r.oznakeIspred(ctx, r.db)
+	return r.DeleteVersionUz(ctx, versionID, nil)
+}
+
+// DeleteVersionUz briše verziju kao DeleteVersion, ali u istoj transakciji
+// provjerava i dodatno pravilo provjera (npr. da verzija nije prikazana na
+// površini).
+func (r *Recorder) DeleteVersionUz(ctx context.Context, versionID string, provjera func(tx *sql.Tx, v Version) error) error {
+	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("čitanje verzije za brisanje: %w", err)
 	}
-	upit, args := stanjeZaBrisanje(versionID, ispred)
-	err = r.db.QueryRowContext(ctx, upit, args...).Scan(&archived, &kanal, &zadnjaZapisa, &zadnjaAutora)
-	if err == sql.ErrNoRows {
-		return errors.New("zapis više ne postoji")
-	}
+	defer tx.Rollback()
+	v, zadnjaZapisa, zadnjaAutora, err := r.citajStanjeBrisanja(ctx, tx, versionID)
 	if err != nil {
-		return fmt.Errorf("čitanje verzije za brisanje: %w", err)
+		return err
 	}
-	ceka, err := r.jeNepregledan(ctx, r.db, versionID)
+	ceka, err := r.jeNepregledan(ctx, tx, versionID)
 	if err != nil {
 		return fmt.Errorf("čitanje verzije za brisanje: %w", err)
 	}
 	if ceka {
 		return ErrNepregledanIspravak
 	}
+	if err := provjeriBrisanjeVerzije(tx, v, zadnjaZapisa, zadnjaAutora, provjera); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM record_versions WHERE version_id = ?`, versionID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (r *Recorder) citajStanjeBrisanja(ctx context.Context, tx *sql.Tx, versionID string) (v Version, zadnjaZapisa, zadnjaAutora bool, err error) {
+	v.VersionID = versionID
+	var payload string
+	ispred, err := r.oznakeIspred(ctx, tx)
+	if err != nil {
+		return Version{}, false, false, fmt.Errorf("čitanje verzije za brisanje: %w", err)
+	}
+	upit, args := stanjeZaBrisanje(versionID, ispred)
+	err = tx.QueryRowContext(ctx, upit, args...).Scan(
+		&v.Entity, &v.EntityID, &v.NodeID, &v.Archived, &payload, &v.Channel, &v.SchemaVersion, &zadnjaZapisa, &zadnjaAutora)
+	if err == sql.ErrNoRows {
+		return Version{}, false, false, errors.New("zapis više ne postoji")
+	}
+	if err != nil {
+		return Version{}, false, false, fmt.Errorf("čitanje verzije za brisanje: %w", err)
+	}
+	v.Payload = json.RawMessage(payload)
+	return v, zadnjaZapisa, zadnjaAutora, nil
+}
+
+func provjeriBrisanjeVerzije(tx *sql.Tx, v Version, zadnjaZapisa, zadnjaAutora bool, provjera func(*sql.Tx, Version) error) error {
 	if zadnjaZapisa {
-		return zadnjaVerzijaSeNeBrise(archived)
+		return zadnjaVerzijaSeNeBrise(v.Archived)
+	}
+	if provjera != nil {
+		if err := provjera(tx, v); err != nil {
+			return err
+		}
 	}
 	if zadnjaAutora {
-		return zadnjiUpisSeNeBrise(kanal)
+		return zadnjiUpisSeNeBrise(v.Channel)
 	}
-	_, err = r.db.ExecContext(ctx, `DELETE FROM record_versions WHERE version_id = ?`, versionID)
-	return err
+	return nil
 }
 
 // zadnjiUpisSeNeBrise je razlog zašto DeleteVersion odbija zadnji upis
