@@ -43,9 +43,8 @@ go vet ./...
 go test -race -timeout 20m ./...
 ```
 
-The vector tests read `vektori-zice.json`, `vektori-knjige.json` and
-`vektori-vremena-zapisa.json` from
-the directory `vektori` in the repository root.
+The vector tests read `vektori-zice.json`, `vektori-knjige.json`,
+`vektori-vremena-zapisa.json` and `vektori-imena.json` from the directory `vektori` in the repository root.
 
 `TestVektoriKnjige` writes the ledger vectors, and `TestVektoriVremenaZapisa`
 the vectors for the time in the record:

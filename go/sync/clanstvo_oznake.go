@@ -11,14 +11,13 @@ package sync
 // potpis do ključa mreže, rok i opoziv (provjeriClanstvo). Članstvo tako
 // ukida samo potpisan opoziv.
 //
-// Kad za istu oznaku vrijede dva članstva s različitim ključem, vrijedi
-// ključ iz prvog izdanog, a sukob ide u dnevnik. Takvo članstvo može
-// potpisati samo ključ mreže ili ovlašteni primatelj, npr. primatelj koji
-// za računalo tog imena još ne zna. Novi ključ istog računala zato vrijedi
-// tek kad staro članstvo više ne vrijedi: uz opoziv (zaborav, opoziv i
-// ponovno primanje, kao i dosad) ili istek. Primatelj s izmijenjenim
-// programom može datum izdavanja pomaknuti unatrag do početka svoje
-// ovlasti; protiv toga pomaže samo opoziv ovlasti.
+// Kad za istu oznaku vrijede dva članstva s različitim ključem, čije je ime
+// kaže ime_i_kljuc.go: prednost ima ključ koji je potvrdio ključ mreže, a
+// inače onaj iz prvog izdanog članstva. Sukob ide u dnevnik. Takvo članstvo
+// može potpisati samo ključ mreže ili ovlašteni primatelj, npr. primatelj
+// koji za računalo tog imena još ne zna. Novi ključ istog računala zato
+// vrijedi tek kad staro članstvo više ne vrijedi: uz opoziv (zaborav, opoziv
+// i ponovno primanje, kao i dosad) ili istek.
 
 import (
 	"context"
@@ -67,9 +66,7 @@ func (s *Service) ucitajClanstva(ctx context.Context) (*poznataClanstva, error) 
 	// Izdana u istoj sekundi idu redom kojim su upisana u knjigu (oznaka
 	// verzije je ista na svim čvorovima), a red tablice iza njih: on je ono
 	// što je zadnje stiglo.
-	sva = append(sva, uTablici...)
-	slices.SortStableFunc(sva, func(a, b syncnet.Membership) int { return a.IssuedAt.Compare(b.IssuedAt) })
-	return &poznataClanstva{s: s, mreza: network.Public, sva: sva}, nil
+	return &poznataClanstva{s: s, mreza: network.Public, sva: redomIzdavanja(append(sva, uTablici...))}, nil
 }
 
 // clanstvaUKnjizi su članstva iz svih verzija u knjizi, redom nastanka.
@@ -116,13 +113,13 @@ func (p *poznataClanstva) vrijedi(ctx context.Context, m syncnet.Membership) boo
 }
 
 // izabrano je članstvo koje vrijedi za oznaku id: od valjanih članstava s
-// ključem iz prvog izdanog ono zadnje izdano (njegov opoziv ključem mreže
-// ukida i starija istog ključa), ili nil kad nijedno ne vrijedi
+// ključem kojem ime pripada (ime_i_kljuc.go) ono zadnje izdano (njegov opoziv
+// ključem mreže ukida i starija istog ključa), ili nil kad nijedno ne vrijedi
 func (p *poznataClanstva) izabrano(ctx context.Context, id string) *syncnet.Membership {
 	var izabrano *syncnet.Membership
 	for i := range p.sva {
 		if m := &p.sva[i]; m.DeviceID == id && p.vrijedi(ctx, *m) {
-			izabrano = p.izaberi(izabrano, m)
+			izabrano = p.izaberi(ctx, izabrano, m)
 		}
 	}
 	return izabrano
@@ -142,17 +139,21 @@ func (p *poznataClanstva) svaIzabrana(ctx context.Context) map[string]*syncnet.M
 			vrijedi[k] = v
 		}
 		if v {
-			out[m.DeviceID] = p.izaberi(out[m.DeviceID], m)
+			out[m.DeviceID] = p.izaberi(ctx, out[m.DeviceID], m)
 		}
 	}
 	return out
 }
 
 // izaberi je izabrano članstvo nakon valjanog članstva m istog imena: m kad
-// izabranog još nema ili ima isti ključ, inače dosadašnje, uz zapis sukoba
-func (p *poznataClanstva) izaberi(izabrano, m *syncnet.Membership) *syncnet.Membership {
+// izabranog još nema, ima isti ključ ili njegov ključ ima manju prednost
+// (prednostKljuca), inače dosadašnje. Dva ključa su sukob i idu u dnevnik.
+func (p *poznataClanstva) izaberi(ctx context.Context, izabrano, m *syncnet.Membership) *syncnet.Membership {
 	if izabrano == nil || m.DeviceKey == izabrano.DeviceKey {
 		return m
+	}
+	if p.prednostKljuca(ctx, *m).ispred(p.prednostKljuca(ctx, *izabrano)) {
+		izabrano, m = m, izabrano
 	}
 	p.s.javiSukob(*izabrano, *m)
 	return izabrano
@@ -206,11 +207,18 @@ func (p *poznataClanstva) zaOpoziv(ctx context.Context, id string) []syncnet.Mem
 func (p *poznataClanstva) potpisanaImena(id string) []syncnet.Membership {
 	var out []syncnet.Membership
 	for _, m := range p.sva {
-		if pub, err := syncnet.ParsePublicKey(m.DeviceKey); m.DeviceID == id && err == nil && m.Verify(p.mreza, pub, m.IssuedAt) == nil {
+		if m.DeviceID == id && potpisDoMreze(p.mreza, m) {
 			out = append(out, m)
 		}
 	}
 	return out
+}
+
+// potpisDoMreze: potpis članstva do ključa mreže vrijedi u trenutku
+// izdavanja; rok i opoziv se ne gledaju
+func potpisDoMreze(mreza ed25519.PublicKey, m syncnet.Membership) bool {
+	pub, err := syncnet.ParsePublicKey(m.DeviceKey)
+	return err == nil && m.Verify(mreza, pub, m.IssuedAt) == nil
 }
 
 // vlastito je članstvo ovog čvora za njegov sadašnji ključ, zadnje izdano:
@@ -312,31 +320,28 @@ func (s *Service) oznakaDokazanog(ctx context.Context, pub ed25519.PublicKey, vj
 	if id := p.oznakaKljuca(ctx, pub); id != "" {
 		return id, nil
 	}
-	return s.clanPremaVjerodajnicama(ctx, p.mreza, pub, vj), nil
+	return p.clanPremaVjerodajnicama(ctx, pub, vj), nil
 }
 
 // clanPremaVjerodajnicama je oznaka iz potvrde koju je računalo s ključem
 // pub pokazalo u certifikatu razmjene, kad potvrda vrijedi za našu mrežu i
-// ime nije tuđe; inače "". Tako se prima i član čija potvrda još nije
-// stigla knjigom (primio ga je ovlašteni primatelj).
-func (s *Service) clanPremaVjerodajnicama(ctx context.Context, mreza, pub ed25519.PublicKey, vj []byte) string {
+// ime pripada tom ključu (imePokazanog); inače "". Tako se prima i član čija
+// potvrda još nije stigla knjigom (primio ga je ovlašteni primatelj).
+func (p *poznataClanstva) clanPremaVjerodajnicama(ctx context.Context, pub ed25519.PublicKey, vj []byte) string {
 	var v vjerodajniceCvora
-	if json.Unmarshal(vj, &v) != nil || v.Clanstvo == nil {
+	if json.Unmarshal(vj, &v) != nil || v.Clanstvo == nil || p.s.provjeriClanstvo(ctx, p.mreza, *v.Clanstvo, pub) != nil {
 		return ""
 	}
-	if s.provjeriClanstvo(ctx, mreza, *v.Clanstvo, pub) != nil || s.provjeriImeDrugog(ctx, v.Clanstvo.DeviceID, pub) != nil {
-		return ""
-	}
-	return v.Clanstvo.DeviceID
+	return p.imePokazanog(ctx, *v.Clanstvo)
 }
 
 // javiSukob zapisuje u dnevnik, jednom po imenu i ključu, kad pod istim
-// imenom vrijede članstva dva računala; razmjena ide s ključem iz prvog
-// izdanog (izabrano). Opoziv imena ukida oba (zaOpoziv), pa savjet kaže da
+// imenom vrijede članstva dva računala; razmjena ide s prvim, kojem ime
+// pripada (izaberi). Opoziv imena ukida oba (zaOpoziv), pa savjet kaže da
 // se ono koje zadržava ime primi ponovno.
 func (s *Service) javiSukob(prvo, drugo syncnet.Membership) {
 	if _, vec := s.javljenSukob.LoadOrStore(drugo.DeviceID+"\x00"+drugo.DeviceKey, true); !vec {
-		log.Printf("razmjena: pod imenom %s valjano članstvo imaju dva računala: ključ %.8s… (primio %s) i ključ %.8s… (primio %s); razmjena ide s onim čije je članstvo prvo izdano. Opoziv tog imena ukida članstvo obaju računala, pa nakon opoziva ponovno primi računalo koje zadržava ime, a drugo pod drugim imenom",
+		log.Printf("razmjena: pod imenom %s valjano članstvo imaju dva računala: ključ %.8s… (primio %s) i ključ %.8s… (primio %s); razmjena ide s prvim. Prednost ima računalo koje je primljeno ključem mreže, a inače ono koje je prije primljeno. Opoziv tog imena ukida članstvo obaju računala, pa nakon opoziva ponovno primi računalo koje zadržava ime, a drugo pod drugim imenom",
 			prvo.DeviceID, prvo.DeviceKey, prvo.IssuedBy, drugo.DeviceKey, drugo.IssuedBy)
 	}
 }

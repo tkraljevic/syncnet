@@ -298,13 +298,43 @@ may be (`najviseUnaprijedMs`). The outcome is `prima` (accepted) or
 receiver's clock is a hundred years later. A time that is not RFC 3339 text is
 not read, so such a version passes.
 
+## vektori-imena.json
+
+Which key a computer name belongs to when memberships give it to several keys
+(`PROTOCOL.md`, sections 7 and 11). The Go module in this repository produced
+them on 2 Jan 2027. Go and Rust read the same file.
+
+There are no bytes here: keys are letters, and times are whole days from the
+present moment. Each implementation signs the memberships and revocations
+itself, with its own keys. All memberships are under the same name. The order
+in the list is the order of the version identifiers.
+
+- `ulaz`: from which day to which day the authorizations of the admitters
+  `primatelj` and `drugi-primatelj` hold;
+- `clanstva` (memberships): the key, who issued it (`mreza`, the network key,
+  or an admitter), `od` is `issuedAt`, `do` is `expiresAt`, and `null` means no
+  expiry;
+- `opozivi` (revocations): `do` is the revocation's `issuedAt`, `kad` is
+  `opozvanoAt`, `izdao` is the signer. With the kind `ovlast`, `kljuc` is the
+  name of the admitter whose authorization is revoked. Some are signed by a key
+  that may not revoke;
+- `ime`: the key the name belongs to, or `null` when no membership is valid;
+- `potpis`: the keys whose signature on a version under that name counts;
+- `pokazano` (shown): whether a computer that proves that key and shows that
+  membership, which is not in the ledger, is let in. There are no other known
+  computers.
+
+The first examples have their outcome written by hand. Those described as
+`slučajni` (random) come from a random choice with a fixed seed, and Go
+computed their outcome.
+
 ## The Rust implementation
 
 Rust checks all the vectors from `vektori-zice.json` and
 `vektori-razgovora.json`. It has no ledger yet, so from `vektori-knjige.json`
 it reads only `provjeraPrimljene`, in `rust/src/wire/received.rs`. It checks
-`vektori-vremena-zapisa.json` in
-`rust/src/wire/record_time.rs`. `rust/src/wire/vectors.rs` says for each
+`vektori-vremena-zapisa.json` in `rust/src/wire/record_time.rs` and
+`vektori-imena.json` in `rust/src/names.rs`. `rust/src/wire/vectors.rs` says for each
 vector which test checks it. The same file holds the list of what Rust
 cannot produce, by name and with a reason, and today that list is empty.
 The test fails if `vektori-zice.json` or `vektori-razgovora.json` holds a
@@ -340,8 +370,7 @@ and expiry depend on the clock.
 
 For the version signature the vectors show the bytes and the outcome of
 the signature check alone. They do not cover a signed bundle line, or the
-receiver's decisions that depend on the ledger and the memberships: a key
-that is not bound to `node_id`, a membership that arrives in the same
+receiver's decisions that depend on the ledger: a membership that arrives in the same
 delta, the stricter rule for an unsigned version from a computer with the
 tag `potpis-verzije/1`, and signature backfill. There is also no vector
 for a payload with a repeated key.

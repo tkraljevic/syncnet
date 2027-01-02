@@ -2,6 +2,14 @@
 
 English: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## Neizdano
+
+**Go i Rust**
+
+- Kad pod istim imenom računala članstvo imaju dva ključa, ime ima onaj koji
+  je potvrdio ključ mreže. Isto vrijedi i za potpis autora. Dosad je
+  vrijedilo prvo izdano članstvo. U Rustu je pravilo u modulu `names`.
+
 ## v0.1.0-alfa
 
 Prvo izdanje. Izvedbe u Gou i Rustu, opis protokola i zajednički ispitni

@@ -2,6 +2,15 @@
 
 Hrvatski: [CHANGELOG.md](CHANGELOG.md)
 
+## Unreleased
+
+**Go and Rust**
+
+- When two keys have a membership under the same computer name, the name belongs
+  to the one the network key confirmed. The same holds for the author's
+  signature. Until now the membership issued first applied. In Rust the rule is
+  in the module `names`.
+
 ## v0.1.0-alfa
 
 First release. Implementations in Go and Rust, a protocol description and

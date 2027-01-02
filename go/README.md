@@ -41,8 +41,9 @@ go vet ./...
 go test -race -timeout 20m ./...
 ```
 
-Testovi vektora čitaju `vektori-zice.json`, `vektori-knjige.json` i
-`vektori-vremena-zapisa.json` iz mape `vektori` u korijenu repozitorija.
+Testovi vektora čitaju `vektori-zice.json`, `vektori-knjige.json`,
+`vektori-vremena-zapisa.json` i `vektori-imena.json` iz mape `vektori` u
+korijenu repozitorija.
 
 Vektore knjige piše `TestVektoriKnjige`, a vektore vremena u zapisu
 `TestVektoriVremenaZapisa`:

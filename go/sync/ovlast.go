@@ -60,7 +60,11 @@ type vjerodajniceCvora struct {
 // za certifikat razmjene; nil dok čvor nije član
 func (s *Service) vjerodajnice() []byte {
 	ctx := context.Background()
-	m := s.myMembership(ctx)
+	p, err := s.ucitajClanstva(ctx)
+	if err != nil {
+		return nil
+	}
+	m := p.zaPokazivanje(ctx)
 	if m == nil {
 		return nil
 	}
@@ -182,12 +186,15 @@ func (s *Service) opozvano(ctx context.Context, vrsta, kljuc string, izdano time
 	if err != nil {
 		return true
 	}
-	for _, op := range opozivi {
-		if op.IssuedAt.Unix() >= izdano.Unix() && op.Potpisao(ovlasteni...) {
-			return true
-		}
-	}
-	return false
+	return pokrivaju(opozivi, izdano, ovlasteni...)
+}
+
+// pokrivaju: među opozivima jedne vrste i ključa je opoziv potvrde izdane u
+// trenutku izdano, koji je potpisao jedan od ovlaštenih ključeva
+func pokrivaju(opozivi []Opoziv, izdano time.Time, ovlasteni ...ed25519.PublicKey) bool {
+	return slices.ContainsFunc(opozivi, func(op Opoziv) bool {
+		return op.IssuedAt.Unix() >= izdano.Unix() && op.Potpisao(ovlasteni...)
+	})
 }
 
 // opoziviKljuca su opozivi potvrda te vrste i ključa: redovi tablice i

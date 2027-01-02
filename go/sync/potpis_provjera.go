@@ -145,24 +145,19 @@ func (p *provjeraPotpisa) vecUKnjizi(v ledger.Version) bool {
 	return errStigla == nil && errIma == nil && bytes.Equal(stigla, ima)
 }
 
-// vezan: ključ je ikad imao članstvo s valjanim potpisom pod imenom autora,
-// ili je to ključ ovog računala pod njegovim imenom
+// vezan: ključ je pod imenom autora imao članstvo s valjanim potpisom, a ime
+// po pravilu nije tuđe (vezanUzIme), ili je to ključ ovog računala pod
+// njegovim imenom
 func (p *provjeraPotpisa) vezan(autor, kljuc string) bool {
 	if autor == p.s.node.ID && kljuc == p.s.node.PublicKey() {
 		return true
 	}
 	k := autor + "\x00" + kljuc
-	if v, ima := p.vezano[k]; ima {
-		return v
+	v, ima := p.vezano[k]
+	if !ima {
+		v = p.poznata().vezanUzIme(p.ctx, autor, kljuc)
+		p.vezano[k] = v
 	}
-	v := false
-	for _, m := range p.poznata().potpisanaImena(autor) {
-		if m.DeviceKey == kljuc {
-			v = true
-			break
-		}
-	}
-	p.vezano[k] = v
 	return v
 }
 
@@ -181,7 +176,7 @@ func (p *provjeraPotpisa) poznata() *poznataClanstva {
 		p.kvar = err
 		c = &poznataClanstva{s: p.s}
 	}
-	c.sva = append(c.sva, clanstvaIzPoruke(p.verzije)...)
+	c.sva = redomIzdavanja(append(c.sva, clanstvaIzPoruke(p.verzije)...))
 	p.clanstva = c
 	return c
 }

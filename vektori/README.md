@@ -266,12 +266,38 @@ sadržaja u kojem stoji (`polje`, RFC 3339) i koliko smije biti ispred oznake
 sat primatelja sto godina kasnije. Vrijeme koje nije tekst u obliku RFC 3339
 ne čita se, pa takva verzija prolazi.
 
+## vektori-imena.json
+
+Kojem ključu pripada ime računala kad ga po članstvima nosi više ključeva
+(`PROTOKOL.md`, odjeljci 7 i 11). Izradio ih je Go modul iz ovog repozitorija
+2. 1. 2027. Istu datoteku čitaju Go i Rust.
+
+Ovdje nema bajtova: ključevi su slova, a vremena cijeli dani od sadašnjeg
+trenutka. Svaka izvedba članstva i opozive potpiše sama, svojim ključevima.
+Sva su članstva pod istim imenom. Red na popisu je red oznaka verzija.
+
+- `ulaz`: od kojeg do kojeg dana vrijede ovlasti primatelja `primatelj` i
+  `drugi-primatelj`;
+- `clanstva`: ključ, tko je izdao (`mreza` ili primatelj), `od` je
+  `issuedAt`, `do` je `expiresAt`, a `null` znači bez roka;
+- `opozivi`: `do` je `issuedAt` opoziva, `kad` je `opozvanoAt`, `izdao` je
+  potpisnik. Uz vrstu `ovlast` je `kljuc` ime primatelja kojem se ovlast
+  opoziva. Neki su potpisani ključem koji ne smije opozivati;
+- `ime`: ključ kojem ime pripada, ili `null` kad nijedno članstvo ne vrijedi;
+- `potpis`: ključevi čiji potpis na verziji pod tim imenom vrijedi;
+- `pokazano`: prima li se računalo koje dokaže taj ključ i pokaže to članstvo,
+  kojeg u knjizi nema. Druga poznata računala ne postoje.
+
+Prvi primjeri imaju ishod upisan rukom. Oni s opisom `slučajni` nastali su
+slučajnim odabirom iz stalnog sjemena, a ishod je izračunao Go.
+
 ## Izvedba u Rustu
 
 Rust provjerava sve vektore iz datoteka `vektori-zice.json` i
 `vektori-razgovora.json`. Knjigu još nema, pa iz `vektori-knjige.json` čita
 samo `provjeraPrimljene`, u `rust/src/wire/received.rs`.
-`vektori-vremena-zapisa.json` provjerava u `rust/src/wire/record_time.rs`. U `rust/src/wire/vectors.rs` za svaki vektor piše koji ga test
+`vektori-vremena-zapisa.json` provjerava u `rust/src/wire/record_time.rs`, a
+`vektori-imena.json` u `rust/src/names.rs`. U `rust/src/wire/vectors.rs` za svaki vektor piše koji ga test
 provjerava. Ondje je i popis onoga što Rust ne može dobiti, poimence i s
 razlogom, a danas je prazan. Test pada ako se u `vektori-zice.json`
 ili `vektori-razgovora.json` pojavi vektor kojeg nema ni na jednom popisu.
@@ -302,7 +328,6 @@ vektor, jer mu serijski broj i rok ovise o satu.
 
 Kod potpisa verzije vektori pokazuju bajtove i ishod same provjere
 potpisa. Ne pokrivaju potpisan redak paketa ni odluke primatelja koje
-ovise o knjizi i članstvima: ključ koji nije vezan uz `node_id`, članstvo
-koje stiže u istoj delti, strože pravilo za nepotpisanu verziju od
+ovise o knjizi: članstvo koje stiže u istoj delti, strože pravilo za nepotpisanu verziju od
 računala s oznakom `potpis-verzije/1` i dopunu. Nema ni vektora za
 sadržaj s ponovljenim ključem.

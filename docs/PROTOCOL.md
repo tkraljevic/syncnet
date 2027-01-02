@@ -341,11 +341,42 @@ key, with an `issuedAt` equal to or later than the authorization's
 `issuedAt`. So revoking an authorization also cancels all memberships that
 the admitter issued with it, including those that have not yet expired.
 
-When two valid memberships with different keys exist for the same computer
-name, the key from the one issued first (earliest `issuedAt`) applies.
-When they were issued in the same second, the one whose version has the
-smaller version identifier takes precedence. Of the memberships with that
-key, the one issued last is used.
+When valid memberships with different keys exist for the same computer
+name, the name belongs to one key, in this order:
+
+1. the key that has a valid membership signed by the network key;
+2. the key to which the network key ever issued a membership under that
+   name, as long as it has any valid membership. The one signed by the
+   network key may have expired, but must not be revoked;
+3. the key from the membership issued first (earliest `issuedAt`).
+
+When two keys are in the first or the second row, the name belongs to the
+one that was issued a membership by the network key, not revoked, earlier.
+When memberships were issued at the same moment, the earlier one is the one
+whose version has the smaller version identifier. Of the valid memberships
+with the key the name belongs to, the one issued last is used. The outcome
+does not depend on the order in which the records arrived.
+
+The admitter writes the time of issue itself and may not know of the
+computer with that name. So that time does not decide while one of the keys
+is confirmed by the network key. Computers that only authorized admitters
+let in are still told apart by the third row.
+
+The same rule holds for a membership that a computer shows in its
+certificate and that is not in the ledger yet:
+
+- a membership signed by the network key is judged as if it already were in
+  the ledger;
+- a membership issued by an authorized admitter does not give a name that by
+  the ledger belongs to another key, nor a name that another known computer
+  has.
+
+In its certificate a computer shows its last membership signed by the
+network key until that one expires, also when it has a newer one from an
+authorized admitter. When there is none, it shows the last one that is
+valid.
+
+The test vectors for this rule are in `vektori-imena.json`.
 
 The signature is checked when the membership is used, not when the record
 arrives. The computer looks at all memberships it knows, including those
@@ -1375,11 +1406,10 @@ The signature covers the payload, so it cannot be inside it. That is why
 
 The test vectors for the version signature are `potpisVerzije` in
 `vektori-zice.json` and `deltaSPotpisom` in `vektori-razgovora.json`.
-`vektori/README.md` describes what they contain. They do not cover a
-signed bundle line, a payload with repeated keys, or the receiver's
-decisions that depend on the ledger and memberships: a key that is not
-bound, a membership in the same delta, the stricter rule and signature
-backfill.
+`vektori/README.md` describes what they contain. Which key is bound to a
+name is shown by `vektori-imena.json`. The vectors do not cover a signed
+bundle line, a payload with repeated keys, a membership in the same delta,
+the stricter rule or signature backfill.
 
 **Sending.** `potpis` and `kljuc_autora` go with the version only when
 both sides have the tag `potpis-verzije/1`. To a computer without the
@@ -1412,14 +1442,27 @@ wants, application acceptance and the largest allowed version (section
   and which is valid as at the moment of its `issuedAt`: the signature
   and the network are valid, and when an authorized admitter issued it,
   so are that admitter's authorization at that moment and a term that is
-  not longer than the authorization. The receiver's clock, revocation
-  and the rule of the first issued membership from section 7 are not
-  considered. Expiry is checked only at the moment of `issuedAt`: a
-  membership whose `expiresAt` is before `issuedAt` had already expired
-  at that moment and does not bind the key. Every key for which such a
-  membership exists is bound, so revocation does not invalidate versions
-  signed with that key. Under the receiver's name, its own key also
-  counts.
+  not longer than the authorization. Expiry is checked only at the moment
+  of `issuedAt`: a membership whose `expiresAt` is before `issuedAt` had
+  already expired at that moment and does not bind the key. Under the
+  receiver's name, its own key also counts.
+- A key to which the network key issued such a membership under that name is
+  always bound. Revocation and expiry do not invalidate versions signed
+  with it.
+- A key that got one only from authorized admitters is bound while the
+  network key has confirmed no other key under that name. When it has, the
+  key is bound only when by the rule in section 7 the name belongs to it, or
+  when it had the name at another time. It had the name at another time when
+  one of its memberships, with an `issuedAt` not after the receiver's clock,
+  meets one of these against every membership of the confirmed keys:
+  - it was issued when that one had already ended: after its expiry with the
+    30-day grace period, or after an earlier revocation by the network key;
+  - the network key revoked it before that one was issued, or at the same
+    moment.
+
+  Confirmed keys are those to which the network key issued a membership
+  under that name, and their memberships from authorized admitters count
+  too. Here the moment of a revocation is `opozvanoAt`.
 - A membership travels as a version of a record type that the
   application sets (section 3), and the `payload` of such a version is
   the membership record from section 7. The memberships counted are
