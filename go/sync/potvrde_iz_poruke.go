@@ -105,7 +105,7 @@ func (s *Service) upisiKojihNema(ctx context.Context, fali potvrdePoruke) error 
 		return nil
 	}
 	log.Printf("razmjena: %d opoziva i %d članstava stiglo je u verzijama koje ne ulaze u knjigu, pa ih je ovo računalo upisalo kao svoje", len(fali.opozivi), len(fali.clanstva))
-	s.javiPromjenuClanstva()
+	s.nakonPrimljenih(ctx)
 	return nil
 }
 

@@ -10,6 +10,29 @@ English: [CHANGELOG.en.md](CHANGELOG.en.md)
   je potvrdio ključ mreže. Isto vrijedi i za potpis autora. Dosad je
   vrijedilo prvo izdano članstvo. U Rustu je pravilo u modulu `names`.
 
+**Go**
+
+- Opoziv vrijedi i kad stigne nakon što je drugo računalo s ključem mreže
+  članstvo već obnovilo. To računalo tada opozove i svoju obnovu. Računalo
+  koje je nakon opoziva ponovno primljeno ostaje u mreži.
+- `ObnoviClana` na računalu s ključem mreže prima i oznake opoziva koje je
+  aplikacija prikazala (`NepotvrdjeniOpozivi`, `OznakeOpoziva`). Kad postoji
+  opoziv koji nije prikazan, vraća `ErrNeprikazanOpoziv` i ne izdaje ništa.
+- Nečitljiv zapis članstva ili ovlasti više ne zaustavlja čitanje ostalih.
+  Ne vrijedi, a stanje razmjene ga prijavi.
+- **Aplikacija mora dodati dvije lokalne tablice** prije nadogradnje, inače
+  obnova članstva ne uspije. Ne idu u knjigu ni u razmjenu:
+
+  ```sql
+  CREATE TABLE IF NOT EXISTS obnove_kljucem (
+      potpis TEXT PRIMARY KEY,
+      vrsta  TEXT NOT NULL,
+      obnova TEXT NOT NULL,
+      osnova TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS svjesne_potvrde (oznaka TEXT PRIMARY KEY);
+  ```
+
 ## v0.1.0-alfa
 
 Prvo izdanje. Izvedbe u Gou i Rustu, opis protokola i zajednički ispitni

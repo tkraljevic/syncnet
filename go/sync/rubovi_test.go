@@ -419,7 +419,7 @@ func TestPopisOvlastiOcjenjuje(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := a.uTransakciji(ctxRub, func(tx *sql.Tx) error {
-		return a.zapisiOpoziv(ctxRub, tx, b.node.key, OpozivOvlasti, o.DeviceID, o.DeviceKey, o.IssuedAt)
+		return a.zapisiOpoziv(ctxRub, tx, b.node.key, OpozivOvlasti, o.DeviceID, o.DeviceKey, o.IssuedAt, time.Now())
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -428,7 +428,7 @@ func TestPopisOvlastiOcjenjuje(t *testing.T) {
 	}
 	// opoziv ključem mreže (zapis opoziva stigao, ovlast još nije arhivirana)
 	if err := a.uTransakciji(ctxRub, func(tx *sql.Tx) error {
-		return a.zapisiOpoziv(ctxRub, tx, a.network.Private(), OpozivOvlasti, o.DeviceID, o.DeviceKey, o.IssuedAt)
+		return a.zapisiOpoziv(ctxRub, tx, a.network.Private(), OpozivOvlasti, o.DeviceID, o.DeviceKey, o.IssuedAt, time.Now())
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -712,7 +712,6 @@ func TestOpozivOvlastiKadUpisPadne(t *testing.T) {
 		"arhiva u knjizi":  func(t *testing.T, a *Service) { kvarUpisa(t, a, "INSERT", "record_versions", "NEW.entity = 'ovlasti'") },
 		"zapis opoziva":    func(t *testing.T, a *Service) { kvarUpisa(t, a, "INSERT", "opozivi", "") },
 		"popis primljenih": func(t *testing.T, a *Service) { pokvariTablicu(t, a, "memberships") },
-		"pokvaren zapis":   func(t *testing.T, a *Service) { pokvaritiPrimatelja(t, a) },
 	} {
 		t.Run(ime, func(t *testing.T) {
 			a := rubnaMreza(t, "cvor-a")
@@ -725,8 +724,8 @@ func TestOpozivOvlastiKadUpisPadne(t *testing.T) {
 			if _, err := a.OpozoviOvlast(ctxRub, b.node.ID); err == nil {
 				t.Error("opoziv je prošao iako upis nije")
 			}
-			if o, _ := a.getOvlast(ctxRub, b.node.ID); ime != "popis primljenih" && ime != "pokvaren zapis" && o == nil {
-				t.Error("neuspjeli opoziv je ipak obrisao ovlast")
+			if o, err := a.getOvlast(ctxRub, b.node.ID); err != nil || ime != "popis primljenih" && o == nil {
+				t.Errorf("neuspjeli opoziv je ipak obrisao ovlast: %v", err)
 			}
 		})
 	}
@@ -798,10 +797,10 @@ func TestPopisClanovaRubovi(t *testing.T) {
 			t.Errorf("neispravan ključ: %+v", c)
 		}
 	}
-	// nečitljiva ovlast potpisnika: popis i čitanje članstva javljaju grešku
+	// nečitljiva ovlast potpisnika: to računalo je na popisu, a ne vrijedi
 	pokvaritiPrimatelja(t, a)
-	if _, err := a.ListMembers(ctxRub); err == nil {
-		t.Error("popis s nečitljivim članstvom")
+	if c := clanS(t, a, "pokvaren"); c == nil || c.Valid || c.ZastoNevazi != NevaziClanstvoNecitljivo {
+		t.Errorf("nečitljivo članstvo: %+v", c)
 	}
 	if _, err := a.getMembership(ctxRub, "pokvaren"); err == nil {
 		t.Error("čitanje nečitljivog članstva")
@@ -823,15 +822,17 @@ func TestImeSeNeProvjeravaNaslijepo(t *testing.T) {
 	}
 }
 
-// Nečitljiv zapis ovlasti: popis javlja grešku umjesto da ga preskoči
+// Nečitljiv zapis ovlasti ne vrijedi, a ostale ovlasti se čitaju
 func TestNecitljivaOvlast(t *testing.T) {
 	a := rubnaMreza(t, "cvor-a")
 	if _, err := a.db.Exec(`INSERT INTO ovlasti (node_id, public_key, network, issued_by, issued_at, expires_at, signature, created_at)
 		VALUES ('x', 'k', 'n', 'i', 'nije-vrijeme', 'nije-vrijeme', 's', ?)`, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.ListOvlasti(ctxRub); err == nil {
-		t.Error("popis s nečitljivom ovlašću")
+	b := rubniCvor(t, "ured-b")
+	primateljUMrezi(t, a, b)
+	if o, err := a.ListOvlasti(ctxRub); err != nil || len(o) != 1 || o[0].DeviceID != b.node.ID {
+		t.Errorf("ovlasti: %+v, %v", o, err)
 	}
 	if _, err := a.ListMembers(ctxRub); err != nil {
 		t.Errorf("popis članova ne ovisi o čitljivosti ovlasti: %v", err)

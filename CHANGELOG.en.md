@@ -11,6 +11,32 @@ Hrvatski: [CHANGELOG.md](CHANGELOG.md)
   signature. Until now the membership issued first applied. In Rust the rule is
   in the module `names`.
 
+**Go**
+
+- A revocation also takes effect when it arrives after another computer with
+  the network key has already renewed the membership. That computer then
+  revokes its own renewal too. A computer admitted again after the revocation
+  stays in the network.
+- On a computer with the network key, `ObnoviClana` also takes the identifiers
+  of the revocations the application has shown (`NepotvrdjeniOpozivi`,
+  `OznakeOpoziva`). When there is a revocation that was not shown, it returns
+  `ErrNeprikazanOpoziv` and issues nothing.
+- An unreadable membership or authorization record no longer stops the others
+  from being read. It is not valid, and the exchange status reports it.
+- **The application must add two local tables** before upgrading, otherwise
+  membership renewal fails. They go neither into the ledger nor into the
+  exchange:
+
+  ```sql
+  CREATE TABLE IF NOT EXISTS obnove_kljucem (
+      potpis TEXT PRIMARY KEY,
+      vrsta  TEXT NOT NULL,
+      obnova TEXT NOT NULL,
+      osnova TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS svjesne_potvrde (oznaka TEXT PRIMARY KEY);
+  ```
+
 ## v0.1.0-alfa
 
 First release. Implementations in Go and Rust, a protocol description and

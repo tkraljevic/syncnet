@@ -1,14 +1,11 @@
 package sync
 
-// Vremena u potvrdama (članstvo, ovlast, opoziv). Redak tablice s
-// vremenom koje se ne da pročitati preskoči se i jednom zapiše u dnevnik, a
-// ostali se čitaju; opoziv samo kad ga ispravnog ima knjiga. Ovo računalo
-// takva vremena ne upisuje.
+// Vremena u potvrdama (članstvo, ovlast, opoziv). Ovo računalo ne upisuje
+// vremena koja se ne daju pročitati. Što je s retkom koji takvo ima, piše u
+// necitljive_potvrde.go.
 
 import (
-	"errors"
 	"fmt"
-	"log"
 	"strings"
 
 	"github.com/tkraljevic/syncnet/go"
@@ -45,19 +42,6 @@ func citljivo(tablica, id string, vremena ...ledger.VrijemeIzBaze) error {
 func pocinjeGodinom(tekst string) bool {
 	godina, _, ima := strings.Cut(strings.TrimPrefix(tekst, "-"), "-")
 	return ima && len(godina) >= 4 && strings.Trim(godina, "0123456789") == ""
-}
-
-// javiNecitljiv kaže je li err redak s nečitljivim vremenom, i takav jednom
-// zapiše u dnevnik
-func (s *Service) javiNecitljiv(err error) bool {
-	var n *necitljivoVrijeme
-	if !errors.As(err, &n) {
-		return false
-	}
-	if _, bilo := s.javljeniNecitljivi.LoadOrStore(n.tablica+"\x00"+n.id, true); !bilo {
-		log.Printf("razmjena: %v; taj se zapis preskače", n)
-	}
-	return true
 }
 
 // vremenaOvlasti, vremenaClanstva i vremenaOpoziva: sva se vremena potvrde

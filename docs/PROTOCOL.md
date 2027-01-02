@@ -478,6 +478,29 @@ requests from the same computer, the last one counts. A new membership is
 issued only when the membership that is valid for that name has the same
 key.
 
+**Renewal and a revocation that arrives after it.** A renewal carries a
+later `issuedAt` than a revocation the computer did not know about yet, so
+that revocation does not cover it. A computer with the network key
+therefore remembers, only for itself, which membership or authorization it
+renewed and what the renewal continued. When it learns that this was
+revoked, it also revokes its own renewal:
+
+- the revocation carries the `issuedAt` of the renewal, and in `opozvanoAt`
+  the time it was signed, at least one second later. It therefore does not
+  touch a membership issued after the renewal;
+- along with the membership it revokes the authorizations of that key. When
+  only the authorization was revoked, it revokes only the renewal of the
+  authorization;
+- it does not write one when the key also has a valid credential that this
+  computer did not renew, or had one when the renewal was issued. The
+  computer may have been admitted again, so a person decides;
+- it does not write one either when a person on this computer renewed the
+  membership despite the revocations shown to them. A revocation that was
+  not shown still takes effect.
+
+These are ordinary revocations and nothing on the wire is new. A computer
+that does not apply this rule receives them like any other revocation.
+
 ### Remote admission
 
 When two people cannot meet in front of their screens, the new computer

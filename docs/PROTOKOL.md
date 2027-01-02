@@ -432,6 +432,26 @@ ga je potpisao ključ iz `publicKey`. Od više zahtjeva istog računala
 gleda se zadnji. Novo članstvo izdaje se samo kad članstvo koje vrijedi za
 to ime ima isti ključ.
 
+**Obnova i opoziv koji stigne poslije nje.** Obnova nosi kasniji `issuedAt`
+od opoziva za koji računalo još nije znalo, pa je taj opoziv ne pokriva.
+Računalo s ključem mreže zato pamti, samo za sebe, koje je članstvo ili
+ovlast obnovilo i na što se obnova nastavila. Kad sazna da je to opozvano,
+opozove i svoju obnovu:
+
+- opoziv nosi `issuedAt` obnove, a `opozvanoAt` kad je potpisan, barem
+  sekundu kasnije. Zato ne dira članstvo izdano poslije obnove;
+- uz članstvo opozove i ovlasti tog ključa. Kad je opozvana samo ovlast,
+  opozove samo obnovu ovlasti;
+- ne piše ga kad za taj ključ vrijedi i potvrda koju ovo računalo nije
+  obnovilo, ni kad je takva vrijedila u trenutku obnove. Računalo je tada
+  možda ponovno primljeno, pa odlučuje čovjek;
+- ne piše ga ni kad je čovjek na ovom računalu obnovio članstvo unatoč
+  opozivima koji su mu prikazani. Opoziv koji mu nije prikazan i dalje
+  djeluje.
+
+To su obični opozivi i na žici nema ništa novo. Računalo koje ovo pravilo
+ne provodi primi ih kao i svaki drugi opoziv.
+
 ### Primanje na daljinu
 
 Kad se dva čovjeka ne mogu naći pred zaslonima, novo računalo izradi

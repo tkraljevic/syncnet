@@ -246,8 +246,8 @@ type Service struct {
 	// dva računala s valjanim članstvom pod istim imenom, već zapisana u
 	// dnevnik (javiSukob)
 	javljenSukob sync.Map
-	// javljeniNecitljivi su redovi tablica s nečitljivim vremenom koji su već
-	// u dnevniku (javiNecitljiv)
+	// javljeniNecitljivi su zapisi koji se ne daju pročitati, a već su u
+	// dnevniku (javiPreskocen)
 	javljeniNecitljivi sync.Map
 	// neispravne su version_id verzija iz vlastite knjige koje razmjena ne
 	// šalje (zaSlanje); broj se vidi na ploči. Primljene neispravne su u
@@ -316,7 +316,10 @@ type Service struct {
 	// obnovaTece: obnova uz razmjenu ide u jednoj razmjeni odjednom, a
 	// javljenaObnova pamti zahtjeve čija je neuspjela obnova već u dnevniku
 	// (obnova.go)
-	obnovaTece     sync.Mutex
+	obnovaTece sync.Mutex
+	// opozivObnova: opoziv vlastitih obnova piše se jednom, i kad opoziv
+	// stigne u dvije razmjene odjednom (opozoviSvojeObnove)
+	opozivObnova   sync.Mutex
 	javljenaObnova sync.Map
 	// novaObavijest potakne slanje obavijesti kad nastane događaj s ključem
 	// mreže (kljuc_dogadjaj.go: KadNovaObavijest)
@@ -1344,6 +1347,7 @@ func (s *Service) primiUparenog(ctx context.Context, res *syncnet.PairResult, op
 		return ishodPrijema{razlog: razlog}, err
 	}
 	s.zapamtiUparivanje(ctx, id, res.PeerHost(), res.Peer.Meta["exchange_port"])
+	s.zapamtiPotvrdu(ctx, m.Signature)
 	return ishodPrijema{clanstvo: &m, samoOvdje: samoOvdje}, nil
 }
 

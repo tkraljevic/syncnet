@@ -80,7 +80,7 @@ type Opoziv = syncnet.Opoziv
 
 const stupciOpoziva = `id, vrsta, node_id, public_key, issued_at, opozvano_at, opozvao, potpisnik, potpis`
 
-func scanOpoziv(sc interface{ Scan(...any) error }) (Opoziv, error) {
+func scanOpoziv(sc skener) (Opoziv, error) {
 	var op Opoziv
 	izdano, opozvano := ledger.VrijemeIzBaze{T: &op.IssuedAt}, ledger.VrijemeIzBaze{T: &op.OpozvanoAt}
 	if err := sc.Scan(&op.ID, &op.Vrsta, &op.NodeID, &op.PublicKey, &izdano, &opozvano, &op.Opozvao, &op.Potpisnik, &op.Potpis); err != nil {
@@ -130,7 +130,7 @@ func (s *Service) redoviOpoziva(ctx context.Context, upit string, args ...any) (
 		if !uKnjizi {
 			return nil, n
 		}
-		s.javiNecitljiv(n)
+		s.javiPreskocen(n.tablica, n.id, n)
 	}
 	return out, nil
 }
@@ -143,14 +143,15 @@ func (s *Service) opozivUKnjizi(ctx context.Context, id, uvjet string) (bool, er
 	return slices.ContainsFunc(verzije, func(op Opoziv) bool { return op.ID == id && op.Ispravan() }), err
 }
 
-// zapisiOpoziv potpiše opoziv zadanim ključem, upiše ga i ostavi verziju.
-// Oznaka uključuje sažetak potpisa (razmjena.Opoziv.Oznaka). Redak iste
+// zapisiOpoziv potpiše opoziv zadanim ključem, upiše ga i ostavi verziju:
+// vrijedi za sve izdano do trenutka izdano, a potpisan je u trenutku kad.
+// Oznaka uključuje sažetak potpisa (syncnet.Opoziv.Oznaka). Redak iste
 // oznake se zamijeni, pa je opoziv u tablici točno onaj koji je upravo
 // potpisan.
-func (s *Service) zapisiOpoziv(ctx context.Context, tx *sql.Tx, priv ed25519.PrivateKey, vrsta, nodeID, kljuc string, izdano time.Time) error {
+func (s *Service) zapisiOpoziv(ctx context.Context, tx *sql.Tx, priv ed25519.PrivateKey, vrsta, nodeID, kljuc string, izdano, kad time.Time) error {
 	op := Opoziv{
 		Vrsta: vrsta, NodeID: nodeID, PublicKey: kljuc, IssuedAt: izdano.UTC().Truncate(time.Second),
-		OpozvanoAt: s.sadOpoziva().UTC().Truncate(time.Second), Opozvao: s.node.ID,
+		OpozvanoAt: kad.UTC().Truncate(time.Second), Opozvao: s.node.ID,
 	}.Potpisi(priv)
 	return s.upisiOpoziv(ctx, tx, op)
 }
@@ -205,7 +206,12 @@ func pokrivaju(opozivi []Opoziv, izdano time.Time, ovlasteni ...ed25519.PublicKe
 func (s *Service) opoziviKljuca(ctx context.Context, vrsta, kljuc string) ([]Opoziv, error) {
 	od, do := rasponOznaka(vrsta, kljuc)
 	opozivi, err := s.opoziviURasponu(ctx, od, do)
-	return slices.DeleteFunc(opozivi, func(op Opoziv) bool { return op.Vrsta != vrsta || op.PublicKey != kljuc }), err
+	return samoKljuca(opozivi, vrsta, kljuc), err
+}
+
+// samoKljuca su od zadanih opozivi te vrste i ključa
+func samoKljuca(opozivi []Opoziv, vrsta, kljuc string) []Opoziv {
+	return slices.DeleteFunc(opozivi, func(op Opoziv) bool { return op.Vrsta != vrsta || op.PublicKey != kljuc })
 }
 
 // opoziviURasponu su redovi tablice i opozivi iz svih verzija u knjizi s
@@ -215,9 +221,15 @@ func (s *Service) opoziviURasponu(ctx context.Context, od, do string) ([]Opoziv,
 	if err != nil {
 		return nil, err
 	}
-	uKnjizi, err := sadrzajiVerzija[Opoziv](ctx, s.db, `SELECT payload FROM record_versions WHERE entity = ? AND entity_id >= ? AND entity_id < ?`,
-		EntityOpozivi, od, do)
+	uKnjizi, err := s.opoziviUKnjizi(ctx, od, do)
 	return append(uTablici, uKnjizi...), err
+}
+
+// opoziviUKnjizi su opozivi iz svih verzija u knjizi s oznakom u rasponu
+// [od, do)
+func (s *Service) opoziviUKnjizi(ctx context.Context, od, do string) ([]Opoziv, error) {
+	return sadrzajiVerzija[Opoziv](ctx, s.db, `SELECT payload FROM record_versions WHERE entity = ? AND entity_id >= ? AND entity_id < ?`,
+		EntityOpozivi, od, do)
 }
 
 // rasponOznaka su granice oznaka opoziva te vrste i ključa: od
@@ -297,7 +309,7 @@ func (s *Service) provjeriOvlast(ctx context.Context, networkPub ed25519.PublicK
 
 const stupciOvlasti = `node_id, public_key, network, issued_by, issued_at, expires_at, signature`
 
-func scanOvlast(sc interface{ Scan(...any) error }) (syncnet.Ovlast, error) {
+func scanOvlast(sc skener) (syncnet.Ovlast, error) {
 	var o syncnet.Ovlast
 	izdano, istice := ledger.VrijemeIzBaze{T: &o.IssuedAt}, ledger.VrijemeIzBaze{T: &o.ExpiresAt}
 	if err := sc.Scan(&o.DeviceID, &o.DeviceKey, &o.Network, &o.IssuedBy, &izdano, &istice, &o.Signature); err != nil {
@@ -307,23 +319,18 @@ func scanOvlast(sc interface{ Scan(...any) error }) (syncnet.Ovlast, error) {
 }
 
 func (s *Service) getOvlast(ctx context.Context, nodeID string) (*syncnet.Ovlast, error) {
-	return ovlastIz(ctx, s.db, nodeID)
+	return s.upisanaOvlast(ctx, s.db, nodeID)
 }
 
-// ovlastIz je red ovlasti računala nodeID u bazi ili transakciji q, ili nil.
-// Vremena koja se ne daju pročitati ostanu prazna.
-func ovlastIz(ctx context.Context, q interface {
-	QueryRowContext(context.Context, string, ...any) *sql.Row
-}, nodeID string) (*syncnet.Ovlast, error) {
-	o, err := scanOvlast(q.QueryRowContext(ctx, `SELECT `+stupciOvlasti+` FROM ovlasti WHERE node_id = ?`, nodeID))
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
-	var n *necitljivoVrijeme
-	if err != nil && !errors.As(err, &n) {
+// upisanaOvlast je red ovlasti računala nodeID u bazi ili transakciji q, ili
+// nil. Redak koji se ne da pročitati vrati s onim što je iz njega pročitano,
+// da se može obrisati.
+func (s *Service) upisanaOvlast(ctx context.Context, q Upitnik, nodeID string) (*syncnet.Ovlast, error) {
+	red, necitljiv, err := tablicaOvlasti.redovi(ctx, s, q, `WHERE node_id = ?`, nodeID)
+	if red = append(red, necitljiv...); len(red) == 0 {
 		return nil, err
 	}
-	return &o, nil
+	return &red[0], nil
 }
 
 // saveOvlast upisuje ovlast i ostavlja verziju (ovlasti putuju kao članstva)
@@ -440,8 +447,22 @@ func (s *Service) ovlastZaPrijem(ctx context.Context, sada time.Time) (*syncnet.
 
 // IzdajOvlast daje članu ovlast da prima druge, za ključ iz članstva koje
 // za njega vrijedi (izabranoClanstvo), ne iz reda tablice. Samo nositelj
-// ključa mreže.
+// ključa mreže. Ovo je gumb administratora, pa se pamti da je ovlast dana
+// svjesno (zapamtiPotvrdu).
 func (s *Service) IzdajOvlast(ctx context.Context, nodeID string) (syncnet.Ovlast, error) {
+	o, err := s.ovlastZaClana(ctx, nodeID)
+	if err != nil {
+		return o, err
+	}
+	if err := s.saveOvlast(ctx, o); err != nil {
+		return o, err
+	}
+	s.zapamtiPotvrdu(ctx, o.Signature)
+	return o, nil
+}
+
+// ovlastZaClana je nova ovlast za primanje člana nodeID, još neupisana
+func (s *Service) ovlastZaClana(ctx context.Context, nodeID string) (syncnet.Ovlast, error) {
 	s.mu.Lock()
 	network := s.network
 	s.mu.Unlock()
@@ -459,11 +480,7 @@ func (s *Service) IzdajOvlast(ctx context.Context, nodeID string) (syncnet.Ovlas
 		return syncnet.Ovlast{}, err
 	}
 	kljuc, _ := syncnet.ParsePublicKey(m.DeviceKey) // izabrano vrijedi, pa se ključ da pročitati
-	o, err := s.novaOvlast(ctx, *network, nodeID, kljuc)
-	if err != nil {
-		return syncnet.Ovlast{}, err
-	}
-	return o, s.saveOvlast(ctx, o)
+	return s.novaOvlast(ctx, *network, nodeID, kljuc)
 }
 
 // OpozoviOvlast oduzima članu ovlast za primanje. Sva članstva koja je
@@ -484,13 +501,13 @@ func (s *Service) OpozoviOvlast(ctx context.Context, nodeID string) ([]string, e
 	if len(ovlasti) == 0 {
 		return nil, fmt.Errorf("čvor %s nema ovlast za primanje", nodeID)
 	}
-	kljucevi := kljuceviZaOpoziv(nil, ovlasti)
+	kljucevi, sada := kljuceviZaOpoziv(nil, ovlasti), s.sadOpoziva()
 	pogodjeni, err := s.primljeniKljucevima(ctx, kljucevi)
 	if err != nil {
 		return nil, err
 	}
 	if err := s.uTransakciji(ctx, func(tx *sql.Tx) error {
-		return s.opozoviOvlastiTx(ctx, tx, nodeID, kljucevi, ovlasti, network.Private())
+		return s.opozoviOvlastiTx(ctx, tx, nodeID, kljucevi, ovlasti, network.Private(), sada)
 	}); err != nil {
 		return nil, err
 	}
@@ -515,15 +532,22 @@ func (s *Service) vazeceOvlasti(ctx context.Context, koje func(syncnet.Ovlast) b
 	if network == nil {
 		return nil, errNemaMreze
 	}
+	sve, err := s.poznateOvlasti(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return s.valjaneOvlasti(ctx, network.Public, sve, koje), nil
+}
+
+// poznateOvlasti su ovlasti iz svih verzija u knjizi, redom nastanka, pa
+// redovi tablice, bez ikakve provjere
+func (s *Service) poznateOvlasti(ctx context.Context) ([]syncnet.Ovlast, error) {
 	sve, err := sadrzajiVerzija[syncnet.Ovlast](ctx, s.db, `SELECT payload FROM record_versions WHERE entity = ? ORDER BY version_id`, EntityOvlasti)
 	if err != nil {
 		return nil, err
 	}
 	redovi, err := s.sveOvlasti(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return s.valjaneOvlasti(ctx, network.Public, append(sve, redovi...), koje), nil
+	return append(sve, redovi...), err
 }
 
 // valjaneOvlasti su od zadanih ovlasti one za koje vrijedi koje i koje
@@ -562,26 +586,27 @@ func kljuceviZaOpoziv(clanstva []syncnet.Membership, ovlasti []syncnet.Ovlast) [
 }
 
 // opozoviOvlastiTx ključem mreže (mrezni) opoziva ovlasti za primanje
-// zadanih ključeva. Opoziv nosi trenutak „sada”, a kad je neka poznata
+// zadanih ključeva. Opoziv nosi trenutak sada, a kad je neka poznata
 // ovlast izdana kasnije (sat računala koje ju je izdalo ide naprijed),
 // trenutak te ovlasti (trenutakOpoziva). Tako vrijedi za svaku ovlast tih
 // ključeva izdanu do sada, i za onu koju ovaj čvor ne zna. Ovlast računala
 // nodeID miče s površine i arhivira.
-func (s *Service) opozoviOvlastiTx(ctx context.Context, tx *sql.Tx, nodeID string, kljucevi []string, ovlasti []syncnet.Ovlast, mrezni ed25519.PrivateKey) error {
+func (s *Service) opozoviOvlastiTx(ctx context.Context, tx *sql.Tx, nodeID string, kljucevi []string, ovlasti []syncnet.Ovlast, mrezni ed25519.PrivateKey, sada time.Time) error {
 	if err := s.makniOvlast(ctx, tx, nodeID, ovlasti); err != nil {
 		return err
 	}
-	izdano := trenutakOpoziva(s.sadOpoziva(), ovlasti)
+	izdano := trenutakOpoziva(sada, ovlasti)
 	for _, k := range kljucevi {
-		if err := s.zapisiOpoziv(ctx, tx, mrezni, OpozivOvlasti, nodeID, k, izdano); err != nil {
+		if err := s.zapisiOpoziv(ctx, tx, mrezni, OpozivOvlasti, nodeID, k, izdano, sada); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// sadOpoziva je „sada” koje nosi opoziv: trenutak opoziva članstva i ovlasti
-// (zaOpozivClana, opozoviOvlastiTx) i trenutak potpisa (zapisiOpoziv)
+// sadOpoziva je „sada” koje nosi opoziv. Opoziv koji zada administrator čita
+// ga jednom, pa su trenutak do kojeg vrijedi i trenutak potpisa isti i kad
+// upis čeka bazu.
 func (s *Service) sadOpoziva() time.Time {
 	if s.satOpoziva != nil {
 		return s.satOpoziva()
@@ -604,7 +629,7 @@ func trenutakOpoziva(sada time.Time, ovlasti []syncnet.Ovlast) time.Time {
 // knjizi: s valjanom ovlašću kad je ovaj čvor zna, inače s onim što je u
 // redu stajalo. Bez reda i bez poznate ovlasti nema što maknuti.
 func (s *Service) makniOvlast(ctx context.Context, tx *sql.Tx, nodeID string, ovlasti []syncnet.Ovlast) error {
-	zadnja, err := ovlastZaSpomenik(ctx, tx, nodeID, ovlasti)
+	zadnja, err := s.ovlastZaSpomenik(ctx, tx, nodeID, ovlasti)
 	if err != nil || zadnja == nil {
 		return err
 	}
@@ -617,11 +642,11 @@ func (s *Service) makniOvlast(ctx context.Context, tx *sql.Tx, nodeID string, ov
 
 // ovlastZaSpomenik je sadržaj spomenika ovlasti računala nodeID: zadnja
 // valjana ovlast, ili red tablice kad valjane nema; nil kad nema ni reda
-func ovlastZaSpomenik(ctx context.Context, tx *sql.Tx, nodeID string, ovlasti []syncnet.Ovlast) (*syncnet.Ovlast, error) {
+func (s *Service) ovlastZaSpomenik(ctx context.Context, tx *sql.Tx, nodeID string, ovlasti []syncnet.Ovlast) (*syncnet.Ovlast, error) {
 	if len(ovlasti) > 0 {
 		return &ovlasti[len(ovlasti)-1], nil
 	}
-	return ovlastIz(ctx, tx, nodeID)
+	return s.upisanaOvlast(ctx, tx, nodeID)
 }
 
 // Primatelj je član s ovlašću za primanje, za prikaz
@@ -657,26 +682,11 @@ func (s *Service) ListOvlasti(ctx context.Context) ([]Primatelj, error) {
 }
 
 // sveOvlasti su redovi tablice ovlasti; čitaju se do kraja prije ocjene,
-// jer ocjena čita opozive iz iste baze. Redak s vremenom koje se ne da
-// pročitati preskoči (javiNecitljiv).
+// jer ocjena čita opozive iz iste baze. Redak koji se ne da pročitati
+// preskoči se (tablicaPotvrda).
 func (s *Service) sveOvlasti(ctx context.Context) ([]syncnet.Ovlast, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+stupciOvlasti+` FROM ovlasti ORDER BY node_id`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var ovlasti []syncnet.Ovlast
-	for rows.Next() {
-		o, err := scanOvlast(rows)
-		if s.javiNecitljiv(err) {
-			continue
-		}
-		if err != nil {
-			return nil, err
-		}
-		ovlasti = append(ovlasti, o)
-	}
-	return ovlasti, rows.Err()
+	ovlasti, _, err := tablicaOvlasti.redovi(ctx, s, s.db, `ORDER BY node_id`)
+	return ovlasti, err
 }
 
 // trusted je provjera na vratima razmjene: ključ mora imati važeću,

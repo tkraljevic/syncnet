@@ -176,3 +176,17 @@ func primateljBezObnove(t *testing.T, a *Service, id string, clanstvoDo, ovlastD
 	}
 	return p, o, mp
 }
+
+// oznakaZaVrijeme je ispravna oznaka verzije (UUIDv7) s tim vremenom
+func oznakaZaVrijeme(t *testing.T, kad time.Time) string {
+	t.Helper()
+	id, err := uuid.NewV7()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ms := kad.UnixMilli()
+	for i := range 6 {
+		id[i] = byte(ms >> (40 - 8*i))
+	}
+	return id.String()
+}

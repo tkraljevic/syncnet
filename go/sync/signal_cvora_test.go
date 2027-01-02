@@ -90,16 +90,16 @@ func pokvarenKljucCvora(t *testing.T) []byte {
 // netko prati
 func TestNakonClanstva(t *testing.T) {
 	s := rubniCvor(t, "cvor-a")
-	s.nakonClanstva([]ledger.Version{{Entity: EntityMemberships}}) // nitko ne prati
+	s.nakonClanstva(ctxRub, []ledger.Version{{Entity: EntityMemberships}}) // nitko ne prati
 	puta := 0
 	f := func() { puta++ }
 	s.promjenaClanstva.Store(&f)
-	s.nakonClanstva([]ledger.Version{{Entity: EntityPeers}})
+	s.nakonClanstva(ctxRub, []ledger.Version{{Entity: EntityPeers}})
 	if puta != 0 {
 		t.Error("javljeno za zapis čvora")
 	}
 	for _, e := range clanstvoIOvlasti {
-		s.nakonClanstva([]ledger.Version{{Entity: EntityPeers}, {Entity: e}})
+		s.nakonClanstva(ctxRub, []ledger.Version{{Entity: EntityPeers}, {Entity: e}})
 	}
 	if puta != len(clanstvoIOvlasti) {
 		t.Errorf("javljeno %d puta", puta)
