@@ -23,6 +23,10 @@ English: [CHANGELOG.en.md](CHANGELOG.en.md)
 - Brisanje kanala više ne vraća stari sadržaj zapisa koji je drugo računalo
   obrisalo pa ponovno upisalo. Zapis ostaje obrisan, a pregled prije brisanja
   broji ga među one koji nestaju.
+- Sažimanje knjige više ne zaustavlja druge upise dok traje. Verzije se brišu
+  u kratkim paketima, a što se u međuvremenu promijenilo gleda se ponovno.
+  Aplikacija koja uz sažimanje i sama nešto čita može popis složiti u svojoj
+  transakciji (`PopisSazimljivih`, `ObrisiVerzijeUPaketima`).
 - **Aplikacija mora dodati dvije lokalne tablice** prije nadogradnje, inače
   obnova članstva ne uspije. Ne idu u knjigu ni u razmjenu:
 

@@ -217,8 +217,7 @@ func TestOpozivNeNosiDatumIzBuducnosti(t *testing.T) {
 // Ponovni prijem ključem mreže nosi trenutak iza zadnjeg opoziva članstva
 // tog ključa koji ga pokriva, i kad sat ovog računala kasni; opoziv s
 // drugim potpisom trenutak ne pomiče. Primatelj opozvani ključ ne prima
-// ponovno, a članstvo koje mu potpiše i s trenutkom iza opoziva ne vrijedi
-// .
+// ponovno, a članstvo koje mu potpiše i s trenutkom iza opoziva ne vrijedi.
 func TestPonovniPrijemIzaOpoziva(t *testing.T) {
 	a := rubnaMreza(t, "cvor-a")
 	b := rubniCvor(t, "ured-b")

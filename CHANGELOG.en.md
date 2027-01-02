@@ -26,6 +26,10 @@ Hrvatski: [CHANGELOG.md](CHANGELOG.md)
 - Deleting a channel no longer brings back the old content of a record that
   another computer deleted and then wrote again. The record stays deleted, and
   the preview counts it among those that disappear.
+- Compacting the ledger no longer blocks other writes while it runs. Versions
+  are deleted in short batches, and whatever changed in the meantime is checked
+  again. An application that also reads something for compaction can build the
+  list in its own transaction (`PopisSazimljivih`, `ObrisiVerzijeUPaketima`).
 - **The application must add two local tables** before upgrading, otherwise
   membership renewal fails. They go neither into the ledger nor into the
   exchange:
