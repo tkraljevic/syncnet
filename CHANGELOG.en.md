@@ -23,6 +23,9 @@ Hrvatski: [CHANGELOG.md](CHANGELOG.md)
   `ErrNeprikazanOpoziv` and issues nothing.
 - An unreadable membership or authorization record no longer stops the others
   from being read. It is not valid, and the exchange status reports it.
+- Deleting a channel no longer brings back the old content of a record that
+  another computer deleted and then wrote again. The record stays deleted, and
+  the preview counts it among those that disappear.
 - **The application must add two local tables** before upgrading, otherwise
   membership renewal fails. They go neither into the ledger nor into the
   exchange:

@@ -133,6 +133,7 @@ func (s *Service) koraciZaKanal(ctx context.Context, kanal string) (KoraciKanala
 // zadnja, jer korak smije svoje retke naći po verziji u knjizi.
 func (s *Service) brisanjeUBazi(ctx context.Context, tx *sql.Tx, b *Brisanje, koraci KoraciKanala, drugiKljuc, obrisi bool) (vlastitoKanala, error) {
 	args := koraci.ArgumentiZa(b.Kanal, s.rec.Cvor())
+	ostajeU := map[string]int{}
 	for _, k := range koraci.Koraci {
 		obrisano, ostaje, err := k.izvedi(ctx, tx, args, obrisi)
 		if err != nil {
@@ -140,10 +141,16 @@ func (s *Service) brisanjeUBazi(ctx context.Context, tx *sql.Tx, b *Brisanje, ko
 		}
 		b.Zapisa += obrisano
 		b.OstajeZapisa += ostaje
+		ostajeU[k.Tablica] += ostaje
 	}
 	vlastito, err := s.vlastitoUKnjizi(ctx, tx, b.Kanal, drugiKljuc, obrisi)
 	if err != nil {
 		return vlastitoKanala{}, err
+	}
+	for entitet, n := range vlastito.nestaju {
+		n = min(n, ostajeU[entitet]) // obnova vlastitih makne ih s površine
+		b.Zapisa += n
+		b.OstajeZapisa -= n
 	}
 	b.VracaSeZapisa = vlastito.vracaSe
 	if b.Nepregledanih, err = s.rec.NepregledanihUKanalu(ctx, tx, b.Kanal); err != nil {
@@ -151,7 +158,7 @@ func (s *Service) brisanjeUBazi(ctx context.Context, tx *sql.Tx, b *Brisanje, ko
 	}
 	b.Verzija, b.OstajeVerzija, err = s.rec.PurgeChannel(ctx, tx, b.Kanal, obrisi)
 	if !obrisi {
-		b.OstajeVerzija += len(vlastito.spomenici) // još nisu upisani
+		b.OstajeVerzija += len(vlastito.spomenici) + vlastito.drugih // još nisu upisani
 	}
 	return vlastito, errors.Join(err, obrisiRupeKanala(ctx, tx, b.Kanal, s.rec.Cvor(), obrisi))
 }
@@ -163,12 +170,17 @@ type zapisKnjige struct{ entitet, id string }
 // dira: spomenici su oni koji dobivaju vlastiti spomenik, a obnova oni koje
 // nakon brisanja treba vratiti iz knjige (UpitObnove). vracaSe je broj onih
 // kojima tuđe brisanje ode bez vlastitog spomenika. stari su upisani
-// spomenici zapisa bez potpisa, za dnevnik.
+// spomenici zapisa bez potpisa, za dnevnik. nestaju je broj zapisa po
+// entitetu koji su prije brisanja živi, a zbog vlastitog spomenika ne ostaju.
+// drugih je broj vlastitih spomenika uz koje zapis ostaje živ
+// (brisanje_ranije_obrisanog.go).
 type vlastitoKanala struct {
 	spomenici map[zapisKnjige]bool
+	nestaju   map[string]int
 	obnova    []zapisKnjige
 	stari     []zapisKnjige
 	vracaSe   int
+	drugih    int
 }
 
 // zapamtiStari zapiše za dnevnik zapis čiji spomenik ima sadržaj verzije bez
@@ -196,10 +208,16 @@ var tudjiSpomeniciVlastitih = `SELECT z.entity, z.entity_id, z.version_id FROM r
 // kanala: vlastita, ili tuđa iz drugog kanala. Granice oznake iste su kao u
 // tudjiSpomeniciVlastitih, da vlastiti spomenik ne dođe iza verzije iz
 // budućnosti: razmjena ga ne bi primila, a zapis se više ne bi dao urediti.
-var zadnjaKojaOstaje = `SELECT version_id, archived FROM record_versions
+var zadnjaKojaOstaje = upitKojaOstaje("")
+
+// upitKojaOstaje je upit za zadnju verziju zapisa koja ostaje nakon brisanja
+// kanala, uz dodatni uvjet
+func upitKojaOstaje(uvjet string) string {
+	return `SELECT version_id, archived FROM record_versions
 	WHERE entity = @entitet AND entity_id = @id AND (+node_id = @cvor OR +channel <> @kanal)
-	  AND version_id GLOB @oblik AND version_id <= @najvisa AND ` + ledger.UvjetVremena("created_at") + `
+	  AND version_id GLOB @oblik AND version_id <= @najvisa AND ` + ledger.UvjetVremena("created_at") + uvjet + `
 	ORDER BY version_id DESC LIMIT 1`
+}
 
 // vlastitoUKnjizi priprema knjigu za brisanje tuđih verzija kanala. Zapis
 // nastao ovdje koji je drugi čvor obrisao dobiva vlastiti spomenik u istom
@@ -213,13 +231,16 @@ var zadnjaKojaOstaje = `SELECT version_id, archived FROM record_versions
 // pod istom oznakom. Kad je zadnja verzija koja ostaje već brisanje, zapis
 // je i bez spomenika obrisan, pa se ne piše još jedan.
 //
+// Iza tuđeg brisanja pod istom oznakom može stajati novija verzija. I tada
+// nastaje vlastiti spomenik, po pravilima iz brisanje_ranije_obrisanog.go.
+//
 // Uz obrisi=false spomenici se samo nabroje. Uz obrisi=true upišu se i
 // vraćaju se zapisi koje nakon brisanja treba vratiti iz knjige.
 func (s *Service) vlastitoUKnjizi(ctx context.Context, tx *sql.Tx, kanal string, drugiKljuc, obrisi bool) (vlastitoKanala, error) {
 	args := []any{sql.Named("kanal", kanal), sql.Named("cvor", s.rec.Cvor())}
 	oblik, najvisa := ledger.OznakeGranice(ledger.Sada())
 	uGranicama := append(slices.Clone(args), sql.Named("oblik", oblik), sql.Named("najvisa", najvisa))
-	v := vlastitoKanala{spomenici: map[zapisKnjige]bool{}}
+	v := vlastitoKanala{spomenici: map[zapisKnjige]bool{}, nestaju: map[string]int{}}
 	tudji, err := citajZapise(ctx, tx, tudjiSpomeniciVlastitih, uGranicama, true)
 	if err != nil {
 		return v, err
@@ -228,6 +249,9 @@ func (s *Service) vlastitoUKnjizi(ctx context.Context, tx *sql.Tx, kanal string,
 		if err := s.ostaviObrisano(ctx, tx, &v, z, kanal, uGranicama, drugiKljuc, obrisi); err != nil {
 			return v, err
 		}
+	}
+	if err := s.ponoviRanija(ctx, tx, &v, tudji, brisanjeKanalaU{kanal, uGranicama, drugiKljuc, obrisi}); err != nil {
+		return v, err
 	}
 	if !obrisi {
 		return v, nil
@@ -284,10 +308,11 @@ func (v *vlastitoKanala) trebaSpomenik(z zapisKnjige, sp vlastitiSpomenik, err e
 // vlastitiSpomenik je ono što spomenikZa kaže o zapisu koji je obrisao drugi
 // čvor. Uz prazan sadržaj spomenik se ne piše. stara: verzija iz koje je
 // sadržaj nema potpis. vracen: zapis je nakon tuđeg brisanja ovdje vraćen, pa
-// ostaje živ.
+// ostaje živ. djelomicni: spomenik pokriva samo dio sadržaja napisanog ovdje,
+// pa zapis na površini možda ostaje živ.
 type vlastitiSpomenik struct {
-	sadrzaj       json.RawMessage
-	stara, vracen bool
+	sadrzaj                   json.RawMessage
+	stara, vracen, djelomicni bool
 }
 
 // spomenikZa vraća sadržaj vlastitog spomenika za zapis koji je obrisao
@@ -332,6 +357,7 @@ func (s *Service) spomenikIz(ctx context.Context, tx *sql.Tx, tudji zapisVerzija
 		return vlastitiSpomenik{}, fmt.Errorf("spomenik zapisa %.80q/%.80q: %w", tudji.entitet, tudji.id, err)
 	}
 	sp.stara = syncnet.Nepotpisana(nasa.Potpis, nasa.KljucAutora)
+	sp.djelomicni = len(sp.sadrzaj) > 0 && !istiSadrzaj(sp.sadrzaj, nasa.Payload)
 	return sp, nil
 }
 

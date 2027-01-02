@@ -20,6 +20,9 @@ English: [CHANGELOG.en.md](CHANGELOG.en.md)
   opoziv koji nije prikazan, vraća `ErrNeprikazanOpoziv` i ne izdaje ništa.
 - Nečitljiv zapis članstva ili ovlasti više ne zaustavlja čitanje ostalih.
   Ne vrijedi, a stanje razmjene ga prijavi.
+- Brisanje kanala više ne vraća stari sadržaj zapisa koji je drugo računalo
+  obrisalo pa ponovno upisalo. Zapis ostaje obrisan, a pregled prije brisanja
+  broji ga među one koji nestaju.
 - **Aplikacija mora dodati dvije lokalne tablice** prije nadogradnje, inače
   obnova članstva ne uspije. Ne idu u knjigu ni u razmjenu:
 
