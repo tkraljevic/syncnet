@@ -28,9 +28,10 @@ prenesene izmjene do goCOP-a `v0.0.101-alfa`.
 
 Paket `sync` ne stvara tablice koje koristi, nego ih mora stvoriti
 aplikacija. Kad neko izdanje traži novu tablicu, piše u
-[CHANGELOG.md](../CHANGELOG.md). Testovima ih daje `internal/ispitnabaza`. S `-race` ti testovi
-traju nekoliko minuta, pa je u naredbi niže rok dulji od zadanih deset. Dio
-testova ostao je u goCOP-u; popis i ono što time ostaje bez pokrića su u
+[CHANGELOG.md](../CHANGELOG.md). Testovima ih daje `internal/ispitnabaza`.
+S `-race` ti testovi na opterećenom računalu traju i oko 20 minuta, pa je u
+naredbi niže rok 45 minuta. Dio testova ostao je u goCOP-u; popis i ono što
+time ostaje bez pokrića su u
 [IZOSTAVLJENI-TESTOVI.md](IZOSTAVLJENI-TESTOVI.md).
 
 ## Testovi
@@ -39,7 +40,7 @@ testova ostao je u goCOP-u; popis i ono što time ostaje bez pokrića su u
 cd go
 go build ./...
 go vet ./...
-go test -race -timeout 20m ./...
+go test -race -timeout 45m ./...
 ```
 
 Testovi vektora čitaju `vektori-zice.json`, `vektori-knjige.json`,

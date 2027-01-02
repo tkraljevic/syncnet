@@ -27,9 +27,38 @@ English: [CHANGELOG.en.md](CHANGELOG.en.md)
   u kratkim paketima, a što se u međuvremenu promijenilo gleda se ponovno.
   Aplikacija koja uz sažimanje i sama nešto čita može popis složiti u svojoj
   transakciji (`PopisSazimljivih`, `ObrisiVerzijeUPaketima`).
-- Novo upozorenje `upisi_ne_stizu`: druga računala već imaju zapise ovog
-  računala s vremenom znatno ispred njegova sata, pa nove upise neće zatražiti
-  dok sat to vrijeme ne sustigne. Pravilo razmjene ostaje isto.
+- **Aplikacija mora dodati rečenice za 11 novih vrsta upozorenja** u stanju
+  razmjene. Sva osim `clanstva_necitljiva` nose broj računala i do pet imena.
+
+  Najvažnije je `clan_nakon_opoziva`: računalo je opozvano, a još ulazi u
+  mrežu, jer mu vrijedi članstvo izdano ključem mreže. Bez te rečenice
+  administrator to ne vidi. Ako računalo ne smije ostati, treba ga ponovno
+  opozvati, a ako smije, potvrditi obnovom članstva.
+
+  Ostala:
+
+  - `ovlast_nakon_opoziva`: računalu uz opoziv još vrijedi ovlast za primanje.
+  - `primanje_opozvano`: računalo je ovdje ponovno primljeno, ali je opoziv s
+    drugog računala s ključem mreže pokrio i to. Treba ga primiti još jednom.
+  - `dana_ovlast_opozvana`: isto, za ovlast za primanje danu ovdje.
+  - `opozvani_ostao`: računalo koje je opozvano ovdje, bez ključa mreže, i
+    dalje je član. Može ga opozvati samo računalo s ključem mreže.
+  - `clanstva_necitljiva`: popis članstava ne da se pročitati, pa se ne zna
+    tko je član.
+  - `potvrda_necitljiva`: članstvo ili ovlast iz knjige ne da se pročitati i
+    ne vrijedi.
+  - `redak_necitljiv`: isto, za članstvo ili ovlast iz tablice na ovom
+    računalu.
+  - `opoziv_ne_vrijedi`: opoziv iz knjige ne da se pročitati, pa ne opoziva
+    nikoga.
+  - `opoziv_zatvara`: opoziv iz tablice na ovom računalu ne da se pročitati,
+    pa računalo na koje se odnosi ovdje nema pristup.
+  - `upisi_ne_stizu`: druga računala već imaju zapise ovog računala s vremenom
+    znatno ispred njegova sata, pa nove upise neće zatražiti dok sat to vrijeme
+    ne sustigne. Pravilo razmjene ostaje isto.
+- Novi razlog zašto članstvo ne vrijedi, `clanstvo_necitljivo`: članstvo se ne
+  da pročitati, pa se ne zna je li računalo član. I za njega rečenicu piše
+  aplikacija.
 - Uparivanje i kasno učitana potvrda primanja više ne vraćaju svima staru
   adresu ili naziv računala. Što se iz njih zna ostaje na ovom računalu, za
   prvo spajanje, a u knjigu ide tek nakon razmjene, kao dopuna onoga što

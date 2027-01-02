@@ -201,7 +201,7 @@ func TestOpozivNeNosiDatumIzBuducnosti(t *testing.T) {
 		t.Errorf("ponovni prijem nakon opoziva: %v", err)
 	}
 
-	d := rubniCvor(t, "laptop-darda")
+	d := rubniCvor(t, "laptop-z")
 	unaprijed := clanstvoPrimateljaOd(t, p, op, d.node.ID, d.javni(), time.Now().Add(30*time.Minute))
 	if err := a.saveMembership(ctxRub, unaprijed); err != nil {
 		t.Fatal(err)

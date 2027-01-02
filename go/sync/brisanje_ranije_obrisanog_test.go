@@ -168,9 +168,6 @@ func TestVlastitiSpomenikNePrestigneNovijuVerziju(t *testing.T) {
 	}
 }
 
-// Drugo računalo obrisalo je roditelja, a dijete je napisano ovdje. Brisanje
-// kanala čuva spomenik roditelja samo dok ovdje ostaje živo dijete, a o
-
 // Slučajni nizovi upisa i brisanja s dva računala, više zapisa odjednom i
 // često u istoj milisekundi. Nakon brisanja kanala:
 //   - zapis je živ samo kad je zadnji upis odavde stoji iza svakog tuđeg
