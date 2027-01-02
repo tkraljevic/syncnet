@@ -79,6 +79,7 @@ type syncOutcome struct {
 	// neočišćena; čisti ih zapamtiZnanje
 	dodatno []syncnet.PoljeZnanja
 	sat     razlikaSata // koliko se satovi dvaju računala razlikuju
+	naseDo  time.Time   // dokle drugi čvor ima zapise ovog računala
 	took    time.Duration
 	err     error
 	// dolazna: razmjenu je započeo drugi čvor, pa je njegova adresa veze
@@ -104,7 +105,7 @@ type syncOutcome struct {
 func ishodRazmjene(applied, sent int, theirs frontierMsg, prednost, uloge []string, took time.Duration, err error) syncOutcome {
 	return syncOutcome{applied: applied, sent: sent, frontier: granicaZaPamcenje(theirs.Frontier),
 		program: skrati(theirs.Program, najduljiProgram), gradnja: skrati(theirs.Gradnja, najduljiProgram),
-		tailscale: theirs.tailscale, znanje: theirs.Znanje.OciscenoUz(prednost, uloge), dodatno: theirs.Dodatno, sat: theirs.razlikaSata, took: took, err: err}
+		tailscale: theirs.tailscale, znanje: theirs.Znanje.OciscenoUz(prednost, uloge), dodatno: theirs.Dodatno, sat: theirs.razlikaSata, naseDo: theirs.naseDo, took: took, err: err}
 }
 
 // recordSyncState upisuje ishod razmjene u lokalno stanje
@@ -541,6 +542,7 @@ func (s *Service) Status(ctx context.Context, lan bool) (*Status, error) {
 	st.Upozorenja = append(st.Upozorenja, s.upozorenjaNecitljivih(ctx)...)
 	st.Upozorenja = append(st.Upozorenja, s.upozorenjeNeispravnih()...)
 	st.Upozorenja = append(st.Upozorenja, s.upozorenjaSata(st, now)...)
+	st.Upozorenja = append(st.Upozorenja, s.upozorenjeNasihIspred(st, s.satUpisa())...)
 	st.Upozorenja = append(st.Upozorenja, s.upozorenjaRokova(ctx, clanovi)...)
 	st.Upozorenja = append(st.Upozorenja, s.upozorenjaKljucaMreze(ctx)...)
 	st.Upozorenja = append(st.Upozorenja, s.upozorenjaOpozivaPrimatelja(ctx)...)

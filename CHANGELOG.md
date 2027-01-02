@@ -27,6 +27,9 @@ English: [CHANGELOG.en.md](CHANGELOG.en.md)
   u kratkim paketima, a što se u međuvremenu promijenilo gleda se ponovno.
   Aplikacija koja uz sažimanje i sama nešto čita može popis složiti u svojoj
   transakciji (`PopisSazimljivih`, `ObrisiVerzijeUPaketima`).
+- Novo upozorenje `upisi_ne_stizu`: druga računala već imaju zapise ovog
+  računala s vremenom znatno ispred njegova sata, pa nove upise neće zatražiti
+  dok sat to vrijeme ne sustigne. Pravilo razmjene ostaje isto.
 - **Aplikacija mora dodati dvije lokalne tablice** prije nadogradnje, inače
   obnova članstva ne uspije. Ne idu u knjigu ni u razmjenu:
 

@@ -73,6 +73,10 @@ const (
 	// satovi se slažu, a program na računalu Racunalo (prazno: na ovom) još
 	// piše po vremenu prije ispravka sata: treba ga ponovno pokrenuti
 	UpozorenjeStariSat VrstaUpozorenja = "stari_sat"
+	// računala koja već imaju zapise ovog računala s vremenom do Do, znatno
+	// ispred njegova sata, pa nove upise neće zatražiti: najviše pet (Imena)
+	// od njih Broj (upisi_ispod_granice.go)
+	UpozorenjeUpisiNeStizu VrstaUpozorenja = "upisi_ne_stizu"
 	// kvarovi razmjene koji se sami ne poprave (KvaroviRazmjene): poznato
 	// računalo (Racunalo) zove ovo, a ovdje nije član mreže; promjene s
 	// krivim potpisom autora od računala (Racunalo; prazno: uvezena

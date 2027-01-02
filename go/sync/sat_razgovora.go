@@ -67,8 +67,12 @@ func (s *Service) mojSat() time.Time {
 }
 
 // zapamtiSat pamti razliku satova iz razgovora s računalom; kad je granica
-// stigla bez vremena, prijašnju zaboravi
+// stigla bez vremena, prijašnju zaboravi. Uz granicu pamti i dokle računalo
+// ima zapise ovog računala (upisi_ispod_granice.go).
 func (s *Service) zapamtiSat(racunalo string, o syncOutcome) {
+	if granicaStigla(o) {
+		s.zapamtiNaseKod(racunalo, o.naseDo)
+	}
 	if o.sat.poznata || granicaStigla(o) {
 		s.satiDrugih.zapamtiRazliku(racunalo, o.sat, time.Now())
 	}

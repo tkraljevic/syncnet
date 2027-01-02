@@ -1522,6 +1522,9 @@ type frontierMsg struct {
 	otisak string
 	// razlikaSata je izmjerena kad je granica stigla; ne putuje
 	razlikaSata razlikaSata
+	// naseDo je dokle druga strana ima zapise ovog računala (zadnjaOd), iz
+	// njezine granice; ne putuje
+	naseDo time.Time
 }
 
 type deltaMsg struct {

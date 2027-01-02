@@ -30,6 +30,9 @@ Hrvatski: [CHANGELOG.md](CHANGELOG.md)
   are deleted in short batches, and whatever changed in the meantime is checked
   again. An application that also reads something for compaction can build the
   list in its own transaction (`PopisSazimljivih`, `ObrisiVerzijeUPaketima`).
+- New warning `upisi_ne_stizu`: other computers already hold records of this
+  computer dated well ahead of its clock, so they will not request new writes
+  until the clock catches up. The exchange rule stays the same.
 - **The application must add two local tables** before upgrading, otherwise
   membership renewal fails. They go neither into the ledger nor into the
   exchange:

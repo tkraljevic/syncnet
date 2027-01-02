@@ -92,12 +92,14 @@ func (s *Service) zabiljeziKasne(put string, kasne kasneVerzije) {
 }
 
 // satiDrugih su autori čije su verzije stigle s vremenom predaleko ispred
-// sata ovog računala, uz vrijeme kad je stigla zadnja, i razlike satova iz
-// razgovora (sat_razgovora.go), po računalu
+// sata ovog računala, uz vrijeme kad je stigla zadnja, i po računalu razlike
+// satova iz razgovora (sat_razgovora.go) i dokle ono ima zapise ovog računala
+// (upisi_ispod_granice.go)
 type satiDrugih struct {
 	mu      sync.Mutex
 	kad     map[string]time.Time
 	razlike map[string]izmjerenaRazlika
+	nase    map[string]time.Time
 }
 
 // zapamti zabilježi autora; stare zapise usput izbaci, a novog autora ne
