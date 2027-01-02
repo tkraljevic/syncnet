@@ -298,6 +298,7 @@ func (s *Service) PrimiZahtjev(ctx context.Context, raw []byte, kod string, sOvl
 	if err := s.upisiPrimljenog(ctx, m, ovlast); err != nil {
 		return nil, err
 	}
+	s.zapamtiPrimljenog(ctx, m, ovlast)
 	p := Potvrda{
 		V: verzijaPotvrde, Mreza: network.Name, KljucMreze: syncnet.PublicKeyString(network.Public),
 		Clanstvo: m, Ovlast: ovlast, Izdao: s.node.ID, Izdano: time.Now().UTC().Truncate(time.Second),
@@ -345,6 +346,14 @@ func (s *Service) ovlastAkoJeTrazena(ctx context.Context, network syncnet.Networ
 		return nil, err
 	}
 	return &o, nil
+}
+
+// zapamtiPrimljenog zapamti svjesno primanje na daljinu, i ovlast ako je dana
+func (s *Service) zapamtiPrimljenog(ctx context.Context, m syncnet.Membership, o *syncnet.Ovlast) {
+	s.zapamtiPotvrdu(ctx, m.Signature)
+	if o != nil {
+		s.zapamtiPotvrdu(ctx, o.Signature)
+	}
 }
 
 // upisiPrimljenog upisuje članstvo primljenog čvora i, ako je dana, ovlast,
@@ -576,7 +585,7 @@ func (s *Service) upisiCvorIzPotvrde(ctx context.Context, mrezni ed25519.PublicK
 	}
 	peer := c.Peer
 	peer.LastSeen, peer.LastSync, peer.LastSyncNote, peer.CreatedAt = nil, nil, "", time.Time{}
-	samoOvdje, err = s.upisiCvorPrijema(ctx, peer.NodeID, func(postojeci *Peer) (*Peer, error) {
+	samoOvdje, err = s.upisiCvorPrijema(ctx, peer.NodeID, false, func(postojeci *Peer) (*Peer, error) {
 		if postojeci != nil {
 			peer.Name = cmp.Or(peer.Name, postojeci.Name) // primatelj na starijem programu zna poslati prazan
 			peer.Addresses = dedupe(append(postojeci.Addresses, peer.Addresses...))

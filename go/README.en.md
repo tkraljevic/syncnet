@@ -29,9 +29,11 @@ changes, up to goCOP `v0.0.101-alfa`, were carried over afterwards.
 | `internal/adresabaze`, `internal/tailscale` | helper packages | same name |
 
 The `sync` package does not create the tables it uses; the application has
-to create them. The tests get them from `internal/ispitnabaza`. With `-race`
-they take several minutes, so the command below sets a longer timeout than
-the default ten. Some of the tests stayed in goCOP. The list, and what is left without coverage, is in
+to create them. When a release needs a new table, it says so in
+[CHANGELOG.en.md](../CHANGELOG.en.md). The tests get them from
+`internal/ispitnabaza`. With `-race` they can take about 20 minutes on a busy
+computer, so the command below sets a timeout of 45 minutes. Some of the tests
+stayed in goCOP. The list, and what is left without coverage, is in
 [IZOSTAVLJENI-TESTOVI.md](IZOSTAVLJENI-TESTOVI.md) (in Croatian).
 
 ## Tests
@@ -40,12 +42,11 @@ the default ten. Some of the tests stayed in goCOP. The list, and what is left w
 cd go
 go build ./...
 go vet ./...
-go test -race -timeout 20m ./...
+go test -race -timeout 45m ./...
 ```
 
-The vector tests read `vektori-zice.json`, `vektori-knjige.json` and
-`vektori-vremena-zapisa.json` from
-the directory `vektori` in the repository root.
+The vector tests read `vektori-zice.json`, `vektori-knjige.json`,
+`vektori-vremena-zapisa.json` and `vektori-imena.json` from the directory `vektori` in the repository root.
 
 `TestVektoriKnjige` writes the ledger vectors, and `TestVektoriVremenaZapisa`
 the vectors for the time in the record:

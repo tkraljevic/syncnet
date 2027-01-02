@@ -251,9 +251,10 @@ the way it limits a non-member.
 **An authorised admitter** can admit any key into the network and revoke the
 memberships it issued itself (section 7). It chooses the `issuedAt` of a
 membership itself, within its authority and at most one hour ahead of the
-checker's clock. Whether it could, with a membership with an earlier
-`issuedAt`, take over the name of an existing computer under the rule that
-the first issued membership holds, is not checked.
+checker's clock. The name of a computer confirmed by the network key cannot
+go to another key that way (section 7). A computer that only an authorised
+admitter let in does not have this protection until the network key confirms
+it too.
 
 ### 2.8 A computer with a sharing permission (draft)
 

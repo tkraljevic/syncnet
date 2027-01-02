@@ -299,6 +299,7 @@ func (r *razgovorSCvorom) granice(ctx context.Context) error {
 				return err
 			}
 			r.theirs.razlikaSata = razlikaOd(r.s.mojSat(), r.theirs.Sat)
+			r.theirs.naseDo = zadnjaOd(r.s.node.ID, r.theirs.Frontier)
 			return r.s.provjeriPravila(ctx, r.theirs.Wants)
 		},
 	)

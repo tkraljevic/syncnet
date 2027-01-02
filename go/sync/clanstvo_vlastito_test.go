@@ -163,7 +163,7 @@ func TestVlastitoClanstvo(t *testing.T) {
 		b := novi(t)
 		izdaj(t, b, 10*dan, 300*dan)
 		if err := b.uTransakciji(ctxRub, func(tx *sql.Tx) error {
-			return b.zapisiOpoziv(ctxRub, tx, a.network.Private(), OpozivClanstva, b.node.ID, b.node.PublicKey(), sada)
+			return b.zapisiOpoziv(ctxRub, tx, a.network.Private(), OpozivClanstva, b.node.ID, b.node.PublicKey(), sada, time.Now())
 		}); err != nil {
 			t.Fatal(err)
 		}

@@ -95,15 +95,16 @@ func imaDrugiKljuc(clanstva []syncnet.Membership, id, kljuc string) bool {
 }
 
 // clanstvaBezMreze su sva članstva iz knjige i tablice, bez provjere
-// potpisa: računalo koje nije ni u jednoj mreži nema ključ mreže
+// potpisa: računalo koje nije ni u jednoj mreži nema ključ mreže. Ime i ključ
+// iz retka koji se inače ne da pročitati također se gledaju.
 func (s *Service) clanstvaBezMreze(ctx context.Context) ([]syncnet.Membership, error) {
 	uKnjizi, err := s.clanstvaUKnjizi(ctx)
 	if err != nil {
 		return nil, err
 	}
-	uTablici, err := s.svaClanstva(ctx)
+	uTablici, necitljiva, err := tablicaClanstava.redovi(ctx, s, s.db, `ORDER BY node_id`)
 	if err != nil {
 		return nil, err
 	}
-	return append(uKnjizi, uTablici...), nil
+	return slices.Concat(uKnjizi, uTablici, necitljiva), nil
 }

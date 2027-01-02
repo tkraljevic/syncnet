@@ -80,21 +80,19 @@ func TestUparivanjeUzZapisNovijegPrograma(t *testing.T) {
 			if err != nil || p == nil || p.LastSeen == nil {
 				t.Fatalf("računalo nije na popisu: %+v, %v", p, err)
 			}
-			if slices.Contains(p.Addresses, upisana) == obrisan || len(p.Addresses) > 1 {
+			if slices.Contains(p.Addresses, upisana) == obrisan || len(p.Addresses) != 1 {
 				t.Errorf("adrese u zapisu: %v", p.Addresses)
 			}
-			naucene := a.naucene(ctxRub, "laptop-b")
-			if len(naucene) != 1 || !strings.HasPrefix(naucene[0], "127.0.0.1:") {
-				t.Fatalf("adresa za spajanje: %v", naucene)
-			}
-			if !slices.ContainsFunc(a.adreseZaSpajanje(ctxRub, p), func(k kandidat) bool { return k.adresa == naucene[0] }) {
+			if !slices.ContainsFunc(a.adreseZaSpajanje(ctxRub, p), func(k kandidat) bool { return strings.HasPrefix(k.adresa, "127.0.0.1:") }) {
 				t.Error("adresa iz uparivanja se ne zove")
 			}
 
-			// nakon nadogradnje ponovno uparivanje dopuni zapis
+			// nakon nadogradnje ponovno uparivanje dopuni zapis, a onaj
+			// koji knjiga ima tek nakon razmjene
 			t.Cleanup(func() { ledger.PostaviShemu(EntityPeers, ledger.SchemaVersion) })
 			ledger.PostaviShemu(EntityPeers, 99)
 			out, _ = upariIme(t, a, b)
+			a.objaviNakonRazmjene(ctxRub, p, syncOutcome{})
 			zadnja, err := a.rec.Latest(ctxRub, EntityPeers, "laptop-b")
 			if err != nil || out.NovijiProgram || zadnja.Archived || zadnja.NodeID != "ured-a" ||
 				!strings.Contains(string(zadnja.Payload), `"127.0.0.1"`) {
@@ -108,7 +106,7 @@ func TestUparivanjeUzZapisNovijegPrograma(t *testing.T) {
 // ih samo ovo računalo
 func upisiPrijem(t *testing.T, a, b *Service, adresa string) bool {
 	t.Helper()
-	samoOvdje, err := a.upisiCvorPrijema(ctxRub, b.node.ID, func(zatecen *Peer) (*Peer, error) {
+	samoOvdje, err := a.upisiCvorPrijema(ctxRub, b.node.ID, true, func(zatecen *Peer) (*Peer, error) {
 		p := Peer{NodeID: b.node.ID, Name: "Laptop B", PublicKey: b.node.PublicKey(), Addresses: []string{adresa}}
 		if zatecen != nil {
 			p.CreatedAt = zatecen.CreatedAt
@@ -289,13 +287,15 @@ func TestUvozCvoraUzZapisNovijegPrograma(t *testing.T) {
 		if !obrisan && p.LastSeen == nil {
 			t.Errorf("%s: uvoz je obrisao kad je računalo zadnji put viđeno", ime)
 		}
-		uZapisu, naucene := []string{upisana}, []string{izravna}
+		uZapisu, naucene := []string{upisana}, []string{izravna, tunel}
 		if obrisan {
-			uZapisu, naucene = []string{tunel}, []string{izravna, upisana}
+			uZapisu, naucene = []string{izravna, tunel, upisana}, nil
 		}
 		if got := a.naucene(ctxRub, "laptop-b"); !slices.Equal(p.Addresses, uZapisu) || !slices.Equal(got, naucene) {
 			t.Errorf("%s: u zapisu %v, naučene %v", ime, p.Addresses, got)
 		}
+		a.objaviNakonRazmjene(ctxRub, p, syncOutcome{})
+		samoNoviji(t, a, "laptop-b", v)
 	}
 }
 

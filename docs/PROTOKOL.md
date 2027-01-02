@@ -310,10 +310,38 @@ ovlast u njegovu polju `primatelj`. To je opoziv vrste `ovlast` za
 kasnijim od `issuedAt` ovlasti. Tako opoziv ovlasti poništava i sva
 članstva koja je primatelj s njom izdao, i ona koja još nisu istekla.
 
-Kad za isto ime računala vrijede dva članstva s različitim ključem,
-vrijedi ključ iz onog koje je prvo izdano (najraniji `issuedAt`). Kad su
-izdana u istoj sekundi, prednost ima ono čija verzija ima manju oznaku
-verzije. Od članstava s tim ključem koristi se zadnje izdano.
+Kad za isto ime računala vrijede članstva s različitim ključevima, ime
+pripada jednom ključu, ovim redom:
+
+1. ključu koji ima valjano članstvo potpisano ključem mreže;
+2. ključu kojem je ključ mreže ikad izdao članstvo uz to ime, dok ima
+   bilo koje valjano članstvo. Ono ključem mreže smije biti isteklo, ali
+   ne i opozvano;
+3. ključu iz članstva koje je prvo izdano (najraniji `issuedAt`).
+
+Kad su u prvom ili drugom redu dva ključa, ime pripada onom kojem je prije
+izdano neopozvano članstvo ključem mreže. Kad su članstva izdana u istom
+trenutku, prije je ono čija verzija ima manju oznaku verzije. Od
+valjanih članstava s ključem kojem ime pripada koristi se zadnje izdano.
+Ishod ne ovisi o redu kojim su zapisi stigli.
+
+Trenutak izdavanja upisuje primatelj sam, a za računalo tog imena možda ne
+zna. Zato on ne odlučuje dok jedan od ključeva ima potvrdu ključa mreže.
+Računala koja su primili samo ovlašteni primatelji i dalje dijeli treći
+red.
+
+Isto pravilo vrijedi za članstvo koje računalo pokaže u certifikatu, a u
+knjizi ga još nema:
+
+- članstvo potpisano ključem mreže gleda se kao da je već u knjizi;
+- članstvo koje je izdao ovlašteni primatelj ne daje ime koje po knjizi
+  pripada drugom ključu, ni ime koje ima drugo poznato računalo.
+
+Računalo u certifikatu pokazuje svoje zadnje članstvo potpisano ključem
+mreže dok mu rok ne istekne, i kad ima novije od ovlaštenog primatelja. Kad
+takvog nema, pokazuje zadnje koje vrijedi.
+
+Ispitni vektori ovog pravila su u `vektori-imena.json`.
 
 Potpis se provjerava kad se članstvo koristi, ne kad zapis stigne.
 Računalo gleda sva članstva koja zna, i ona iz obrisanih verzija. Verzija
@@ -403,6 +431,26 @@ Zahtjev se uzima u obzir samo kad nije obrisan, kad je za tu mrežu i kad
 ga je potpisao ključ iz `publicKey`. Od više zahtjeva istog računala
 gleda se zadnji. Novo članstvo izdaje se samo kad članstvo koje vrijedi za
 to ime ima isti ključ.
+
+**Obnova i opoziv koji stigne poslije nje.** Obnova nosi kasniji `issuedAt`
+od opoziva za koji računalo još nije znalo, pa je taj opoziv ne pokriva.
+Računalo s ključem mreže zato pamti, samo za sebe, koje je članstvo ili
+ovlast obnovilo i na što se obnova nastavila. Kad sazna da je to opozvano,
+opozove i svoju obnovu:
+
+- opoziv nosi `issuedAt` obnove, a `opozvanoAt` kad je potpisan, barem
+  sekundu kasnije. Zato ne dira članstvo izdano poslije obnove;
+- uz članstvo opozove i ovlasti tog ključa. Kad je opozvana samo ovlast,
+  opozove samo obnovu ovlasti;
+- ne piše ga kad za taj ključ vrijedi i potvrda koju ovo računalo nije
+  obnovilo, ni kad je takva vrijedila u trenutku obnove. Računalo je tada
+  možda ponovno primljeno, pa odlučuje čovjek;
+- ne piše ga ni kad je čovjek na ovom računalu obnovio članstvo unatoč
+  opozivima koji su mu prikazani. Opoziv koji mu nije prikazan i dalje
+  djeluje.
+
+To su obični opozivi i na žici nema ništa novo. Računalo koje ovo pravilo
+ne provodi primi ih kao i svaki drugi opoziv.
 
 ### Primanje na daljinu
 
@@ -1274,10 +1322,9 @@ polja (odjeljak 17).
 
 Ispitni vektori potpisa verzije su `potpisVerzije` u `vektori-zice.json`
 i `deltaSPotpisom` u `vektori-razgovora.json`. Što sadrže, piše u
-`vektori/README.md`. Ne pokrivaju potpisan redak paketa, sadržaj s
-ponovljenim ključevima ni odluke primatelja koje ovise o knjizi i
-članstvima: ključ koji nije vezan, članstvo u istoj delti, strože
-pravilo i dopunu.
+`vektori/README.md`. Koji je ključ vezan uz ime, pokazuje
+`vektori-imena.json`. Vektori ne pokrivaju potpisan redak paketa, sadržaj s
+ponovljenim ključevima, članstvo u istoj delti, strože pravilo ni dopunu.
 
 **Slanje.** `potpis` i `kljuc_autora` idu uz verziju samo kad obje strane
 imaju oznaku `potpis-verzije/1`. Računalu bez oznake pošiljatelj šalje
@@ -1304,12 +1351,25 @@ najveće verzije (odjeljak 10, korak 5).
   `deviceKey` znak po znak jednak `kljuc_autora` i koje vrijedi kao u
   trenutku svog `issuedAt`: vrijede potpis i mreža, a kad ga je izdao
   ovlašteni primatelj, i njegova ovlast u tom trenutku i rok koji nije
-  dulji od ovlasti. Ne gledaju se sat primatelja, opoziv ni pravilo prvog
-  izdanog članstva iz odjeljka 7. Istek se gleda samo u trenutku
-  `issuedAt`: članstvo kojem je `expiresAt` prije `issuedAt` u tom je
-  trenutku već isteklo i ne veže ključ. Vezan je svaki ključ za koji
-  takvo članstvo postoji, pa opoziv ne poništava verzije potpisane tim
-  ključem. Pod imenom primatelja vrijedi i njegov vlastiti ključ.
+  dulji od ovlasti. Istek se gleda samo u trenutku `issuedAt`: članstvo
+  kojem je `expiresAt` prije `issuedAt` u tom je trenutku već isteklo i ne
+  veže ključ. Pod imenom primatelja vrijedi i njegov vlastiti ključ.
+- Ključ kojem je takvo članstvo pod tim imenom izdao ključ mreže uvijek je
+  vezan. Opoziv i istek ne poništavaju verzije potpisane tim ključem.
+- Ključ kojem su ga izdali samo ovlašteni primatelji vezan je dok ključ
+  mreže pod tim imenom nije potvrdio drugi ključ. Kad jest, vezan je samo
+  kad ime po pravilu iz odjeljka 7 pripada njemu ili ga je imao u drugo
+  vrijeme. Ime je imao u drugo vrijeme kad jedno njegovo članstvo, kojem
+  `issuedAt` nije poslije sata primatelja, prema svakom članstvu potvrđenih
+  ključeva ispunjava jedno od ovoga:
+  - izdano je kad je ono već prestalo: nakon isteka s pričuvom od 30 dana
+    ili nakon ranijeg opoziva ključem mreže;
+  - ključ mreže opozvao ga je prije nego što je ono izdano, ili u istom
+    trenutku.
+
+  Potvrđeni su ključevi kojima je ključ mreže izdao članstvo pod tim
+  imenom, a broje se i njihova članstva od ovlaštenih primatelja. Trenutak
+  opoziva ovdje je `opozvanoAt`.
 - Članstvo putuje kao verzija vrste zapisa koju zadaje aplikacija
   (odjeljak 3), a `payload` takve verzije je zapis članstva iz odjeljka
   7. Računaju se članstva koja primatelj već zna i članstva iz živih

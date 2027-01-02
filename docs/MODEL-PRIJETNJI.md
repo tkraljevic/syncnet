@@ -229,9 +229,10 @@ nečlana.
 
 **Ovlašteni primatelj** može primiti bilo koji ključ u mrežu i opozvati
 članstva koja je sam izdao (odjeljak 7). Sam bira `issuedAt` članstva, unutar
-svoje ovlasti i najviše sat ispred sata onoga tko provjerava. Može li tako,
-članstvom s ranijim `issuedAt`, preuzeti ime postojećeg računala po pravilu
-da vrijedi prvo izdano članstvo, nije provjereno.
+svoje ovlasti i najviše sat ispred sata onoga tko provjerava. Ime računala
+koje je potvrdio ključ mreže time ne može dobiti drugi ključ (odjeljak 7).
+Računalo koje je primio samo ovlašteni primatelj tu zaštitu nema dok ga ne
+potvrdi i ključ mreže.
 
 ### 2.8 Računalo s dopuštenjem za dijeljenje (nacrt)
 

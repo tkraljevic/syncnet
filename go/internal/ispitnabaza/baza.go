@@ -157,6 +157,17 @@ CREATE TABLE IF NOT EXISTS razmjena_odbijeno (
 	PRIMARY KEY (dan, vrsta, put, razlog, racunalo)
 );
 
+CREATE TABLE IF NOT EXISTS obnove_kljucem (
+	potpis TEXT PRIMARY KEY,
+	vrsta TEXT NOT NULL,
+	obnova TEXT NOT NULL,
+	osnova TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS svjesne_potvrde (
+	oznaka TEXT PRIMARY KEY
+);
+
 CREATE TABLE IF NOT EXISTS obnova_obradjena (
 	node_id TEXT PRIMARY KEY,
 	potpis TEXT NOT NULL,

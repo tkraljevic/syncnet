@@ -17,6 +17,9 @@ var (
 	ErrNijePotvrda = errors.New("datoteka nije potvrda primanja u mrežu")
 	// ErrNijeKopijaKljuca: datoteka nije kopija ključa mreže
 	ErrNijeKopijaKljuca = errors.New("datoteka nije kopija ključa mreže")
+	// ErrObnovaNakonRoka: članstvo ovog računala više ne vrijedi ni u pričuvi,
+	// pa druga računala s njim ne razmjenjuju i zahtjev za obnovu ne može stići
+	ErrObnovaNakonRoka = errors.New("članstvo ovog računala više ne vrijedi ni u pričuvi, pa ga treba ponovno upariti")
 )
 
 // NovijiPaketError: COP paket je izdao noviji program, s inačicom paketa

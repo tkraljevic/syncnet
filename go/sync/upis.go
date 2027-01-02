@@ -85,7 +85,7 @@ func (s *Service) pustiBravu() { <-s.bravaUpisa() }
 func (s *Service) primijeni(ctx context.Context, verzije []ledger.Version) (applied int, povrsina, err error) {
 	// sastajalište provjerava prijave tek kad su opozivi i članstva na
 	// površini, iz koje ih čita trusted
-	defer s.nakonClanstva(verzije)
+	defer s.nakonClanstva(ctx, verzije)
 	applied, err = s.rec.Apply(ctx, verzije)
 	if err == nil {
 		s.dopuniPotpise(ctx, verzije)

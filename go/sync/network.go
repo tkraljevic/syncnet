@@ -119,6 +119,13 @@ func (s *Service) NetworkInfo() *Network {
 	return n
 }
 
+// Razlozi zbog kojih osnivanje mreže stane na datoteci ključa; aplikacija po
+// njima bira uputu za korisnika
+var (
+	ErrKljucMrezeNeUpisan  = errors.New("ključ mreže se ne može zapisati")
+	ErrKljucMrezeNecitljiv = errors.New("zatečena datoteka ključa mreže se ne čita")
+)
+
 // CreateNetwork osniva mrežu: ovaj čvor dobiva privatni ključ mreže i
 // postaje njezin prvi član. Radi se jednom, na jednom čvoru.
 func (s *Service) CreateNetwork(ctx context.Context, name string) error {
@@ -142,10 +149,10 @@ func (s *Service) CreateNetwork(ctx context.Context, name string) error {
 			return err
 		}
 		if err := syncnet.SaveKey(s.networkKeyPath(), key.Private()); err != nil {
-			return fmt.Errorf("ključ mreže se ne može zapisati: %w", err)
+			return fmt.Errorf("%w: %w", ErrKljucMrezeNeUpisan, err)
 		}
 	} else {
-		return fmt.Errorf("zatečena datoteka ključa mreže se ne čita: %w", err)
+		return fmt.Errorf("%w: %w", ErrKljucMrezeNecitljiv, err)
 	}
 
 	// Zatečeni ključ znači da je mreža postojala i prije ove baze, pa
@@ -238,7 +245,7 @@ const stupciClanstva = `node_id, public_key, network, issued_by, issued_at, expi
 
 // scanMembership čita redak članstva; primatelj je ovlast potpisnika (JSON)
 // kad članstvo nije potpisao ključ mreže
-func scanMembership(sc interface{ Scan(...any) error }) (syncnet.Membership, error) {
+func scanMembership(sc skener) (syncnet.Membership, error) {
 	var m syncnet.Membership
 	var primatelj string
 	izdano, istice := ledger.VrijemeIzBaze{T: &m.IssuedAt}, ledger.VrijemeIzBaze{T: &m.ExpiresAt}
@@ -332,7 +339,7 @@ func (s *Service) RevokeMembership(ctx context.Context, nodeID string) ([]string
 			if err := s.opozoviClanstvaTx(ctx, tx, nodeID, o); err != nil || !o.mrezni {
 				return err
 			}
-			return s.opozoviOvlastiTx(ctx, tx, nodeID, o.kljucevi, o.ovlasti, o.priv)
+			return s.opozoviOvlastiTx(ctx, tx, nodeID, o.kljucevi, o.ovlasti, o.priv, o.sada)
 		})
 	}
 	if err != nil {
@@ -353,14 +360,15 @@ func (s *Service) pogodjeniOpozivom(ctx context.Context, nodeID string, o opoziv
 
 // opozivClana je ono što opoziv člana zapisuje: valjana članstva tog imena,
 // njegove ovlasti za primanje, ključeve čije se ovlasti opozivaju, ključ
-// kojim se potpisuje (mrezni kad je to ključ mreže) i po ključu trenutak
-// opoziva članstva (trenuciOpozivaClanstva)
+// kojim se potpisuje (mrezni kad je to ključ mreže), trenutak potpisa i po
+// ključu trenutak opoziva članstva (trenuciOpozivaClanstva)
 type opozivClana struct {
 	clanstva []syncnet.Membership
 	ovlasti  []syncnet.Ovlast
 	kljucevi []string
 	priv     ed25519.PrivateKey
 	mrezni   bool
+	sada     time.Time
 	izdano   map[string]time.Time
 }
 
@@ -410,11 +418,12 @@ func (s *Service) zaOpozivClana(ctx context.Context, nodeID string) (opozivClana
 		return o, fmt.Errorf("čvor %s nije član", nodeID)
 	}
 	o.kljucevi = kljuceviZaOpoziv(append(slices.Clone(o.clanstva), potpisana...), o.ovlasti)
-	sada, kljucevi := time.Time{}, []string(nil)
+	o.sada = s.sadOpoziva()
+	var kljucevi []string
 	if o.mrezni {
-		sada, kljucevi = s.sadOpoziva(), o.kljucevi
+		kljucevi = o.kljucevi
 	}
-	o.izdano = trenuciOpozivaClanstva(sada, kljucevi, o.clanstva)
+	o.izdano = trenuciOpozivaClanstva(o.sada, kljucevi, o.clanstva)
 	return o, nil
 }
 
@@ -468,11 +477,19 @@ func (s *Service) opozoviClanstvaTx(ctx context.Context, tx *sql.Tx, nodeID stri
 		return err
 	}
 	for _, k := range slices.Sorted(maps.Keys(o.izdano)) {
-		if err := s.zapisiOpoziv(ctx, tx, o.priv, OpozivClanstva, nodeID, k, o.izdano[k]); err != nil {
+		if err := s.zapisiOpoziv(ctx, tx, o.priv, OpozivClanstva, nodeID, k, o.izdano[k], o.sada); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// upisanoClanstvo je redak članstva računala, ili ništa kad ga nema. Redak
+// koji se ne da pročitati vrati s onim što je iz njega pročitano, da se može
+// obrisati.
+func (s *Service) upisanoClanstvo(ctx context.Context, tx *sql.Tx, nodeID string) ([]syncnet.Membership, error) {
+	red, necitljiv, err := tablicaClanstava.redovi(ctx, s, tx, `WHERE node_id = ?`, nodeID)
+	return append(red, necitljiv...), err
 }
 
 // makniClanstva briše red članstva računala nodeID s površine i arhivira ga
@@ -481,14 +498,11 @@ func (s *Service) opozoviClanstvaTx(ctx context.Context, tx *sql.Tx, nodeID stri
 // maknuti.
 func (s *Service) makniClanstva(ctx context.Context, tx *sql.Tx, nodeID string, clanstva []syncnet.Membership) error {
 	if len(clanstva) == 0 {
-		red, err := scanMembership(tx.QueryRowContext(ctx, `SELECT `+stupciClanstva+` FROM memberships WHERE node_id = ?`, nodeID))
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil
-		}
-		if err != nil && !s.javiNecitljiv(err) {
+		red, err := s.upisanoClanstvo(ctx, tx, nodeID)
+		if err != nil || len(red) == 0 {
 			return err
 		}
-		clanstva = []syncnet.Membership{red}
+		clanstva = red
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM memberships WHERE node_id = ?`, nodeID); err != nil {
 		return err
@@ -524,10 +538,15 @@ type Member struct {
 
 // ListMembers vraća za svako poznato računalo članstvo koje za njega
 // vrijedi (clanstvaZaPrikaz, tablica i knjiga), a kad takvog nema, red
-// tablice s razlogom zbog kojeg ne vrijedi. Uz svako ide zadnja ovlast za
-// primanje tog imena, i kad glasi na drugi ključ.
+// tablice s razlogom zbog kojeg ne vrijedi. Računalo čiji se zapis članstva
+// ne da pročitati je na popisu, a ne vrijedi kao član. Uz svako ide zadnja
+// ovlast za primanje tog imena, i kad glasi na drugi ključ.
 func (s *Service) ListMembers(ctx context.Context) ([]Member, error) {
 	clanstva, err := s.clanstvaZaPrikaz(ctx)
+	if err != nil {
+		return nil, err
+	}
+	necitljiva, err := s.clanstvaKojihNemaNaPopisu(ctx, clanstva)
 	if err != nil {
 		return nil, err
 	}
@@ -544,16 +563,22 @@ func (s *Service) ListMembers(ctx context.Context) ([]Member, error) {
 
 	out := make([]Member, 0, len(clanstva))
 	for _, m := range clanstva {
-		member := Member{Membership: m, IsSelf: m.DeviceID == s.node.ID}
-		if o := ovlasti[m.DeviceID]; o != nil {
-			member.OvlastZaPrimanje, member.OvlastDrugomKljucu = o, o.DeviceKey != m.DeviceKey
-		}
-		member.Nevazenje = s.nevazenjeClanstva(ctx, network, m)
-		member.Valid = member.ZastoNevazi == ""
-		member.Rok = rokZa(m.ExpiresAt, time.Now(), true)
-		out = append(out, member)
+		out = append(out, s.clanZaPrikaz(m, ovlasti, s.nevazenjeClanstva(ctx, network, m)))
 	}
-	return append(out, s.clanoviSamoSOvlascu(clanstva, svi)...), nil
+	for _, m := range necitljiva {
+		out = append(out, s.clanZaPrikaz(m, ovlasti, Nevazenje{ZastoNevazi: NevaziClanstvoNecitljivo}))
+	}
+	return append(out, s.clanoviSamoSOvlascu(append(clanstva, necitljiva...), svi)...), nil
+}
+
+// clanZaPrikaz je član za prikaz s članstvom m i ovlašću tog imena
+func (s *Service) clanZaPrikaz(m syncnet.Membership, ovlasti map[string]*Primatelj, zasto Nevazenje) Member {
+	member := Member{Membership: m, IsSelf: m.DeviceID == s.node.ID, Nevazenje: zasto, Valid: zasto.ZastoNevazi == ""}
+	if o := ovlasti[m.DeviceID]; o != nil {
+		member.OvlastZaPrimanje, member.OvlastDrugomKljucu = o, m.DeviceKey != "" && o.DeviceKey != m.DeviceKey
+	}
+	member.Rok = rokZa(m.ExpiresAt, time.Now(), true)
+	return member
 }
 
 // clanstvaZaPrikaz su po imenu računala članstvo koje za njega vrijedi
@@ -613,27 +638,12 @@ func (s *Service) clanoviSamoSOvlascu(clanstva []syncnet.Membership, ovlasti []P
 	return out
 }
 
-// svaClanstva su sva poznata članstva, najstarija prva; čitaju se do kraja
-// prije ocjene, jer ocjena čita opozive iz iste baze. Redak s vremenom koje
-// se ne da pročitati preskoči i jednom zapiše u dnevnik (javiNecitljiv).
+// svaClanstva su sva članstva iz tablice, najstarija prva; čitaju se do kraja
+// prije ocjene, jer ocjena čita opozive iz iste baze. Redak koji se ne da
+// pročitati preskoči se (tablicaPotvrda).
 func (s *Service) svaClanstva(ctx context.Context) ([]syncnet.Membership, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+stupciClanstva+` FROM memberships ORDER BY issued_at`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var clanstva []syncnet.Membership
-	for rows.Next() {
-		m, err := scanMembership(rows)
-		if s.javiNecitljiv(err) {
-			continue
-		}
-		if err != nil {
-			return nil, err
-		}
-		clanstva = append(clanstva, m)
-	}
-	return clanstva, rows.Err()
+	clanstva, _, err := tablicaClanstava.redovi(ctx, s, s.db, `ORDER BY issued_at`)
+	return clanstva, err
 }
 
 // nevazenjeClanstva je zašto članstvo ne vrijedi za našu mrežu; prazno

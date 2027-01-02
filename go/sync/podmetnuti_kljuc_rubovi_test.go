@@ -56,13 +56,13 @@ func TestCvorPoKljucuIzClanstva(t *testing.T) {
 		}
 	}
 
-	// red bez oznake ne da se pročitati; greška ide pozivatelju
+	// red bez oznake ne da se pročitati: preskače se, a B vrijedi kao i prije
 	if _, err := a.db.Exec(`INSERT INTO memberships (node_id, public_key, network, issued_by, issued_at, expires_at, signature, created_at)
 		VALUES (NULL, ?, 'x', 'x', ?, ?, 'x', ?)`, b.node.PublicKey(), time.Now().UTC(), time.Now().UTC(), time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.peerByKey(ctxRub, b.javni(), nil); err == nil {
-		t.Error("red članstva bez oznake")
+	if p, err := a.peerByKey(ctxRub, b.javni(), nil); err != nil || p == nil || p.NodeID != b.node.ID {
+		t.Errorf("uz red članstva bez oznake: %+v, %v", p, err)
 	}
 	pokvariTablicu(t, a, "memberships")
 	if p, err := a.peerByKey(ctxRub, c.javni(), nil); err == nil {

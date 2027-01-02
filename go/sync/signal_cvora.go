@@ -75,10 +75,17 @@ var clanstvoIOvlasti = []string{EntityMemberships, EntityOvlasti, EntityOpozivi}
 
 // nakonClanstva javi promjenu kad su među primljenim verzijama članstva,
 // ovlasti ili opozivi
-func (s *Service) nakonClanstva(verzije []ledger.Version) {
+func (s *Service) nakonClanstva(ctx context.Context, verzije []ledger.Version) {
 	if slices.ContainsFunc(verzije, func(v ledger.Version) bool { return slices.Contains(clanstvoIOvlasti, v.Entity) }) {
-		s.javiPromjenuClanstva()
+		s.nakonPrimljenih(ctx)
 	}
+}
+
+// nakonPrimljenih ide kad su stigla članstva, ovlasti ili opozivi: opozove
+// vlastite obnove koje je opoziv pretekao, pa javi promjenu
+func (s *Service) nakonPrimljenih(ctx context.Context) {
+	s.opozoviSvojeObnove(ctx)
+	s.javiPromjenuClanstva()
 }
 
 // javiPromjenuClanstva zove one koji prate članstvo: sastajalište i
