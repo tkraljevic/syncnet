@@ -33,6 +33,11 @@ Hrvatski: [CHANGELOG.md](CHANGELOG.md)
 - New warning `upisi_ne_stizu`: other computers already hold records of this
   computer dated well ahead of its clock, so they will not request new writes
   until the clock catches up. The exchange rule stays the same.
+- Pairing, or loading an admission confirmation late, no longer gives everyone
+  back a computer's old address or name. What is learned that way stays on this
+  computer for the first connection, and enters the ledger only after an
+  exchange, as an addition to what the others already have. A computer that was
+  in no network is still recorded right away.
 - **The application must add two local tables** before upgrading, otherwise
   membership renewal fails. They go neither into the ledger nor into the
   exchange:

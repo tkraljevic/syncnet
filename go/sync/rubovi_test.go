@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -272,7 +273,8 @@ func TestPotvrdaRubovi(t *testing.T) {
 	}
 
 	// čvorovi iz potvrde: sebe, bez članstva, s krivim ključem i s
-	// nevaljanim članstvom preskače; poznatom čvoru spaja adrese
+	// nevaljanim članstvom preskače; zapis poznatog čvora ne mijenja, a
+	// adresu iz potvrde samo zove
 	g := rubniCvor(t, "korisnik-3")
 	mg := primiIzravno(t, a, g)
 	if err := f.SavePeer(ctxRub, Peer{NodeID: a.node.ID, Name: a.node.ID, PublicKey: a.node.PublicKey(), Addresses: []string{"192.168.1.20:4710"}}); err != nil {
@@ -298,8 +300,16 @@ func TestPotvrdaRubovi(t *testing.T) {
 	if len(uvoz.Cvorovi) != 1 || uvoz.Cvorovi[0] != a.node.ID {
 		t.Errorf("upisani čvorovi: %v", uvoz.Cvorovi)
 	}
-	if p, _ := f.GetPeer(ctxRub, a.node.ID); p == nil || len(p.Addresses) != 2 || !p.IsBootstrap {
-		t.Errorf("adrese poznatog čvora nisu spojene: %+v", p)
+	p, err := f.GetPeer(ctxRub, a.node.ID)
+	if err != nil || p == nil || len(p.Addresses) != 1 || p.IsBootstrap {
+		t.Fatalf("potvrda je promijenila zapis poznatog čvora: %+v, %v", p, err)
+	}
+	var zove []string
+	for _, k := range f.adreseZaSpajanje(ctxRub, p) {
+		zove = append(zove, string(k.put)+" "+k.adresa)
+	}
+	if !slices.Equal(zove, []string{string(syncnet.PutAdresa) + " 192.168.1.20:4710", string(syncnet.PutKrozTunel) + " https://cop.example.test"}) {
+		t.Errorf("adrese za spajanje: %v", zove)
 	}
 	if p, _ := f.GetPeer(ctxRub, g.node.ID); p != nil {
 		t.Error("upisan čvor s nevaljanim članstvom")

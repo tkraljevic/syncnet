@@ -30,6 +30,11 @@ English: [CHANGELOG.en.md](CHANGELOG.en.md)
 - Novo upozorenje `upisi_ne_stizu`: druga računala već imaju zapise ovog
   računala s vremenom znatno ispred njegova sata, pa nove upise neće zatražiti
   dok sat to vrijeme ne sustigne. Pravilo razmjene ostaje isto.
+- Uparivanje i kasno učitana potvrda primanja više ne vraćaju svima staru
+  adresu ili naziv računala. Što se iz njih zna ostaje na ovom računalu, za
+  prvo spajanje, a u knjigu ide tek nakon razmjene, kao dopuna onoga što
+  ostali već imaju. Računalo koje nije bilo ni u jednoj mreži upisuje se
+  odmah, kao i dosad.
 - **Aplikacija mora dodati dvije lokalne tablice** prije nadogradnje, inače
   obnova članstva ne uspije. Ne idu u knjigu ni u razmjenu:
 
