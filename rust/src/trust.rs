@@ -98,7 +98,7 @@ impl Expiry {
     }
 
     /// The time as Go compares it.
-    const fn instant(self) -> Instant {
+    pub(crate) const fn instant(self) -> Instant {
         (self.0, self.1)
     }
 
@@ -134,7 +134,7 @@ impl Expiry {
 }
 
 /// A time as Go compares two of them: Unix seconds, then the nanoseconds past them.
-type Instant = (i64, u32);
+pub(crate) type Instant = (i64, u32);
 
 impl fmt::Debug for Expiry {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -658,6 +658,16 @@ impl Membership {
         device_key: &VerifyingKey,
         now_unix: i64,
     ) -> Result<(), TrustError> {
+        self.verify_at(network_pub, device_key, (now_unix, 0))
+    }
+
+    /// [`Membership::verify`] with the part of a second of the verifier's clock.
+    pub(crate) fn verify_at(
+        &self,
+        network_pub: &VerifyingKey,
+        device_key: &VerifyingKey,
+        now: Instant,
+    ) -> Result<(), TrustError> {
         if self.network != public_key_to_base64(network_pub.as_bytes()) {
             return Err(TrustError::OtherNetwork);
         }
@@ -668,15 +678,20 @@ impl Membership {
             network_pub,
             self.admitter.as_ref(),
             &self.issued_by,
-            (self.issued_at, self.issued_at_nanos),
+            self.issued(),
             self.expires_at,
-            now_unix,
+            now,
         )?;
         verify_ed25519_b64(&signer, &self.signed_bytes(), &self.signature)?;
-        if self.expires_at.is_expired_at(now_unix) {
+        if self.expires_at.passed_at(now) {
             return Err(TrustError::Expired);
         }
         Ok(())
+    }
+
+    /// When it was issued, in full.
+    pub(crate) fn issued(&self) -> Instant {
+        (self.issued_at, self.issued_at_nanos)
     }
 }
 
@@ -962,7 +977,7 @@ impl Revocation {
 
     /// The revocation names this key as its signer, written as Go writes it, and the
     /// signature holds under it.
-    fn signed_by(&self, key: &VerifyingKey) -> bool {
+    pub(crate) fn signed_by(&self, key: &VerifyingKey) -> bool {
         self.signer_key == public_key_to_base64(key.as_bytes())
             && verify_ed25519_b64(key, &self.signed_bytes(), &self.signature).is_ok()
     }
@@ -998,7 +1013,7 @@ pub fn verify_admitter_chain(
         issued_by,
         (issued_at, 0),
         expires_at,
-        now_unix,
+        (now_unix, 0),
     )
 }
 
@@ -1008,7 +1023,7 @@ fn admitter_chain(
     issued_by: &str,
     issued_at: Instant,
     expires_at: Expiry,
-    now_unix: i64,
+    now: Instant,
 ) -> Result<VerifyingKey, TrustError> {
     let Some(ovlast) = admitter else {
         return Ok(*network_pub);
@@ -1019,7 +1034,7 @@ fn admitter_chain(
     if expires_at.runs_longer_than(ovlast.expires_at) {
         return Err(TrustError::ExceedsAdmitterAuthority);
     }
-    if issued_at > (now_unix.saturating_add(MAX_CLOCK_SKEW_SECS), 0) {
+    if issued_at > (now.0.saturating_add(MAX_CLOCK_SKEW_SECS), now.1) {
         return Err(TrustError::IssuedInFuture);
     }
     if ovlast.device_id != issued_by {
