@@ -27,7 +27,8 @@ prenesene izmjene do goCOP-a `v0.0.101-alfa`.
 | `internal/adresabaze`, `internal/tailscale` | pomoćni paketi | isto ime |
 
 Paket `sync` ne stvara tablice koje koristi, nego ih mora stvoriti
-aplikacija. Testovima ih daje `internal/ispitnabaza`. S `-race` ti testovi
+aplikacija. Kad neko izdanje traži novu tablicu, piše u
+[CHANGELOG.md](../CHANGELOG.md). Testovima ih daje `internal/ispitnabaza`. S `-race` ti testovi
 traju nekoliko minuta, pa je u naredbi niže rok dulji od zadanih deset. Dio
 testova ostao je u goCOP-u; popis i ono što time ostaje bez pokrića su u
 [IZOSTAVLJENI-TESTOVI.md](IZOSTAVLJENI-TESTOVI.md).

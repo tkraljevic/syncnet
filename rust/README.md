@@ -24,6 +24,14 @@ Fuzz ciljevi su u mapi [fuzz](fuzz/README.md).
 Ovdje pišu promjene zbog kojih aplikacija mora mijenjati svoj kod. Uz one prije
 prvog izdanja (`v0.1.0-alfa`) piše datum.
 
+Nakon `v0.1.0-alfa`:
+
+- Novo je `names::Memberships`: čije je ime kad su pod njim dva ključa. Isto
+  pravilo daje članstvo iz knjige (`holder`), odlučuje o onome koje računalo
+  pokaže u certifikatu (`accepts_shown`) i o potpisu autora (`may_sign`).
+  Aplikacija koja članstva bira sama neka prijeđe na njega, inače se može
+  razići s računalima na Gou.
+
 25. 12. 2026.:
 
 - Novo je `wire::received::check`: smije li primljena verzija u knjigu.

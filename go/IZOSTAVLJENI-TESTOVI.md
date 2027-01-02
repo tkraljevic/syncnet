@@ -10,14 +10,14 @@ Iz ostalih paketa (`syncnet`, `ledger`, `blobs`, `nettest`, `natsim`,
 
 Ove brojke i popis vrijede za taj commit. Izmjene do goCOP-a `v0.0.101-alfa`
 prenesene su poslije, sa svojim testovima ili s testovima napisanim ovdje.
-Od testova koji su u goCOP-u otad dodani ovdje nema još 38 iz `internal/peers`,
+Od testova koji su u goCOP-u dodani do tog izdanja ovdje nema još 38 iz `internal/peers`,
 6 iz `internal/ledger` i jednog iz `internal/razmjena`. Njih popis ne navodi.
 
 | | Datoteke | Testovi |
 |---|---|---|
 | `sync` u goCOP-u | 156 | 747 |
-| preneseno | 102 | 547 |
-| izostavljeno | 54 | 200 |
+| preneseno | 112 | 624 |
+| izostavljeno | 44 | 123 |
 
 ## Ispitna shema
 
@@ -33,21 +33,19 @@ Imena računala, mreža i zapisa u prenesenim testovima su izmišljena.
 
 Dio testova izravno uvozi goCOP-ove pakete: repozitorije i modele
 (`repository`, `models`), kartu (`vektorskakarta`) i druge, ili treba
-pomoćnike iz takvih datoteka. Dio treba primjenu članstava i ovlasti iz
-knjige verzija u tablice, što u goCOP-u radi `repository`, a ispitna shema
-nema.
+pomoćnike iz takvih datoteka. Primjenu računala, članstava, ovlasti i opoziva
+iz knjige u tablice, koju u goCOP-u radi `repository`, ovdje testovima daje
+`internal/ispitnabaza`.
 
 ## Što u syncnetu ostaje bez pokrića
 
-- opoziv, rokovi i obnova članstva, kopija ključa mreže i obavijesti o roku;
 - lanac povjerenja preko ovlaštenog primatelja i podmetnuta članstva;
 - uparivanje dvaju čvorova preko mreže od početka do kraja, s primjenom
   primljenog u tablice;
 - dio testova sadržaja po otisku, skraćene delte i prijenosa datotekom koji
   trebaju goCOP-ove zapise;
 - potpis potvrde prava (`PotpisiPotvrdu`, `DrziKljucMreze`,
-  `NakonKljucaMreze`) i zapis događaja s ključem mreže
-  (`kljuc_dogadjaj.go`);
+  `NakonKljucaMreze`);
 - radnja aplikacije pri primanju u mrežu (`PostaviPriPrimanjuUMrezu`).
 
 Testovi karte bez interneta ostaju u goCOP-u i inače, jer je karta stvar
@@ -70,19 +68,9 @@ razloga nije nužno potpun.
 
 | Datoteka | Zašto je vani | Testovi |
 |---|---|---|
-| `clanstvo_oznake_test.go` | uvozi goCOP: `repository` | `TestKrivotvorenoClanstvoNeMijenjaKljuc`, `TestPrimateljNeZauzimaTudjeIme`, `TestPrvoIzdanoClanstvoImaPrednost`, `TestOznakaKljucaOdNajnovijeg`, `TestClanstvaIzKnjigeRubovi`, `TestOznakaDokazanogPoPotvrdi`, `TestOpozivImenaOpozivaSvaValjanaClanstva`, `TestDolaznaPoPotvrdiIzCertifikataSeBiljezi` |
 | `dvojnik_test.go` | uvozi goCOP: `db`, `razmjenarijecima`, `repository` | `TestDvojnikImenaSeOdbija`, `TestNazivanjeRadiUparivanja` |
-| `istek_mreze_test.go` | treba primjenu članstava i ovlasti iz knjige u tablice | `TestClanUPricuviRazmjenjujeIObnoviSe`, `TestClanNakonPricuveSamoNovimPrimanjem`, `TestPrimateljBezObnoveUpozorava`, `TestPrimateljUPricuviClanoviIstjecuSvojimDanom`, `TestClanstvoPrimateljaNeTrajeDuljeOdOvlasti`, `TestRacunaloSKljucemNakonPricuve` |
 | `izmjena_cvora_test.go` | uvozi goCOP: `repository` | `TestIzmjenaCvoraCekaUpisPrimljenog`, `TestIzmijeniCvorRubovi` |
-| `kljuc_dogadjaj_test.go` | treba primjenu članstava i ovlasti iz knjige u tablice | `TestDogadjajiKljuca`, `TestSkupineObavijesti`, `TestCekanjeObavijesti` |
-| `kljuc_kopija_test.go` | treba primjenu članstava i ovlasti iz knjige u tablice | `TestKopijaKljucaMreze`, `TestKopijaKljucaKadDiskIBazaNeRade`, `TestImeDatotekeKopije`, `TestUpozorenjaKljucaMreze`, `TestIzdajVlastituOvlastRubovi` |
-| `obnova_obavijest_test.go` | treba primjenu članstava i ovlasti iz knjige u tablice | `TestObavijestiRoka`, `TestVlastitaOvlastRacunalaSKljucem`, `TestObavijestiRokaKadBazaNeRadi` |
-| `obnova_rubovi_test.go` | treba primjenu članstava i ovlasti iz knjige u tablice | `TestZahtjevPodTudjimImenom`, `TestObnovaKadBazaNeRadi`, `TestNeuspjelaObnovaNaZahtjev`, `TestOvlastKojaSeNeObnavlja`, `TestObnovaSamoUzUspjesnuRazmjenu`, `TestUpozorenjaRokova`, `TestTekstClanstvaSKljucem`, `TestZahtjevObnoveIzBuducnosti` |
-| `obnova_test.go` | treba primjenu članstava i ovlasti iz knjige u tablice | `TestRokZa`, `TestPricuvaNakonIsteka`, `TestObnovaPrekoPosrednika`, `TestOpozvanClanNeDobivaObnovu`, `TestPrimateljUPricuviNePrima`, `TestOvlastSeObnavljaNaZahtjev`, `TestOsnivacObnavljaSebe`, `TestZahtjevObnoveRubovi` |
-| `opoziv_obnova_test.go` | treba primjenu članstava i ovlasti iz knjige u tablice | `TestOpozivIZahtjevPrije`, `TestOpozivIZahtjevPoslije`, `TestOpozivIGumbObnovi`, `TestOpozivINovoUparivanje`, `TestOpozivIKopijaKljuca`, `TestOpozivDrugogPrimatelja` |
-| `opoziv_odluke_test.go` | treba primjenu članstava i ovlasti iz knjige u tablice | `TestOpozivClanstvaKljucemMrezeDoSada`, `TestOpozivPrimateljaDoIzdavanjaClanstva`, `TestTrenuciOpozivaClanstva`, `TestOpozivKljucemMrezeBezValjanogClanstva`, `TestOpozivNeNosiDatumIzBuducnosti`, `TestPonovniPrijemIzaOpoziva`, `TestOvlastSeCitaIzTabliceIKnjige`, `TestVlastitaOvlastVrijediSada`, `TestZadnjaOvlast`, `TestClanSOvlascuBezRedaClanstva`, `TestOvlastPoImenuRacunala`, `TestPopisOvlastiUzOvlastUnaprijed`, `TestNovaOvlastIzaOpoziva`, `TestNovaOvlastRubovi`, `TestUpozorenjeOpozivaPrimatelja`, `TestUpozorenjeOpozivaPrimateljaKontrola`, `TestProblemRokaOvlasti`, `TestOpozivClanaGreskeBaze`, `TestObnovljenaOvlastSamoVazeca` |
-| `opoziv_ovlasti_test.go` | uvozi goCOP: `repository` | `TestOpozivClanaOpozivaSveOvlastiZaPrimanje`, `TestOpozivClanaKontrola`, `TestOpozivOvlastiPokrivaSvakuIzdanu`, `TestPrimateljNeOpozivaClanaSOvlascuIzKnjige`, `TestRedakDrugogSadrzajaNeZaklanjaOpoziv`, `TestZapisaniOpozivZamijeniRedakIsteOznake`, `TestOpoziviIzTabliceIKnjigeRubovi`, `TestOpozivClanaKadUpisOvlastiPadne` |
-| `opoziv_rokovi_test.go` | treba primjenu članstava i ovlasti iz knjige u tablice | `TestOpozivClanaSIsteklimClanstvom`, `TestOpozivPokrivaOvlastIzdanuUnaprijed`, `TestOpozivSeCitaPodSvojomOznakom`, `TestOpozivClanaMiceSvakiRedOvlasti` |
+| `opoziv_obnova_test.go` | u goCOP-u ga više nema: pravilo je poslije promijenjeno, a novo čuva `obnova_opozvanog_test.go` | `TestOpozivIKopijaKljuca` |
 | `otisak_mreze_test.go` | uvozi goCOP: `razmjenarijecima` | `TestOtisakKljucaMreze`, `TestUparivanjePokazujeOtisakMreze`, `TestUparivanjeBezClanstvaBezOtiska`, `TestUparivanjeBezMrezeBezOtiska` |
 | `ovlast_lanac_test.go` | treba pomoćnike iz `dvojnik_test.go`, `peers_test.go`, `punjenje_razmjena_test.go` | `TestOvlasteniPrimateljILanacPovjerenja`, `TestOpozvanoClanstvoIzCertifikataSeOdbija`, `TestPrimanjeNaDaljinu`, `TestKrivotvorenaOvlastNePrima`, `TestKoSmijeOpozvatiClanstvo`, `TestKrivotvorenIArhiviranOpozivNemajuUcinka` |
 | `podmetnuti_kljuc_test.go` | treba pomoćnike iz `peers_test.go`, `podmetnuto_clanstvo_test.go` | `TestPodmetnutiKljucUZapisuCvora`, `TestDolaznaRazmjenaIdeOnomeKoJeDokazaoKljuc`, `TestNoviKljucStizeTrecemCvoru` |
